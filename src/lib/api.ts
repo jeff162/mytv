@@ -52,6 +52,7 @@ import type { RecommenderEntry, RecommenderParentKind, RecommenderRow } from "./
 import type { EpisodeMarkEdit } from "./episodeMarks";
 import type { MediaType } from "./titleIdentity";
 import { API_PROTOCOL_HEADER, API_PROTOCOL_VERSION } from "./protocol";
+import { STALE_SOURCE_VERSION, type SourceBaseVersions } from "./sourceVersions";
 
 // --- API Client Strategy ---
 // There is no login: every request carries the fixed `local` account
@@ -372,11 +373,13 @@ let isProcessingQueue = false;
 // Why the server refused a queued change, which the user is told.
 //   stale: a progress or Want to Watch change, made from a position another
 //     device has moved since (ADR-006).
+//   staleSource: a source change, made from a version of the source another
+//     device has changed since (ADR-022).
 //   restored: made before the profile's data, or the household source list,
 //     was restored or wiped on the server.
 //   outdated: made under an older API protocol with no conversion step.
 //   refused: any other refusal.
-export type ReplayRefusal = "stale" | "restored" | "outdated" | "refused";
+export type ReplayRefusal = "stale" | "staleSource" | "restored" | "outdated" | "refused";
 
 // What became of one replayed request: sent (or already applied before),
 // refused, or left queued, because the server can't be reached or wants an
@@ -438,21 +441,32 @@ async function replayQueuedRequest(item: QueuedOfflineRequest): Promise<ReplayOu
   }
   if (body.generationChanged === true) return "restored";
   if (body.error === "stale show progress version" || body.error === "stale show watch later") {
-    return alreadyApplied(item, body.show) ? "sent" : "stale";
+    return alreadyApplied(item, body.show, ["currentSeason", "currentEpisode", "status"])
+      ? "sent"
+      : "stale";
+  }
+  if (Object.values(STALE_SOURCE_VERSION).includes(body.error)) {
+    const sent = Object.keys(parseJsonObject(item.options.body ?? "") ?? {});
+    return alreadyApplied(
+      item,
+      body.source,
+      sent.filter((field) => field !== "baseVersions"),
+    )
+      ? "sent"
+      : "staleSource";
   }
   console.error(`Queued ${item.options.method} ${item.url} was refused:`, text.slice(0, 500));
   return "refused";
 }
 
-// A stale refusal of a change the show already holds: its first send was
-// applied but not answered in time, and this is the same change again.
-function alreadyApplied(item: QueuedOfflineRequest, show: unknown): boolean {
+// A stale refusal of a change the row already holds in [fields]: its first
+// send was applied but not answered in time, and this is the same change
+// again.
+function alreadyApplied(item: QueuedOfflineRequest, row: unknown, fields: string[]): boolean {
   const sent = parseJsonObject(item.options.body ?? "");
-  if (!sent || !show || typeof show !== "object") return false;
-  const held = show as Record<string, unknown>;
-  return ["currentSeason", "currentEpisode", "status"].every(
-    (field) => sent[field] === undefined || sent[field] === held[field],
-  );
+  if (!sent || !row || typeof row !== "object") return false;
+  const held = row as Record<string, unknown>;
+  return fields.every((field) => sent[field] === undefined || sent[field] === held[field]);
 }
 
 function parseJsonObject(text: string): Record<string, any> | null {
@@ -623,10 +637,14 @@ export const api = {
       body: JSON.stringify(input),
     });
   },
-  async updateSource(id: string, updates: SourceUpdate): Promise<ApiSuccess | { status: string }> {
+  async updateSource(
+    id: string,
+    updates: SourceUpdate,
+    baseVersions: Partial<SourceBaseVersions>,
+  ): Promise<ApiSuccess | { status: string }> {
     return fetchWithAuth(`/api/sources/${id}`, {
       method: "PATCH",
-      body: JSON.stringify(updates),
+      body: JSON.stringify({ ...updates, baseVersions }),
     });
   },
   async deleteSource(id: string): Promise<DeleteSourceResponse> {

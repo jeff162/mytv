@@ -16,6 +16,7 @@ const { db } = await import("../db");
 const dataIORoutes = (await import("../routes/dataIO")).default;
 const profilesRoutes = (await import("../routes/profiles")).default;
 const syncRoutes = (await import("../routes/sync")).default;
+const accountSettingsRoutes = (await import("../routes/accountSettings")).default;
 const { computeIntegrityHash } = await import("../routes/dataIO");
 const { BACKUP_FORMAT_VERSION } = await import("../backupFormat");
 const { resetServerStartForTesting } = await import("../serverStarts");
@@ -124,7 +125,9 @@ function backup(type: "mytv-backup-all" | "mytv-backup-shows", profileId: string
 async function withApp(run: (api: Api) => Promise<void>) {
   const app = express();
   app.use(express.json({ limit: "50mb" }));
-  [profilesRoutes, dataIORoutes, syncRoutes].forEach((route) => app.use(route));
+  [profilesRoutes, dataIORoutes, syncRoutes, accountSettingsRoutes].forEach((route) =>
+    app.use(route),
+  );
   const server = await new Promise<import("node:http").Server>((resolve) => {
     const listener = app.listen(0, "127.0.0.1", () => resolve(listener));
   });
@@ -578,5 +581,31 @@ test("a device whose generation already differs raises nothing", async () => {
     });
 
     assert.deepEqual(after.generations, now.generations);
+  });
+});
+
+test("turning household sources on or off raises the household sources generation", async () => {
+  await withApp(async (api) => {
+    setHouseholdSources(false);
+    const jo = await api.createProfile("Jo");
+    insertSource(jo, "Netflix");
+    const toggle = async (on: boolean) => {
+      const response = await fetch(`${api.baseUrl}/api/account-settings`, {
+        method: "PUT",
+        headers: { "content-type": "application/json", "x-profile-id": jo },
+        body: JSON.stringify({ householdSources: on }),
+      });
+      assert.equal(response.status, 200, await response.clone().text());
+      return (await api.generations(jo)).householdSources;
+    };
+
+    const before = (await api.generations(jo)).householdSources;
+    const afterOn = await toggle(true);
+    const afterOff = await toggle(false);
+
+    assert.ok(afterOn > before);
+    assert.ok(afterOff > afterOn);
+    // Choosing what is already set rewrites nothing.
+    assert.equal(await toggle(false), afterOff);
   });
 });

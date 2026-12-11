@@ -79,6 +79,10 @@ function refusedChangesMessage(reason: ReplayRefusal, count: number): string {
   switch (reason) {
     case "stale":
       return `${subject}, because ${one ? "the title was" : "those titles were"} changed on another device first.`;
+    case "staleSource":
+      return one
+        ? "A change has been dropped due to a conflict with an earlier change."
+        : `${count} changes have been dropped due to conflicts with earlier changes.`;
     case "restored":
       return `${subject}, because the data ${one ? "it" : "they"} changed was restored or cleared on the server.`;
     case "outdated":

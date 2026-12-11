@@ -73,6 +73,17 @@ class _FakeServer {
       ..addAll(sources);
   }
 
+  /// Turning household sources on or off: the sources this profile syncs
+  /// become [sources], the shared list or its own, and the generation goes
+  /// up, as `server/routes/accountSettings.ts` does.
+  void toggleHouseholdSources(bool on, List<Map<String, Object?>> sources) {
+    householdMode = on;
+    householdSourcesGeneration++;
+    this.sources
+      ..clear()
+      ..addAll(sources);
+  }
+
   Map<String, Object?> get _generations => {
     'profile': profileGeneration,
     'householdSources': householdSourcesGeneration,
@@ -130,6 +141,12 @@ class _FakeServer {
         });
       case '/api/sources':
         return json(sources);
+      case '/api/account-settings':
+        return json({
+          'householdSources': householdMode,
+          'enableAI': true,
+          'showRecommendations': true,
+        });
       case '/api/import':
         final body = jsonDecode(request.body) as Map<String, Object?>;
         imports.add(body);
@@ -508,6 +525,64 @@ void main() {
 
       expect(prompts, isEmpty);
       expect(await localShowIds(), ['server-show']);
+    });
+  });
+
+  group('turning household sources on or off', () {
+    test(
+      'a device using them takes the server\'s list without asking',
+      () async {
+        await useHouseholdSources();
+        server.sources.add(_serverSource('shared-old', 'Netflix'));
+        await orchestrator().synchronizeNow();
+        expect(await localSourceIds(), ['shared-old']);
+
+        // Off: the profile's own list is back. This device still has the
+        // setting it last read, saying household sources are on.
+        server.toggleHouseholdSources(false, [
+          {..._serverSource('jo-netflix', 'Netflix'), 'profileId': _profileId},
+        ]);
+        await orchestrator().synchronizeNow();
+        expect(prompts, isEmpty);
+        expect(await localSourceIds(), ['jo-netflix']);
+
+        // On again: a new copy of the shared list, with new ids.
+        server.toggleHouseholdSources(true, [
+          _serverSource('shared-new', 'Netflix'),
+        ]);
+        await orchestrator().synchronizeNow();
+        expect(prompts, isEmpty);
+        expect(await localSourceIds(), ['shared-new']);
+      },
+    );
+
+    test('a device with unsent source changes asks first', () async {
+      await useHouseholdSources();
+      server.sources.add(_serverSource('shared-old', 'Netflix'));
+      await orchestrator().synchronizeNow();
+      await addLocalSource('offline-source');
+
+      server.toggleHouseholdSources(false, const []);
+      await orchestrator().synchronizeNow();
+
+      expect(prompts.single.kind, SyncResetKind.householdSourcesRestored);
+      expect(await queued(entityTypes: {'source'}), 1);
+    });
+
+    test('a device that never chose them keeps its own list', () async {
+      server.sources.add({
+        ..._serverSource('mine', 'Mine'),
+        'profileId': _profileId,
+      });
+      await orchestrator().synchronizeNow();
+      expect(await localSourceIds(), ['mine']);
+
+      server.toggleHouseholdSources(true, [_serverSource('shared', 'Shared')]);
+      await orchestrator().synchronizeNow();
+      await orchestrator().synchronizeNow();
+
+      expect(prompts, isEmpty);
+      expect(await localSourceIds(), ['mine']);
     });
   });
 

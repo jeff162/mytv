@@ -40,6 +40,10 @@ abstract final class SharedMessages {
       "This backup can't be restored: rating must be a whole number from 0 to {maxRating}.";
   static String backupRatingInvalid(Object maxRating) =>
       backupRatingInvalidTemplate.replaceAll('{maxRating}', '$maxRating');
+  static const backupStatusInvalidTemplate =
+      "This backup can't be restored: a show's status must be one of {statuses}.";
+  static String backupStatusInvalid(Object statuses) =>
+      backupStatusInvalidTemplate.replaceAll('{statuses}', '$statuses');
   static const deviceSetupTitle = "Set Up Another Device";
   static const deviceSetupScan =
       "Scan this code and follow the link to install the app.";
@@ -74,6 +78,7 @@ abstract final class SharedMessages {
     'backupHashMismatch': backupHashMismatch,
     'backupUnreadableTitle': backupUnreadableTitle,
     'backupRatingInvalid': backupRatingInvalidTemplate,
+    'backupStatusInvalid': backupStatusInvalidTemplate,
     'deviceSetupTitle': deviceSetupTitle,
     'deviceSetupScan': deviceSetupScan,
     'deviceSetupWarning': deviceSetupWarning,

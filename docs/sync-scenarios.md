@@ -297,6 +297,12 @@ banner or Sync. The online device asks too. The second profile's device is
 asked only about household sources, and its show edits keep syncing while it
 decides; keeping its list turns household sources off on that device.
 
+Turning household sources on or off on the server is a reset of the source
+list too. A device using them, or syncing its profile's own list, replaces its
+sources with the server's list on its next sync, without asking unless it has
+unsent source changes. A device that never chose household sources keeps its
+own list when they are turned on.
+
 A database file put back from an older copy (an SD card image, or the file
 copied with the server stopped or running) is asked about the same way, for
 every profile and for household sources, once any device syncs: the server no

@@ -20,36 +20,14 @@ check its report gives before it is worth fixing.
 
 ## 3. Server write paths
 
-- **`DELETE /api/sources/:id` deletes in any scope.** When the id is not in the caller's scope it
-  falls back to deleting by id alone, after clearing links to it in every scope, and records no sync
-  operation. It can delete another profile's source, or the per-profile rows the household toggle
-  promises to keep, and devices never hear of it. Remove or scope the fallback.
-- **Merge moves position without bumping `progressVersion`.** Both Merge paths in
-  `server/routes/dataIO.ts` set the position but leave the version, so a progress edit queued offline
-  before the merge passes the stale check and winds the restored position back (ADR-006).
-- **`PATCH /api/sources/:id` ignores base versions.** It bumps and writes every group it is sent, and
-  the web edit dialog sends them all, so a web edit from an older page undoes an alias, provider or
-  suspend change made on another device. Sync push already refuses the same change (ADR-022).
-- **A show's `status` is not validated anywhere.** POST, PATCH, sync and backup accept any string, and
-  POST without one stores NULL (the named column overrides the default). A show with no known status is
-  on neither Watch Now nor Library. One shared validator, as rating has, covers every entry point.
-  POST should also state every column (the defaults footgun in `agent-profile.md`).
-- **Some sync refusals come back as "stored only".** `isRejectedSyncOperation` in
-  `server/routes/sync.ts` misses reasons such as invalid media types, `missing …` and
-  `profile mismatch`, so those operations stay in the log, are pulled by other devices, and the pushing
-  device sees no error.
-- **Name matching folds only ASCII on the server.** SQLite's `LOWER()` leaves "É" alone while both
-  clients fold it, so share-import duplicates, backup Merge of friends and sources (a name cannot even
-  match itself), and source-name uniqueness differ between the server and a device. Compare in
-  JavaScript, or store a folded key.
-- **The household toggle rewrites the shared list without a generation** _(unconfirmed)_. Turning
-  household sources off and on deletes and re-creates the household rows with new ids, and devices
-  opted in keep the old ones (ADR-016).
+- **A full-backup Merge never matches a hand-entered show** _(unconfirmed)_. `importFullBackup` in
+  `dataIO.ts` looks a show up by `tmdbId = ?` only, so a show with no TMDB id never finds the one already
+  here, where the per-profile Merge matches it by title (`matchHandEnteredShows`). The backup's row then
+  goes to `insertShowRaw`, an `INSERT OR REPLACE` by id: a show with the same id is overwritten whatever
+  its `updatedAt`, which can wind back newer edits, and one with another id is added a second time.
 - **Smaller.**
   - Source names are unique per scope only where the routes check; Replace, full import and the toggle
-    copy don't, and a PATCH with `name: ""` skips the check.
-  - "A progress edit takes Want to Watch to watching" runs in sync but not in the show PATCH, although
-    `showProgress.ts` says both share it; it holds only because the web always sends `status`.
+    copy don't.
   - "No profile is its own friend" is enforced only by the migration that cleaned it up.
   - `POST /api/sources` stores `type` raw while sync normalizes it.
   - Accept builds the show's sync payload by hand, a third copy that already differs from the shared

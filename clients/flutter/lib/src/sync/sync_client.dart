@@ -289,6 +289,16 @@ class SyncClient {
     return payload['updatedCount'] as int? ?? 0;
   }
 
+  /// The server's account-level settings, such as whether it shares one
+  /// household source list.
+  Future<Map<String, Object?>> fetchAccountSettings() async {
+    final response = await _httpClient.get(
+      _uri('/api/account-settings'),
+      headers: await _headers(),
+    );
+    return _expectSuccess(response);
+  }
+
   Future<List<Map<String, Object?>>> fetchSources() async {
     final response = await _httpClient.get(
       _uri('/api/sources'),

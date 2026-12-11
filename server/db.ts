@@ -24,6 +24,13 @@ db.pragma("synchronous = NORMAL");
 db.pragma("temp_store = MEMORY");
 db.pragma("cache_size = -10000"); // 10MB cache
 
+// The key names and titles are matched by, ignoring case: trimmed and
+// lowercased as both clients do it. SQLite's LOWER() folds only ASCII, so
+// "É" would not match "é" here while it does on a device.
+db.function("match_key", { deterministic: true }, (value: unknown) =>
+  typeof value === "string" ? value.trim().toLowerCase() : value,
+);
+
 // Pidfile lives next to the DB so it inherits the same configurable
 // location: `DB_NAME=/var/lib/mytv/foo.db` → `/var/lib/mytv/foo.pid`.
 // The default `mytv.db` resolves to `mytv.pid` in the working

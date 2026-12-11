@@ -47,6 +47,7 @@ Map<String, Object?> _serverSource(
   String id, {
   String name = 'Hulu',
   int isActive = 1,
+  int? suspendedAt,
   int detailsVersion = 1,
   int availabilityVersion = 1,
 }) => {
@@ -58,7 +59,7 @@ Map<String, Object?> _serverSource(
   'networkName': null,
   'aliasForSourceId': null,
   'providedBySourceId': null,
-  'suspendedAt': null,
+  'suspendedAt': suspendedAt,
   'detailsVersion': detailsVersion,
   'availabilityVersion': availabilityVersion,
   'relationshipVersion': 1,
@@ -97,6 +98,26 @@ void main() {
       );
       expect(result, isA<AlreadyOnServer>());
     });
+
+    test(
+      'a suspend of a source suspended elsewhere since is already on the server',
+      () {
+        final result = check(
+          _sourceUpdate(
+            's1',
+            {'isActive': false, 'suspendedAt': 4000},
+            base: {'availability': 1},
+          ),
+          _serverSource(
+            's1',
+            isActive: 0,
+            suspendedAt: 3500,
+            availabilityVersion: 2,
+          ),
+        );
+        expect(result, isA<AlreadyOnServer>());
+      },
+    );
 
     test('a part already on the server is trimmed from what is sent', () {
       final result = check(

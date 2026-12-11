@@ -114,7 +114,7 @@ class SendTrimmed extends QueuedChangeCheck {
 }
 
 /// The fields of each source version group, as the server versions them
-/// (`server/services/syncApplier.ts`).
+/// (`src/lib/sourceVersions.ts`).
 const sourceVersionGroups = <String, List<String>>{
   'details': ['name', 'type', 'networkName'],
   'availability': ['isActive', 'suspendedAt'],
@@ -306,8 +306,12 @@ Map<String, Object?> keptSourceUpdate({
 }
 
 // The server stores availability as 0/1; devices send a bool.
+/// Two suspensions are the same outcome whenever each began, so the server
+/// keeps the date it has, when the source was first suspended. The server
+/// judges a change it is sent the same way (`src/lib/sourceVersions.ts`).
 bool _sameSourceValue(String field, Object? local, Object? remote) {
   if (field == 'isActive') return _asBool(local) == _asBool(remote);
+  if (field == 'suspendedAt') return (local == null) == (remote == null);
   return local == remote;
 }
 

@@ -210,7 +210,6 @@ class SyncOrchestrator {
   /// is sent or applied.
   Future<ProfileSnapshotSeedResult> _synchronize(String profileId) async {
     final syncClient = await _buildSyncClient(profileId: profileId);
-    final shared = await _sharesHouseholdSources();
     final known = await _resetStore.profileGeneration(profileId);
     // What this device last synced against goes with the read, so the
     // server can notice a database put back from an older copy, which it
@@ -231,15 +230,50 @@ class SyncOrchestrator {
     final knownSources = await _resetStore.householdSourcesGeneration(
       profileId,
     );
-    // A household sources reset holds back only the sources: shows,
-    // recommendations and friends keep syncing while the user decides.
-    final sourcesReset =
-        shared &&
+    // The server replaced the source list this device syncs: restored or
+    // cleared the household list, or turned household sources on or off,
+    // which changes which list that is. Either way it is checked while
+    // sources sync here, shared or not. With no source changes of its own
+    // to lose, the device takes the server's list without asking. Otherwise
+    // the reset holds back only the sources: shows, recommendations and
+    // friends keep syncing while the user decides.
+    var syncsSources = await _shouldSyncSources();
+    var sourcesReset =
+        syncsSources &&
         knownSources != null &&
         knownSources != server.householdSources;
-    final syncSources = await _shouldSyncSources() && !sourcesReset;
+    if (sourcesReset) {
+      // Turning household sources on or off is one cause, so whether this
+      // device syncs sources at all is read again from the server.
+      await database.setSetting(
+        key: SessionBootstrapService.serverAccountSettingsKey,
+        value: jsonEncode(
+          AccountSettingsSnapshot.fromJson(
+            await syncClient.fetchAccountSettings(),
+          ).toJson(),
+        ),
+      );
+      syncsSources = await _shouldSyncSources();
+      sourcesReset = syncsSources;
+    }
+    final shared = await _sharesHouseholdSources();
     final cursorKey = await _cursorKey(profileId);
     final cursorInt = await _storedCursor(profileId);
+    if (sourcesReset &&
+        await database.countQueuedOperations(
+              profileId: profileId,
+              entityTypes: LocalSyncService.sourceEntityTypes,
+            ) ==
+            0) {
+      await LocalSyncService(
+        database: database,
+        syncClient: syncClient,
+        profileId: profileId,
+        cursor: cursorInt,
+      ).reloadSourcesFromServer();
+      sourcesReset = false;
+    }
+    final syncSources = syncsSources && !sourcesReset;
 
     // The generations read above are the ones sent, and stored afterwards,
     // so a reset that lands during this sync shows up as a difference on
@@ -302,7 +336,7 @@ class SyncOrchestrator {
     if (!sourcesReset) {
       await _resetStore.setHouseholdSourcesGeneration(
         profileId,
-        shared ? server.householdSources : null,
+        syncsSources ? server.householdSources : null,
       );
     }
     if (sourcesReset) {
@@ -334,7 +368,6 @@ class SyncOrchestrator {
   Future<void> reloadProfileFromServer() async {
     final profileId = await _activeProfileId();
     final syncClient = await _buildSyncClient();
-    final shared = await _sharesHouseholdSources();
     final server = (await syncClient.fetchGenerations()).generations;
     final cursorKey = await _cursorKey(profileId);
     final cursorInt = await _storedCursor(profileId);
@@ -359,7 +392,7 @@ class SyncOrchestrator {
     await _resetStore.setProfileGeneration(profileId, server.profile);
     await _resetStore.setHouseholdSourcesGeneration(
       profileId,
-      shared ? server.householdSources : null,
+      await _shouldSyncSources() ? server.householdSources : null,
     );
     await _resetStore.setKeptOnDevice(profileId, false);
   }
@@ -556,7 +589,9 @@ class SyncOrchestrator {
     if (!householdSourcesRefused) {
       await _resetStore.setHouseholdSourcesGeneration(
         profile.id,
-        shared ? response.generations.householdSources : null,
+        await _shouldSyncSources()
+            ? response.generations.householdSources
+            : null,
       );
     }
     await SessionBootstrapService.recordProfileOnServer(

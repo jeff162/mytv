@@ -114,10 +114,10 @@ class _SyncResetDialogState extends State<_SyncResetDialog> {
       ),
       SyncResetPrompt.householdSourcesRestored => (
         'Household sources were replaced on $server',
-        'The source list shared by every profile on $server was restored '
-            'from a backup or cleared. Reload it from $server, or stop using '
-            "household sources on this device and keep this device's list as "
-            'its own.',
+        'The source list shared by every profile on $server was replaced: '
+            'household sources were turned on or off, restored from a backup, '
+            'or cleared. Reload it from $server, or stop using household '
+            "sources on this device and keep this device's list as its own.",
         "Keep this device's list",
         'Reload shared list',
       ),

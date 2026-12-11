@@ -58,7 +58,7 @@ export function classifyIncomingShow(
   if (findExistingMatch(profileId, show)) return "duplicate";
   const received = db
     .prepare(
-      "SELECT id FROM received_recommendations WHERE profileId = ? AND friendProfileId = ? AND mediaType = ? AND ((tmdbId = ? AND tmdbId IS NOT NULL) OR LOWER(title) = LOWER(?))",
+      "SELECT id FROM received_recommendations WHERE profileId = ? AND friendProfileId = ? AND mediaType = ? AND ((tmdbId = ? AND tmdbId IS NOT NULL) OR match_key(title) = match_key(?))",
     )
     .get(profileId, senderProfileId, show.mediaType, show.tmdbId ?? null, show.title);
   return received ? "receivedBefore" : "new";
@@ -85,7 +85,7 @@ export function findExistingMatch(profileId: string, show: IncomingShow): Existi
 export function findRecommendationId(profileId: string, show: IncomingShow): string | undefined {
   const row = db
     .prepare(
-      "SELECT id FROM recommendations WHERE profileId = ? AND mediaType = ? AND ((tmdbId = ? AND tmdbId IS NOT NULL) OR LOWER(title) = LOWER(?))",
+      "SELECT id FROM recommendations WHERE profileId = ? AND mediaType = ? AND ((tmdbId = ? AND tmdbId IS NOT NULL) OR match_key(title) = match_key(?))",
     )
     .get(profileId, show.mediaType, show.tmdbId ?? null, show.title) as
     Pick<RecommendationRow, "id"> | undefined;

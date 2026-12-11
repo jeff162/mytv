@@ -28,7 +28,7 @@ router.get("/api/contacts/suggestions", authMiddleware, (req: AuthedRequest, res
     .prepare(
       `SELECT name FROM recommenders r WHERE profileId = ? AND contactId IS NULL
        AND NOT EXISTS (
-         SELECT 1 FROM contacts c WHERE c.profileId = r.profileId AND LOWER(TRIM(c.name)) = LOWER(TRIM(r.name))
+         SELECT 1 FROM contacts c WHERE c.profileId = r.profileId AND match_key(c.name) = match_key(r.name)
        )
        ORDER BY createdAt, id`,
     )

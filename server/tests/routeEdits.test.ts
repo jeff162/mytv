@@ -14,6 +14,7 @@ const recommendationsRoutes = (await import("../routes/recommendations")).defaul
 const contactsRoutes = (await import("../routes/contacts")).default;
 const profilesRoutes = (await import("../routes/profiles")).default;
 const showsRoutes = (await import("../routes/shows")).default;
+const sourcesRoutes = (await import("../routes/sources")).default;
 const syncRoutes = (await import("../routes/sync")).default;
 const shareRoutes = (await import("../routes/share")).default;
 const tmdbRoutes = (await import("../routes/tmdb")).default;
@@ -719,6 +720,179 @@ test("edits to deleted rows and deletes of edited rows are conflicts; stale prog
       .prepare("SELECT COUNT(*) AS count FROM sync_operations WHERE deviceId = 'phone-1'")
       .get() as { count: number };
     assert.equal(stored.count, 0);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("a refusal comes back as an error; only an operation the server does not understand is kept", async () => {
+  const op = (id: string, entityType: string, payload: Record<string, unknown>) => ({
+    operationId: id,
+    deviceId: "phone-1",
+    profileId: "primary-user",
+    entityType,
+    entityId: `entity-${id}`,
+    action: "create",
+    payload: { id: `entity-${id}`, updatedAt: 3000, ...payload },
+    createdAt: 3000,
+  });
+
+  const { server, baseUrl } = await startApp([syncRoutes]);
+  try {
+    const response = await fetch(`${baseUrl}/api/sync/push`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        deviceId: "phone-1",
+        cursor: 0,
+        operations: [
+          op("op-film", "recommendation", { title: "Arrival", mediaType: "film" }),
+          op("op-untitled", "show", { mediaType: "tv" }),
+          op("op-paused", "show", { title: "Severance", mediaType: "tv", status: "paused" }),
+          op("op-future", "watch_party", { title: "Friday" }),
+        ],
+      }),
+    });
+    const body = (await response.json()) as {
+      storedOnly: number;
+      errors: Array<{ operationId: string }>;
+    };
+    assert.deepEqual(
+      body.errors.map((error) => error.operationId),
+      ["op-film", "op-untitled", "op-paused"],
+    );
+    assert.equal(body.storedOnly, 1);
+    const kept = db
+      .prepare("SELECT operationId FROM sync_operations WHERE deviceId = 'phone-1'")
+      .all();
+    assert.deepEqual(kept, [{ operationId: "op-future" }]);
+    assert.deepEqual(db.prepare("SELECT COUNT(*) AS count FROM shows").get(), { count: 0 });
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("a web source edit from a version changed since is refused; the changes elsewhere stand", async () => {
+  db.exec("DELETE FROM sources");
+  db.prepare(
+    `INSERT INTO sources (id, userId, profileId, name, type, isActive, aliasForSourceId,
+       detailsVersion, availabilityVersion, relationshipVersion, updatedAt)
+     VALUES (?, 'local', '__household__', ?, 'streaming', 1, ?, 1, 1, ?, 1000)`,
+  ).run("src-max", "Max", null, 1);
+  db.prepare(
+    `INSERT INTO sources (id, userId, profileId, name, type, isActive, aliasForSourceId,
+       detailsVersion, availabilityVersion, relationshipVersion, updatedAt)
+     VALUES (?, 'local', '__household__', ?, 'streaming', 1, ?, 1, 1, ?, 1000)`,
+  ).run("src-hbo", "HBO Max", "src-max", 2);
+
+  const { server, baseUrl } = await startApp([sourcesRoutes]);
+  const patch = (body: Record<string, unknown>) =>
+    fetch(`${baseUrl}/api/sources/src-hbo`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  try {
+    // The page loaded before another device linked HBO Max to Max.
+    const stale = await patch({ aliasForSourceId: null, baseVersions: { relationships: 1 } });
+    assert.equal(stale.status, 409);
+    assert.equal(
+      ((await stale.json()) as { error: string }).error,
+      "stale source relationship version",
+    );
+
+    // A group the other device did not change is saved.
+    const rename = await patch({ name: "HBO", baseVersions: { details: 1 } });
+    assert.equal(rename.status, 200);
+
+    const row = db
+      .prepare(
+        "SELECT name, aliasForSourceId, detailsVersion, relationshipVersion FROM sources WHERE id = 'src-hbo'",
+      )
+      .get();
+    assert.deepEqual(row, {
+      name: "HBO",
+      aliasForSourceId: "src-max",
+      detailsVersion: 2,
+      relationshipVersion: 2,
+    });
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("a source suspended elsewhere since is no conflict for another suspend", async () => {
+  db.exec("DELETE FROM sources");
+  db.prepare(
+    `INSERT INTO sources (id, userId, profileId, name, type, isActive, suspendedAt,
+       detailsVersion, availabilityVersion, relationshipVersion, updatedAt)
+     VALUES ('src-max', 'local', '__household__', 'Max', 'streaming', 0, 2000, 1, 2, 1, 2000)`,
+  ).run();
+  seedSyncDevice("phone-1", 0);
+
+  const { server, baseUrl } = await startApp([sourcesRoutes, syncRoutes]);
+  try {
+    // The page was loaded before another device suspended Max.
+    const web = await fetch(`${baseUrl}/api/sources/src-max`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ isActive: 0, suspendedAt: 3000, baseVersions: { availability: 1 } }),
+    });
+    assert.equal(web.status, 200);
+    assert.equal(
+      ((await web.json()) as { source: { availabilityVersion: number } }).source
+        .availabilityVersion,
+      2,
+    );
+
+    const push = await fetch(`${baseUrl}/api/sync/push`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        deviceId: "phone-1",
+        cursor: 0,
+        operations: [
+          {
+            operationId: "op-suspend",
+            deviceId: "phone-1",
+            profileId: "primary-user",
+            entityType: "source",
+            entityId: "src-max",
+            action: "update",
+            payload: {
+              id: "src-max",
+              isActive: false,
+              suspendedAt: 4000,
+              baseVersions: { availability: 1 },
+              updatedAt: 4000,
+            },
+            createdAt: 4000,
+          },
+        ],
+      }),
+    });
+    const body = (await push.json()) as {
+      applied: number;
+      conflicts: unknown[];
+      errors: unknown[];
+    };
+    assert.deepEqual([body.applied, body.conflicts, body.errors], [1, [], []]);
+
+    // The first suspension's date stands.
+    assert.deepEqual(
+      db
+        .prepare(
+          "SELECT isActive, suspendedAt, availabilityVersion FROM sources WHERE id = 'src-max'",
+        )
+        .get(),
+      { isActive: 0, suspendedAt: 2000, availabilityVersion: 2 },
+    );
   } finally {
     await new Promise<void>((resolve, reject) =>
       server.close((error) => (error ? reject(error) : resolve())),

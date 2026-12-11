@@ -20,6 +20,11 @@
 //     resurface untouched. Re-enabling later reseeds household scope
 //     from whatever profile is active at that point.
 //
+// Either direction changes the list every device syncs without sync
+// operations, so it raises the household sources generation, as a restore
+// does (server/services/syncGenerations.ts): devices then replace their list
+// with the server's, asking first only if they hold unsent source changes.
+//
 // Trade-off: per-profile lists can go stale while household mode is
 // on (the user isn't editing them), and edits made to the household
 // list don't propagate back to per-profile rows on disable. The
@@ -43,6 +48,7 @@ import {
   type AccountSettingKey,
 } from "../sourceScope";
 import type { SourceRow } from "../db/types";
+import { raiseSyncGeneration } from "../services/syncGenerations";
 
 const router = apiRouter();
 
@@ -81,6 +87,7 @@ router.put("/api/account-settings", authMiddleware, (req: AuthedRequest, res) =>
           } else {
             demoteToPerProfile(accountId);
           }
+          raiseSyncGeneration(accountId, HOUSEHOLD_SOURCE_SCOPE_ID);
         }
 
         setAccountSetting(accountId, key, next);

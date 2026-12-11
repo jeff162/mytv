@@ -38,8 +38,10 @@ import {
   STALE_SHOW_PROGRESS,
   STALE_WATCH_LATER,
   VERSIONED_PROGRESS_FIELDS,
+  watchedBeatsWatchLater,
 } from "../showProgress";
 import { isValidRating, RATING_FORMAT_ERROR } from "../../src/lib/showRating";
+import { isShowStatus, SHOW_STATUS_ERROR } from "../../src/lib/showStatus";
 import { readMediaType } from "../../src/lib/titleIdentity";
 
 const router = apiRouter();
@@ -176,6 +178,9 @@ router.post("/api/shows", authMiddleware, (req: AuthedRequest, res) => {
   if (rating !== undefined && !isValidRating(rating)) {
     return res.status(400).json({ error: RATING_FORMAT_ERROR });
   }
+  if (status != null && !isShowStatus(status)) {
+    return res.status(400).json({ error: SHOW_STATUS_ERROR });
+  }
   const mediaType = readMediaType(rawMediaType);
   if (!mediaType) return res.status(400).json({ error: "mediaType must be tv or movie" });
   const id = typeof requestedId === "string" && requestedId ? requestedId : crypto.randomUUID();
@@ -191,10 +196,13 @@ router.post("/api/shows", authMiddleware, (req: AuthedRequest, res) => {
     return res.json({ id, ...req.body, mediaType, posterUrl: posterProxy });
   }
 
-  const specials = specialsWatched(currentSeason, currentEpisode, Date.now());
+  const now = Date.now();
+  const specials = specialsWatched(currentSeason, currentEpisode, now);
+  // Every column is stated, because an upgraded database keeps the defaults
+  // it was created with.
   const stmt = db.prepare(`
-    INSERT INTO shows (id, userId, profileId, title, service, mediaType, tmdbId, currentSeason, currentEpisode, status, posterUrl, nextEpisodeReleaseDate, lastAiredDate, totalSeasons, totalEpisodes, tmdbData, isArchived, lastAcknowledgedEpisode, rating, suggestToOthers, comments)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO shows (id, userId, profileId, title, service, mediaType, tmdbId, currentSeason, currentEpisode, progressVersion, status, posterUrl, nextEpisodeReleaseDate, lastAiredDate, totalSeasons, totalEpisodes, tmdbData, isArchived, lastAcknowledgedEpisode, rating, suggestToOthers, comments, lastWatchedAt, createdAt, updatedAt, availableSince, watchingSpecials)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   stmt.run(
     id,
@@ -204,9 +212,10 @@ router.post("/api/shows", authMiddleware, (req: AuthedRequest, res) => {
     service,
     mediaType,
     tmdbId,
-    specials ? 1 : currentSeason,
-    specials ? 0 : currentEpisode,
-    status,
+    specials ? 1 : (currentSeason ?? 1),
+    specials ? 0 : (currentEpisode ?? 0),
+    1,
+    status ?? "watching",
     posterProxy,
     nextEpisodeReleaseDate,
     lastAiredDate || null,
@@ -218,6 +227,11 @@ router.post("/api/shows", authMiddleware, (req: AuthedRequest, res) => {
     rating || null,
     suggestToOthers ? 1 : 0,
     comments || null,
+    null,
+    now,
+    now,
+    null,
+    0,
   );
   const row = selectShowForSync(id, req.profileId);
   if (row) {
@@ -250,6 +264,9 @@ router.patch("/api/shows/:id", authMiddleware, (req: AuthedRequest, res) => {
   }
   if (updates.rating !== undefined && !isValidRating(updates.rating)) {
     return res.status(400).json({ error: RATING_FORMAT_ERROR });
+  }
+  if (updates.status !== undefined && !isShowStatus(updates.status)) {
+    return res.status(400).json({ error: SHOW_STATUS_ERROR });
   }
   if (typeof updates.suggestToOthers === "boolean") {
     updates.suggestToOthers = updates.suggestToOthers ? 1 : 0;
@@ -327,6 +344,7 @@ router.patch("/api/shows/:id", authMiddleware, (req: AuthedRequest, res) => {
   }
   if (kept.currentEpisode !== undefined || kept.currentSeason !== undefined) {
     kept.progressVersion = sqlExpression("progressVersion + 1");
+    if (watchedBeatsWatchLater(updates, selectShowForSync(id, profileId))) kept.status = "watching";
   }
 
   const built = buildUpdateClause(SHOW_UPDATABLE_COLUMNS, kept);

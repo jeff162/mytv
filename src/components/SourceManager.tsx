@@ -140,7 +140,7 @@ export default function SourceManager({ onClose }: { onClose: () => void }) {
 
   const activate = async (source: Source) => {
     try {
-      await updateSource(source.id, { isActive: 1, suspendedAt: null });
+      await updateSource(source, { isActive: 1, suspendedAt: null });
     } catch {
       toast.error("Unable to update source status. Try again.");
     }
@@ -148,7 +148,7 @@ export default function SourceManager({ onClose }: { onClose: () => void }) {
 
   const suspend = async (source: Source) => {
     try {
-      await updateSource(source.id, { isActive: 0, suspendedAt: Date.now() });
+      await updateSource(source, { isActive: 0, suspendedAt: Date.now() });
     } catch {
       toast.error("Unable to update source status. Try again.");
     }
@@ -265,7 +265,7 @@ export default function SourceManager({ onClose }: { onClose: () => void }) {
     };
 
     try {
-      await updateSource(editingSource.id, updates);
+      await updateSource(editingSource, updates);
       closeEdit();
     } catch {
       toast.error("Unable to save source changes. Try again.");

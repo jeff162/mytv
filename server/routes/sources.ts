@@ -27,6 +27,14 @@ import { getSourceScopeId } from "../sourceScope";
 import { recordServerSyncOperation } from "../services/syncLog";
 import { listSources } from "../services/profileSnapshot";
 import { findInvalidTimestampField } from "../timestamps";
+import {
+  changedSourceGroups,
+  readSourceBaseVersions,
+  SOURCE_VERSION_GROUPS,
+  STALE_SOURCE_VERSION,
+  staleSourceGroup,
+  withoutSourceChangesAlreadyMade,
+} from "../../src/lib/sourceVersions";
 
 const router = apiRouter();
 
@@ -67,7 +75,7 @@ router.post("/api/sources", authMiddleware, (req: AuthedRequest, res) => {
     }
 
     const existing = db
-      .prepare("SELECT id FROM sources WHERE profileId = ? AND LOWER(name) = LOWER(?)")
+      .prepare("SELECT id FROM sources WHERE profileId = ? AND match_key(name) = match_key(?)")
       .get(scopeId, trimmedName);
     if (existing) {
       return res.status(400).json({ error: `Source \"${trimmedName}\" already exists.` });
@@ -153,38 +161,57 @@ router.patch("/api/sources/:id", authMiddleware, (req: AuthedRequest, res) => {
   if (invalidTimestamp) {
     return res.status(400).json({ error: `${invalidTimestamp} must be epoch milliseconds` });
   }
-  const updates = normalizeSourceLinks(req.body ?? {});
+  // The server owns the versions; clients send the ones they last saw as
+  // baseVersions instead (src/lib/sourceVersions.ts).
+  const {
+    baseVersions,
+    detailsVersion: _detailsVersion,
+    availabilityVersion: _availabilityVersion,
+    relationshipVersion: _relationshipVersion,
+    ...body
+  } = req.body ?? {};
+  let updates: Record<string, any> = normalizeSourceLinks(body);
   const keys = Object.keys(updates);
   if (keys.length === 0) return res.json({ status: "no updates" });
 
   const scopeId = getSourceScopeId(req.accountId, req.profileId);
   const activeProfileId = req.profileId || "";
 
-  if (updates.name) {
+  if (updates.name !== undefined) {
+    const name = typeof updates.name === "string" ? updates.name.trim() : "";
+    if (!name) return res.status(400).json({ error: "Source name is required." });
     const existing = db
-      .prepare("SELECT id FROM sources WHERE profileId = ? AND LOWER(name) = LOWER(?) AND id != ?")
-      .get(scopeId, updates.name.trim(), id);
+      .prepare(
+        "SELECT id FROM sources WHERE profileId = ? AND match_key(name) = match_key(?) AND id != ?",
+      )
+      .get(scopeId, name, id);
     if (existing) {
-      return res.status(400).json({ error: `Source \"${updates.name}\" already exists.` });
+      return res.status(400).json({ error: `Source \"${name}\" already exists.` });
     }
-    updates.name = updates.name.trim();
+    updates.name = name;
   }
 
   try {
+    const current = selectSourceForSync(id, scopeId);
+    const base = readSourceBaseVersions(baseVersions);
+    updates = withoutSourceChangesAlreadyMade(updates, base, current);
+    const staleGroup = staleSourceGroup(updates, base, current);
+    if (staleGroup) {
+      return res.status(409).json({ error: STALE_SOURCE_VERSION[staleGroup], source: current });
+    }
+    // The page puts the row it gets back on screen, since its own guess at
+    // the versions is wrong for a change the source already held.
+    if (Object.keys(updates).length === 0) return res.json({ status: "updated", source: current });
+
     const allSources = db
       .prepare("SELECT * FROM sources WHERE profileId = ?")
       .all(scopeId) as SourceRow[];
     const validationError = validateSourceLinks(id, allSources, updates);
     if (validationError) return res.status(400).json({ error: validationError });
 
-    if (hasAnyUpdate(updates, ["name", "type", "networkName"])) {
-      updates.detailsVersion = sqlIncrement("detailsVersion");
-    }
-    if (hasAnyUpdate(updates, ["isActive", "suspendedAt"])) {
-      updates.availabilityVersion = sqlIncrement("availabilityVersion");
-    }
-    if (hasAnyUpdate(updates, ["aliasForSourceId", "providedBySourceId"])) {
-      updates.relationshipVersion = sqlIncrement("relationshipVersion");
+    for (const group of changedSourceGroups(updates)) {
+      const column = SOURCE_VERSION_GROUPS[group].column;
+      updates[column] = sqlIncrement(column);
     }
 
     const built = buildUpdateClause(SOURCE_UPDATABLE_COLUMNS, updates);
@@ -193,8 +220,8 @@ router.patch("/api/sources/:id", authMiddleware, (req: AuthedRequest, res) => {
       `UPDATE sources SET ${built.setClause}, updatedAt = ? WHERE id = ? AND profileId = ?`,
     );
     const result = stmt.run(...built.values, Date.now(), id, scopeId);
+    const row = selectSourceForSync(id, scopeId);
     if (result.changes > 0) {
-      const row = selectSourceForSync(id, scopeId);
       if (row) {
         recordServerSyncOperation({
           accountId: req.accountId || "local",
@@ -209,7 +236,7 @@ router.patch("/api/sources/:id", authMiddleware, (req: AuthedRequest, res) => {
         });
       }
     }
-    res.json({ status: "updated" });
+    res.json({ status: "updated", source: row });
   } catch (e) {
     res.status(500).json({ error: e instanceof Error ? e.message : String(e) });
   }
@@ -229,19 +256,7 @@ router.delete("/api/sources/:id", authMiddleware, (req: AuthedRequest, res) => {
         "UPDATE sources SET providedBySourceId = NULL, updatedAt = ? WHERE profileId = ? AND providedBySourceId = ?",
       ).run(Date.now(), scopeId, id);
 
-      let deleted = db
-        .prepare("DELETE FROM sources WHERE id = ? AND profileId = ?")
-        .run(id, scopeId);
-      if (deleted.changes === 0) {
-        db.prepare(
-          "UPDATE sources SET aliasForSourceId = NULL, updatedAt = ? WHERE aliasForSourceId = ?",
-        ).run(Date.now(), id);
-        db.prepare(
-          "UPDATE sources SET providedBySourceId = NULL, updatedAt = ? WHERE providedBySourceId = ?",
-        ).run(Date.now(), id);
-        deleted = db.prepare("DELETE FROM sources WHERE id = ?").run(id);
-      }
-      return deleted;
+      return db.prepare("DELETE FROM sources WHERE id = ? AND profileId = ?").run(id, scopeId);
     })();
 
     if (row && result.changes > 0) {
@@ -269,10 +284,6 @@ router.delete("/api/sources/:id", authMiddleware, (req: AuthedRequest, res) => {
 });
 
 export default router;
-
-function hasAnyUpdate(updates: Record<string, unknown>, keys: string[]): boolean {
-  return keys.some((key) => Object.hasOwn(updates, key));
-}
 
 function sqlIncrement(column: string): SqlExpression {
   return sqlExpression(`${column} + 1`);

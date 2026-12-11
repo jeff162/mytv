@@ -17,6 +17,22 @@
 
 import type { ShowStatus } from "./types";
 
+export const SHOW_STATUSES: readonly ShowStatus[] = [
+  "want-to-watch",
+  "watching",
+  "caught-up",
+  "completed",
+  "archived",
+];
+
+// The server refuses any other status from every entry point, because a show
+// whose status is none of these is on neither Watch Now nor Library.
+export function isShowStatus(value: unknown): value is ShowStatus {
+  return typeof value === "string" && (SHOW_STATUSES as readonly string[]).includes(value);
+}
+
+export const SHOW_STATUS_ERROR = `status must be one of ${SHOW_STATUSES.join(", ")}`;
+
 export function isWatchingStatus(status: string | null | undefined): boolean {
   return status === "watching" || status === "caught-up";
 }

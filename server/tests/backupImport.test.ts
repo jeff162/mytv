@@ -774,3 +774,92 @@ test("a full Replace brings the Caddy root its devices trust; a Merge keeps this
     assert.equal(rememberedCaddyRoot(), oldMachine);
   });
 });
+
+function showsBackup(
+  profileId: string,
+  shows: Array<Record<string, unknown>>,
+  sources: unknown[] = [],
+) {
+  const payload = {
+    type: "mytv-backup-all",
+    backupFormat: BACKUP_FORMAT_VERSION,
+    exportedAt: 1000,
+    profileId,
+    shows,
+    sources,
+    recommendations: [],
+    contacts: [],
+  };
+  return { ...payload, integrityHash: computeIntegrityHash(payload) };
+}
+
+test("a merge that moves a show's position raises its progress version", async () => {
+  await withApp(async (baseUrl) => {
+    const profileId = await createProfile(baseUrl, "Merge Progress");
+    db.prepare(
+      `INSERT INTO shows (id, userId, profileId, title, mediaType, tmdbId, currentSeason, currentEpisode,
+         progressVersion, status, createdAt, updatedAt)
+       VALUES ('show-here', 'local', ?, 'Severance', 'tv', 95396, 1, 3, 5, 'watching', 1000, 1000)`,
+    ).run(profileId);
+    const backupShow = { title: "Severance", mediaType: "tv", tmdbId: 95396, status: "watching" };
+    const merge = async (show: Record<string, unknown>) => {
+      const response = await importBackup(baseUrl, profileId, {
+        backup: showsBackup(profileId, [{ ...backupShow, ...show }]),
+        strategy: "additive",
+      });
+      assert.equal(response.status, 200, await response.clone().text());
+      return db
+        .prepare(
+          "SELECT currentSeason, currentEpisode, progressVersion FROM shows WHERE id = 'show-here'",
+        )
+        .get();
+    };
+
+    // A progress edit queued offline at version 5 is now judged as stale.
+    assert.deepEqual(await merge({ currentSeason: 2, currentEpisode: 1, updatedAt: 2000 }), {
+      currentSeason: 2,
+      currentEpisode: 1,
+      progressVersion: 6,
+    });
+    // Nothing moved, so an edit made from version 6 still stands.
+    assert.deepEqual(
+      await merge({ currentSeason: 2, currentEpisode: 1, comments: "Rewatch", updatedAt: 3000 }),
+      { currentSeason: 2, currentEpisode: 1, progressVersion: 6 },
+    );
+  });
+});
+
+test("a merge matches a source whose name is not ASCII to the one here", async () => {
+  await withApp(async (baseUrl) => {
+    usePerProfileSources();
+    const profileId = await createProfile(baseUrl, "Merge Accents");
+    db.prepare(
+      "INSERT INTO sources (id, userId, profileId, name, type, isActive) VALUES ('target-tele', 'local', ?, 'TÉLÉ-QUÉBEC', 'ota', 1)",
+    ).run(profileId);
+    const [source] = linkedSources(profileId);
+
+    const response = await importBackup(baseUrl, profileId, {
+      backup: showsBackup(profileId, [], [{ ...source, id: "src-tele", name: "Télé-Québec" }]),
+      strategy: "additive",
+    });
+
+    assert.equal(response.status, 200, await response.clone().text());
+    assert.deepEqual(db.prepare("SELECT id FROM sources WHERE profileId = ?").all(profileId), [
+      { id: "target-tele" },
+    ]);
+  });
+});
+
+test("a backup holding a show whose status is not a status is refused", async () => {
+  await withApp(async (baseUrl) => {
+    const profileId = await createProfileWithShow(baseUrl);
+
+    const response = await importBackup(baseUrl, profileId, {
+      backup: showsBackup(profileId, [{ title: "Andor", mediaType: "tv", status: "paused" }]),
+      strategy: "replace",
+    });
+
+    assert.equal(response.status, 400);
+    assertLibraryUnchanged(profileId);
+  });
+});

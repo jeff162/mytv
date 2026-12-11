@@ -13,10 +13,20 @@ import {
   watchedBeatsWatchLater,
 } from "../showProgress";
 import { isValidRating } from "../../src/lib/showRating";
+import { isShowStatus } from "../../src/lib/showStatus";
 import { readMediaType } from "../../src/lib/titleIdentity";
 import type { SourceRow } from "../db/types";
 import { normalizeSourceLinks, validateSourceLinks } from "../sourceRelations";
 import { getSourceScopeId } from "../sourceScope";
+import {
+  changedSourceGroups,
+  changesUnversionedSourceGroup,
+  readSourceBaseVersions,
+  SOURCE_VERSION_GROUPS,
+  STALE_SOURCE_VERSION,
+  staleSourceGroup,
+  withoutSourceChangesAlreadyMade,
+} from "../../src/lib/sourceVersions";
 import { readPictureFields } from "./profileCreation";
 import {
   hasMarkedShow,
@@ -124,6 +134,16 @@ function applyShowOperation(
   // cannot show (src/lib/showRating.ts).
   if (payload && Object.hasOwn(payload, "rating") && !isValidRating(payload.rating)) {
     return { status: "skipped", reason: "invalid show rating" };
+  }
+  // A create without a status is watching, as the column's default says.
+  const status = payload?.status;
+  if (
+    payload &&
+    Object.hasOwn(payload, "status") &&
+    !isShowStatus(status) &&
+    !(operation.action === "create" && status == null)
+  ) {
+    return { status: "skipped", reason: "invalid show status" };
   }
 
   if (operation.action === "update") {
@@ -306,45 +326,25 @@ function applySourceOperation(
 
   if (operation.action === "update") {
     if (!payload) return { status: "skipped", reason: "missing source update payload" };
-    const updates = normalizeSourceLinks(normalizeSourceUpdatePayload(payload));
-    const baseVersions = readBaseVersions(payload);
-    const changesAvailability = hasAnyKey(updates, ["isActive", "suspendedAt"]);
-    const changesDetails = hasAnyKey(updates, ["name", "type", "networkName"]);
-    const changesRelationships = hasAnyKey(updates, ["aliasForSourceId", "providedBySourceId"]);
+    const baseVersions = readSourceBaseVersions(payload.baseVersions);
+    const updates = withoutSourceChangesAlreadyMade(
+      normalizeSourceLinks(normalizeSourceUpdatePayload(payload)),
+      baseVersions,
+      existingSource,
+    );
+    const changedGroups = changedSourceGroups(updates);
 
     if (operationIsStaleAgainstTombstone(operation, context, id, scopeId)) {
       return { status: "skipped", reason: "stale source update after delete" };
     }
-    if (
-      sourceConcernIsStale(
-        changesAvailability,
-        baseVersions.availability,
-        existingSource?.availabilityVersion,
-      )
-    ) {
-      return { status: "skipped", reason: "stale source availability version" };
+    // Everything it would write is already there, so it is applied as is.
+    if (existingSource && changedGroups.length === 0 && hasSourceField(payload)) {
+      return { status: "applied", canonicalPayload: sourcePayload(id, scopeId) };
     }
+    const staleGroup = staleSourceGroup(updates, baseVersions, existingSource);
+    if (staleGroup) return { status: "skipped", reason: STALE_SOURCE_VERSION[staleGroup] };
     if (
-      sourceConcernIsStale(changesDetails, baseVersions.details, existingSource?.detailsVersion)
-    ) {
-      return { status: "skipped", reason: "stale source details version" };
-    }
-    if (
-      sourceConcernIsStale(
-        changesRelationships,
-        baseVersions.relationships,
-        existingSource?.relationshipVersion,
-      )
-    ) {
-      return { status: "skipped", reason: "stale source relationship version" };
-    }
-    if (
-      sourceHasUnversionedConcernChange({
-        changesAvailability,
-        changesDetails,
-        changesRelationships,
-        baseVersions,
-      }) &&
+      changesUnversionedSourceGroup(updates, baseVersions) &&
       !shouldApplyIncomingChange(existingUpdatedAt, incomingUpdatedAt)
     ) {
       return { status: "skipped", reason: "stale source update" };
@@ -352,21 +352,16 @@ function applySourceOperation(
     if (typeof updates.name === "string" && sourceNameExists(scopeId, updates.name, id)) {
       return { status: "skipped", reason: "duplicate source name" };
     }
-    if (changesRelationships) {
+    if (changedGroups.includes("relationships")) {
       const validationError = validateSourceLinks(id, getSourceRows(scopeId), updates);
       if (validationError) {
         return { status: "skipped", reason: `invalid source relationship: ${validationError}` };
       }
     }
 
-    if (changesAvailability) {
-      updates.availabilityVersion = (existingSource?.availabilityVersion ?? 0) + 1;
-    }
-    if (changesDetails) {
-      updates.detailsVersion = (existingSource?.detailsVersion ?? 0) + 1;
-    }
-    if (changesRelationships) {
-      updates.relationshipVersion = (existingSource?.relationshipVersion ?? 0) + 1;
+    for (const group of changedGroups) {
+      const column = SOURCE_VERSION_GROUPS[group].column;
+      updates[column] = (existingSource?.[column] ?? 0) + 1;
     }
 
     const built = buildUpdateClause(SOURCE_UPDATABLE_COLUMNS, updates);
@@ -992,54 +987,16 @@ function normalizeSourceUpdatePayload(payload: Record<string, unknown>): Record<
   return updates;
 }
 
+function hasSourceField(payload: Record<string, unknown>): boolean {
+  return Object.keys(normalizeSourceUpdatePayload(payload)).length > 0;
+}
+
 function hasAnyKey(updates: Record<string, unknown>, keys: string[]): boolean {
   return keys.some((key) => Object.hasOwn(updates, key));
 }
 
-function readBaseVersions(payload: Record<string, unknown>): {
-  progress: number | null;
-  availability: number | null;
-  details: number | null;
-  relationships: number | null;
-} {
-  const raw = objectPayload(payload.baseVersions);
-  return {
-    progress: nullableNumber(raw?.progress),
-    availability: nullableNumber(raw?.availability),
-    details: nullableNumber(raw?.details),
-    relationships: nullableNumber(raw?.relationships),
-  };
-}
-
-function sourceConcernIsStale(
-  changed: boolean,
-  baseVersion: number | null,
-  currentVersion: number | undefined,
-): boolean {
-  return changed && currentVersion != null && baseVersion != null && baseVersion !== currentVersion;
-}
-
-function sourceHasUnversionedConcernChange({
-  changesAvailability,
-  changesDetails,
-  changesRelationships,
-  baseVersions,
-}: {
-  changesAvailability: boolean;
-  changesDetails: boolean;
-  changesRelationships: boolean;
-  baseVersions: {
-    progress?: number | null;
-    availability: number | null;
-    details: number | null;
-    relationships: number | null;
-  };
-}): boolean {
-  return (
-    (changesAvailability && baseVersions.availability == null) ||
-    (changesDetails && baseVersions.details == null) ||
-    (changesRelationships && baseVersions.relationships == null)
-  );
+function readBaseVersions(payload: Record<string, unknown>): { progress: number | null } {
+  return { progress: nullableNumber(objectPayload(payload.baseVersions)?.progress) };
 }
 
 function getShowRow(id: string, profileId: string): ShowProgressRow | null {
@@ -1087,7 +1044,9 @@ function getSourceRows(profileId: string): SourceRow[] {
 
 function sourceNameExists(profileId: string, name: string, exceptId: string): boolean {
   const row = db
-    .prepare("SELECT id FROM sources WHERE profileId = ? AND LOWER(name) = LOWER(?) AND id != ?")
+    .prepare(
+      "SELECT id FROM sources WHERE profileId = ? AND match_key(name) = match_key(?) AND id != ?",
+    )
     .get(profileId, name.trim(), exceptId);
   return Boolean(row);
 }

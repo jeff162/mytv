@@ -29,6 +29,7 @@ import {
   listSources,
 } from "../services/profileSnapshot";
 import { findInvalidTimestampField, isEpochMs } from "../timestamps";
+import { STALE_SOURCE_VERSION } from "../../src/lib/sourceVersions";
 
 interface IncomingSyncOperation {
   operationId?: unknown;
@@ -582,7 +583,9 @@ function applyOperations(
       db.prepare("DELETE FROM sync_operations WHERE operationId = ?").run(
         normalized.operation.operationId,
       );
-    } else if (isRejectedSyncOperation(applyResult.reason)) {
+    } else if (isKeptForOtherClients(applyResult.reason)) {
+      counts.storedOnly++;
+    } else {
       counts.skipped++;
       counts.errors.push({
         operationId: normalized.operation.operationId,
@@ -591,8 +594,6 @@ function applyOperations(
       db.prepare("DELETE FROM sync_operations WHERE operationId = ?").run(
         normalized.operation.operationId,
       );
-    } else {
-      counts.storedOnly++;
     }
   }
   return counts;
@@ -621,9 +622,7 @@ function resetRequiredFor(
 // edits does. Nor is a create of a deleted id, which the device cannot
 // see coming.
 const COLLISION_REASONS = new Set([
-  "stale source availability version",
-  "stale source details version",
-  "stale source relationship version",
+  ...Object.values(STALE_SOURCE_VERSION),
   "stale show update after delete",
   "stale source update after delete",
   "stale recommendation update after delete",
@@ -638,15 +637,14 @@ function isCollision(reason: string | undefined): boolean {
   return typeof reason === "string" && COLLISION_REASONS.has(reason);
 }
 
-function isRejectedSyncOperation(reason: string | undefined): boolean {
+// An operation this server does not understand, of a kind it has no rule for
+// or an update with no field it knows, may be from a newer client, so it is
+// kept in the log for clients that do understand it. Every other refusal is
+// removed and goes back to the device in `errors`.
+function isKeptForOtherClients(reason: string | undefined): boolean {
   return (
     typeof reason === "string" &&
-    (reason.startsWith("stale ") ||
-      reason.startsWith("invalid source relationship:") ||
-      reason.startsWith("invalid profile ") ||
-      reason.startsWith("invalid show ") ||
-      reason === "invalid episode mark" ||
-      reason === "duplicate source name")
+    (reason.startsWith("unsupported ") || reason.startsWith("no supported "))
   );
 }
 

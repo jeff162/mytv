@@ -17,6 +17,12 @@ class ShowStatus {
   static const completed = 'completed';
   static const archived = 'archived';
 
+  static const all = [wantToWatch, watching, caughtUp, completed, archived];
+
+  /// The server refuses any other status, because a show with none of these
+  /// is on neither Watch Now nor Library.
+  static bool isValid(Object? status) => all.contains(status);
+
   static bool isWatching(String? status) =>
       status == watching || status == caughtUp;
 

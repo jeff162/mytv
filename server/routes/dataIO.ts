@@ -68,6 +68,7 @@ import type { ContactRow, ProfileRow, RecommendationRow, ShowRow, SourceRow } fr
 import { recordFieldEdits } from "../services/fieldEdits";
 import { normalizeColor, normalizeInitials } from "../../src/lib/profileAvatar";
 import { isValidRating, MAX_RATING } from "../../src/lib/showRating";
+import { isShowStatus, SHOW_STATUSES } from "../../src/lib/showStatus";
 import { fillMessage, SHARED_MESSAGES } from "../../src/lib/sharedMessages";
 import { readEpisodeMark, withoutSeasonZeroPositions } from "../../src/lib/episodeMarks";
 import { isRecommenderParentKind, matchFriendByName } from "../../src/lib/recommenders";
@@ -377,6 +378,18 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
       .status(400)
       .json({ error: fillMessage(SHARED_MESSAGES.backupRatingInvalid, { maxRating: MAX_RATING }) });
   }
+  // A show without a status is added as watching and merged keeping its own,
+  // as Flutter's restore does.
+  if (
+    Array.isArray(backup.shows) &&
+    backup.shows.some((show: any) => show?.status != null && !isShowStatus(show.status))
+  ) {
+    return res.status(400).json({
+      error: fillMessage(SHARED_MESSAGES.backupStatusInvalid, {
+        statuses: SHOW_STATUSES.join(", "),
+      }),
+    });
+  }
 
   const {
     type,
@@ -559,37 +572,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
             const newTime = show.updatedAt ?? Date.now();
 
             if (newTime > existingTime) {
-              const updateStmt = db.prepare(`
-                UPDATE shows
-                SET currentSeason = ?, currentEpisode = ?, status = ?, posterUrl = ?, rating = ?, suggestToOthers = ?, comments = ?, lastWatchedAt = ?, updatedAt = ?,
-                    totalSeasons = ?, totalEpisodes = ?, tmdbData = ?, isArchived = ?, lastAcknowledgedEpisode = ?, watchingSpecials = ?
-                WHERE id = ?
-              `);
-              updateStmt.run(
-                show.currentSeason,
-                show.currentEpisode,
-                show.status,
-                show.posterUrl,
-                show.rating,
-                backupFlag(show.suggestToOthers),
-                show.comments,
-                show.lastWatchedAt,
-                show.updatedAt ?? Date.now(),
-                show.totalSeasons,
-                show.totalEpisodes,
-                show.tmdbData,
-                show.isArchived,
-                show.lastAcknowledgedEpisode,
-                backupFlag(show.watchingSpecials),
-                existing.id,
-              );
-              recordFieldEdits(
-                req.profileId ?? "",
-                "show",
-                existing.id,
-                MERGED_SHOW_FIELDS,
-                newTime,
-              );
+              mergeBackupShow(existing.id, req.profileId ?? "", show, newTime);
             }
             continue;
           }
@@ -613,7 +596,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
           show.tmdbId,
           show.currentSeason,
           show.currentEpisode,
-          show.status,
+          show.status ?? "watching",
           show.posterUrl,
           show.nextEpisodeReleaseDate,
           show.lastAiredDate,
@@ -656,7 +639,9 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
         const existing =
           strategy === "additive"
             ? (db
-                .prepare("SELECT id FROM sources WHERE profileId = ? AND LOWER(name) = ?")
+                .prepare(
+                  "SELECT id FROM sources WHERE profileId = ? AND match_key(name) = match_key(?)",
+                )
                 .get(sourceScopeId, src.name.toLowerCase()) as Pick<SourceRow, "id"> | undefined)
             : undefined;
         const existingId = existing?.id ?? plannedByName.get(src.name.toLowerCase());
@@ -734,7 +719,9 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
       for (const contact of contacts) {
         if (strategy === "additive") {
           const existing = db
-            .prepare("SELECT id FROM contacts WHERE profileId = ? AND LOWER(name) = ?")
+            .prepare(
+              "SELECT id FROM contacts WHERE profileId = ? AND match_key(name) = match_key(?)",
+            )
             .get(req.profileId, contact.name.toLowerCase()) as Pick<ContactRow, "id"> | undefined;
           if (existing) {
             if (contact.id) idsHere.contact.set(contact.id, existing.id);
@@ -1059,32 +1046,7 @@ function importFullBackup(
         const existingTime = existing.updatedAt ?? 0;
         const newTime = show.updatedAt ?? Date.now();
         if (newTime > existingTime) {
-          db.prepare(
-            `
-            UPDATE shows
-               SET currentSeason = ?, currentEpisode = ?, status = ?, posterUrl = ?, rating = ?, suggestToOthers = ?, comments = ?, lastWatchedAt = ?, updatedAt = ?,
-                   totalSeasons = ?, totalEpisodes = ?, tmdbData = ?, isArchived = ?, lastAcknowledgedEpisode = ?, watchingSpecials = ?
-             WHERE id = ?
-          `,
-          ).run(
-            show.currentSeason,
-            show.currentEpisode,
-            show.status,
-            show.posterUrl,
-            show.rating,
-            backupFlag(show.suggestToOthers),
-            show.comments,
-            show.lastWatchedAt,
-            show.updatedAt ?? Date.now(),
-            show.totalSeasons,
-            show.totalEpisodes,
-            show.tmdbData,
-            show.isArchived,
-            show.lastAcknowledgedEpisode,
-            backupFlag(show.watchingSpecials),
-            existing.id,
-          );
-          recordFieldEdits(show.profileId, "show", existing.id, MERGED_SHOW_FIELDS, newTime);
+          mergeBackupShow(existing.id, show.profileId, show, newTime);
         }
         continue;
       }
@@ -1100,7 +1062,7 @@ function importFullBackup(
     for (const src of sources) {
       const nameKey = `${src.profileId}\u0000${String(src.name || "").toLowerCase()}`;
       const existing = db
-        .prepare("SELECT id FROM sources WHERE profileId = ? AND LOWER(name) = ?")
+        .prepare("SELECT id FROM sources WHERE profileId = ? AND match_key(name) = match_key(?)")
         .get(src.profileId, String(src.name || "").toLowerCase()) as
         Pick<SourceRow, "id"> | undefined;
       const existingId = existing?.id ?? plannedByName.get(nameKey);
@@ -1137,7 +1099,7 @@ function importFullBackup(
       // can legitimately exist on multiple profiles, but the same
       // friend twice on one profile is the conflict to skip.
       const existing = db
-        .prepare("SELECT id FROM contacts WHERE profileId = ? AND LOWER(name) = ?")
+        .prepare("SELECT id FROM contacts WHERE profileId = ? AND match_key(name) = match_key(?)")
         .get(c.profileId, String(c.name || "").toLowerCase()) as Pick<ContactRow, "id"> | undefined;
       idsHere.contact.set(c.id, existing?.id ?? c.id);
       if (existing) continue;
@@ -1188,6 +1150,45 @@ function importFullBackup(
   return { profilesProcessed: profiles.length };
 }
 
+// A Merge's update of a show from the backup's newer copy. A position it
+// moves raises progressVersion, as every other position write does, so a
+// progress edit queued offline before the restore is judged against it
+// rather than winding the restored position back (ADR-006).
+function mergeBackupShow(id: string, profileId: string, show: any, editedAt: number): void {
+  db.prepare(
+    `
+    UPDATE shows
+       SET progressVersion = CASE
+             WHEN currentSeason IS ? AND currentEpisode IS ? THEN progressVersion
+             ELSE progressVersion + 1
+           END,
+           currentSeason = ?, currentEpisode = ?, status = COALESCE(?, status), posterUrl = ?, rating = ?, suggestToOthers = ?, comments = ?, lastWatchedAt = ?, updatedAt = ?,
+           totalSeasons = ?, totalEpisodes = ?, tmdbData = ?, isArchived = ?, lastAcknowledgedEpisode = ?, watchingSpecials = ?
+     WHERE id = ?
+  `,
+  ).run(
+    show.currentSeason,
+    show.currentEpisode,
+    show.currentSeason,
+    show.currentEpisode,
+    show.status,
+    show.posterUrl,
+    show.rating,
+    backupFlag(show.suggestToOthers),
+    show.comments,
+    show.lastWatchedAt,
+    show.updatedAt ?? Date.now(),
+    show.totalSeasons,
+    show.totalEpisodes,
+    show.tmdbData,
+    show.isArchived,
+    show.lastAcknowledgedEpisode,
+    backupFlag(show.watchingSpecials),
+    id,
+  );
+  recordFieldEdits(profileId, "show", id, MERGED_SHOW_FIELDS, editedAt);
+}
+
 // --- Verbatim insert helpers used by the full importer ---
 // These differ from the per-profile importer above in that they
 // preserve the backup's id columns (so FK references between rows
@@ -1212,7 +1213,7 @@ function insertShowRaw(s: any): void {
     s.tmdbId,
     s.currentSeason,
     s.currentEpisode,
-    s.status,
+    s.status ?? "watching",
     s.posterUrl,
     s.nextEpisodeReleaseDate,
     s.lastAiredDate,

@@ -52,6 +52,7 @@ import {
   type EpisodeMarkLike,
 } from "./episodeMarks";
 import { getEffectiveActive } from "./sourceGraph";
+import { sourceEdit, STALE_SOURCE_VERSION } from "./sourceVersions";
 import { annotateShows, type AnnotatedShow } from "./libraryGroups";
 import { createLocalEntityId } from "./offlineQueue";
 import type { Show, ShowInput, ShowUpdate, Source, SourceInput, SourceUpdate } from "./types";
@@ -99,7 +100,9 @@ interface LibraryContextType {
 
   // --- Source mutators ---
   addSource: (input: SourceInput) => Promise<Source | null>;
-  updateSource: (id: string, updates: SourceUpdate) => Promise<void>;
+  // [seen] is the source as its user saw it when making the change, whose
+  // versions say which edits of it the change was made from.
+  updateSource: (seen: Source, changes: SourceUpdate) => Promise<void>;
   deleteSource: (id: string) => Promise<void>;
 }
 
@@ -142,7 +145,13 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
   // order; otherwise a later click could arrive first and make the
   // earlier one look stale.
   const showSaves = useRef<Promise<void>>(Promise.resolve());
-  const [sources, setSources] = useState<Source[]>([]);
+  const [sources, setSourcesState] = useState<Source[]>([]);
+  // The latest list, for a change applied when the server answers.
+  const sourcesRef = useRef<Source[]>([]);
+  const setSources = useCallback((next: Source[] | ((prev: Source[]) => Source[])) => {
+    sourcesRef.current = typeof next === "function" ? next(sourcesRef.current) : next;
+    setSourcesState(sourcesRef.current);
+  }, []);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
 
@@ -247,7 +256,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
           const refused = (e as { error?: unknown })?.error;
           if (refused === "stale show progress version" || refused === "stale show watch later") {
             toast.info(
-              `"${current?.title ?? "This show"}" was updated on another device, so this change wasn't saved. Showing the latest.`,
+              `"${current?.title ?? "This show"}" was updated on another device, so this change was rejected.`,
             );
             await refetch();
             return false;
@@ -396,10 +405,13 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
   // --- Source mutators (optimistic) ---
 
   // Like changeShows, for the source list.
-  const changeSources = useCallback((next: Source[]) => {
-    setSources(next);
-    saveOfflineCopy("/api/sources", next);
-  }, []);
+  const changeSources = useCallback(
+    (next: Source[] | ((prev: Source[]) => Source[])) => {
+      setSources(next);
+      saveOfflineCopy("/api/sources", sourcesRef.current);
+    },
+    [setSources],
+  );
 
   // Shown before the server answers, as addShow is: offline the request is
   // queued and the refetch reads back the saved list, so a source added
@@ -432,18 +444,33 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
   );
 
   const updateSource = useCallback(
-    async (id: string, updates: SourceUpdate) => {
+    async (seen: Source, changes: SourceUpdate) => {
+      const { updates, baseVersions, after } = sourceEdit(seen, changes);
+      if (Object.keys(updates).length === 0) return;
       const previous = sources;
-      changeSources(sources.map((s) => (s.id === id ? { ...s, ...updates } : s)));
+      changeSources(sources.map((s) => (s.id === seen.id ? after : s)));
       try {
-        await api.updateSource(id, updates);
+        // The server's row, whose versions are right where the source
+        // already held part of the change (another device suspended it too).
+        const saved = (await api.updateSource(seen.id, updates, baseVersions)) as {
+          source?: Source;
+        };
+        if (saved.source) {
+          const row = saved.source;
+          changeSources((list) => list.map((s) => (s.id === row.id ? row : s)));
+        }
       } catch (e) {
+        if (Object.values(STALE_SOURCE_VERSION).includes((e as { error?: string })?.error ?? "")) {
+          toast.info(`"${seen.name}" was updated on another device, so this change was rejected.`);
+          await refetch();
+          return;
+        }
         console.error("updateSource failed, refetching", e);
         changeSources(previous);
         await refetch();
       }
     },
-    [refetch, sources, changeSources],
+    [refetch, sources, changeSources, toast],
   );
 
   const deleteSource = useCallback(

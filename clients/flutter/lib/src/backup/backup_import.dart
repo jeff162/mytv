@@ -14,6 +14,7 @@ import '../shows/episode_marks.dart';
 import '../shows/show_payload_helper.dart';
 import '../shows/title_identity.dart';
 import '../shows/show_rating.dart';
+import '../shows/show_status.dart';
 import 'backup_export.dart';
 
 /// What a file picked for Import Data turned out to be.
@@ -116,6 +117,13 @@ Future<ImportFile> readImportFile(String text) async {
   }
   if (_list(backup['shows']).any((show) => !isValidRating(show['rating']))) {
     return RefusedImportFile(SharedMessages.backupRatingInvalid(maxRating));
+  }
+  if (_list(backup['shows']).any(
+    (show) => show['status'] != null && !ShowStatus.isValid(show['status']),
+  )) {
+    return RefusedImportFile(
+      SharedMessages.backupStatusInvalid(ShowStatus.all.join(', ')),
+    );
   }
   // A title without a media type reads as TV. One that is not a media type
   // is refused, as the server's `readBackupMediaTypes` refuses it.
