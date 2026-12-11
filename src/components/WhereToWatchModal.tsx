@@ -62,7 +62,10 @@ export default function WhereToWatchModal({
       setAdding(null);
     }
   };
-  const tmdbLink = parseTmdbData(tmdbData)?.watch_providers?.link;
+  // TMDB data is written by whichever client stored the row, so only a web address is linked.
+  const providersLink = parseTmdbData(tmdbData)?.watch_providers?.link;
+  const tmdbLink =
+    typeof providersLink === "string" && /^https:\/\//i.test(providersLink) ? providersLink : null;
   return (
     <motion.div
       initial={{ opacity: 0 }}

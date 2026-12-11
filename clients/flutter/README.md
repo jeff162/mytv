@@ -1,11 +1,9 @@
 # MyTV Flutter Client
 
-The Flutter client is MyTV's PWA app which can be "added to home screen" or "installed" on the various platforms: Android, Windows, iOS. It can also be accessed by a web browser on a computer instead of the web page version if disconnected access is desired (eg. the React web app). The flutter app is designed to run either connected or disconnected from the server; it has its own sqlite database for on-device storage.
+The Flutter client is the version of MyTV which runs on an iOS or Android device. It is built as a PWA app to be "added to" or "installed" on the home screen. The flutter app can also be accessed by a web browser on a computer instead of the web page version if disconnected access is desired from a computer which is not the server. The flutter app has its own sqlite database for on-device storage and is designed to run disconnected from the server it synchronizes with. The server provides software updates, "household" sharing support, serves  as a backup, and keeps a profile synchronized across multiple devices such as a table and a phone. The flutter web app and the react web app are intended to be equivalent both from a functional and from a ui perspective. Slight differences may be required due to the different ecosystems.
 
-When connected to a household server the server can be used for sharing recommendations with household members, the server acts as a backup for the device and the web interface can be used from a browser to manage the profile.
-
-For current status, the sync design, and the reasoning behind it, see
-[docs/PROJECT_OVERVIEW.md](../../docs/PROJECT_OVERVIEW.md). Detailed sync rules
+For current status see
+[docs/PROJECT_OVERVIEW.md](../../docs/PROJECT_OVERVIEW.md). Synchronization details
 live in [docs/architecture.md](../../docs/architecture.md).
 
 ## Code Layout
@@ -47,7 +45,7 @@ flutter pub get
 flutter run -d linux
 ```
 
-To build a Linux binary bundle:
+To build a native Linux binary bundle:
 
 ```bash
 flutter build linux --debug
@@ -59,7 +57,9 @@ If a Linux build fails with a missing path under `/snap/flutter/...` after the
 Flutter SDK changed, run `flutter clean` and build again.
 
 For Android, iOS, and Windows targets, use normal Flutter platform setup on a
-compatible host. The web build is made from the repository root with
+compatible host. 
+
+The web build is made from the repository root with
 `npm run build:flutter-web`. See [docs/DEVELOPMENT.md](../../docs/DEVELOPMENT.md) for
 prerequisites, the web build, connecting to a local household server,
 verification commands, and how to reset local data.

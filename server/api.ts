@@ -31,9 +31,20 @@ import dataIORoutes from "./routes/dataIO";
 import accountSettingsRoutes from "./routes/accountSettings";
 import syncRoutes from "./routes/sync";
 
+// Most requests carry one row or a short list, and a 1 MB body leaves a
+// share code room for thousands of shows. These carry many whole rows with
+// their TMDB data (a backup, a batch of pushed changes, a profile a device
+// adds with everything queued for it), so they alone take the large limit,
+// which keeps any other route from being made to read and parse 50 MB.
+const LARGE_BODY_PATHS = new Set(["/api/import", "/api/sync/push", "/api/sync/profiles"]);
+const parseJson = express.json({ limit: "1mb" });
+const parseLargeJson = express.json({ limit: "50mb" });
+
 export function buildApi(): express.Router {
   const api = apiRouter();
-  api.use(express.json({ limit: "50mb" }));
+  api.use((req, res, next) =>
+    (LARGE_BODY_PATHS.has(req.path) ? parseLargeJson : parseJson)(req, res, next),
+  );
   // Express 5 leaves req.body undefined when a request has no JSON body,
   // where Express 4 gave {}. Route handlers destructure req.body directly,
   // so without this default a bodiless request crashes the handler (500)

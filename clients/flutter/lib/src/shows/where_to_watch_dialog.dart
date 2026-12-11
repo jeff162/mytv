@@ -200,7 +200,9 @@ Future<void> showWhereToWatchDialog({
                   Row(
                     children: [
                       const Expanded(child: JustWatchCredit()),
-                      if (tmdbLink != null && tmdbLink.hasScheme)
+                      // TMDB data is written by whichever client stored the
+                      // row, so only a web address is opened.
+                      if (tmdbLink != null && tmdbLink.isScheme('https'))
                         TextButton.icon(
                           onPressed: () async {
                             try {

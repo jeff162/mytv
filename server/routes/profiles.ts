@@ -20,17 +20,15 @@ import {
 
 const router = apiRouter();
 
-router.get("/api/profiles", (req, res) => {
-  const accountId = req.headers["x-account-id"] || "local";
+router.get("/api/profiles", authMiddleware, (req: AuthedRequest, res) => {
   const profiles = db
     .prepare(`SELECT ${PUBLIC_PROFILE_COLUMNS} FROM profiles WHERE accountId = ? ORDER BY name ASC`)
-    .all(accountId);
+    .all(req.accountId);
   res.json(profiles);
 });
 
-router.post("/api/profiles", (req, res) => {
-  const accountId = (req.headers["x-account-id"] as string) || "local";
-  const result = insertProfile(accountId, req.body ?? {});
+router.post("/api/profiles", authMiddleware, (req: AuthedRequest, res) => {
+  const result = insertProfile(req.accountId!, req.body ?? {});
   if (!result.ok) return res.status(400).json({ error: result.error });
   res.json(result.profile);
 });

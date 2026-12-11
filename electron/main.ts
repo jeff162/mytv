@@ -50,12 +50,12 @@ let serverStarted = false;
 let releaseInstance = () => {};
 let pendingWindowState: {
   heading?: string;
-  subtitle?: string;
+  dataFolder?: string;
   detailLabel?: string;
   detailUrl?: string | null;
 } = {
   heading: "MyTV starting...",
-  subtitle: 'Data folder:<br/><span style="color: #fafafa;">Loading data directory...</span>',
+  dataFolder: "Loading data directory...",
   detailLabel: "Accessible from:",
   detailUrl: null,
 };
@@ -115,7 +115,7 @@ function appendLogToWindow(message: string, type: string) {
 
 function sendWindowState(payload: {
   heading?: string;
-  subtitle?: string;
+  dataFolder?: string;
   detailLabel?: string;
   detailUrl?: string | null;
 }) {
@@ -257,6 +257,12 @@ function createWindow() {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 
   const logContextMenu = Menu.buildFromTemplate([{ role: "copy" }, { role: "selectAll" }]);
+
+  // The window runs with Node available, so it shows only the page built here. Anything else it
+  // would open (a file dropped on it, a link) is refused; links meant for the browser go through
+  // `open-external-url`.
+  mainWindow.webContents.on("will-navigate", (event) => event.preventDefault());
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
 
   mainWindow.webContents.on("context-menu", () => {
     logContextMenu.popup({ window: mainWindow ?? undefined });
@@ -485,7 +491,7 @@ function createWindow() {
           window.addEventListener('DOMContentLoaded', async () => {
             const logRoot = document.getElementById('log');
             const heading = document.getElementById('heading');
-            const subtitle = document.getElementById('subtitle');
+            const dataFolder = document.getElementById('data-folder');
             const detailLabel = document.getElementById('detail-label');
             const detailLink = document.getElementById('detail-link');
             ipcRenderer.on('startup-log', (_event, payload) => {
@@ -499,7 +505,7 @@ function createWindow() {
             ipcRenderer.on('startup-state', (_event, payload) => {
               if (!payload) return;
               if (heading && payload.heading) heading.textContent = payload.heading;
-              if (subtitle && payload.subtitle) subtitle.innerHTML = payload.subtitle;
+              if (dataFolder && payload.dataFolder) dataFolder.textContent = payload.dataFolder;
               if (detailLabel && payload.detailLabel) detailLabel.textContent = payload.detailLabel;
               if (detailLink) {
                 if (payload.detailUrl) {
@@ -522,7 +528,7 @@ function createWindow() {
         </script>
         <div style="padding: 28px 20px 16px; text-align: center; flex: 0 0 auto; user-select: none; display: flex; flex-direction: column; justify-content: center; align-items: center;">
           <h2 id="heading" style="margin: 0 0 12px 0; font-size: 24px; font-weight: 600;">MyTV starting...</h2>
-          <p id="subtitle" style="margin: 0 0 10px 0; font-size: 14px; color: #a1a1aa; line-height: 1.45;">Data folder:<br/><span style="color: #fafafa;">Loading data directory...</span></p>
+          <p style="margin: 0 0 10px 0; font-size: 14px; color: #a1a1aa; line-height: 1.45;">Data folder:<br/><span id="data-folder" style="color: #fafafa;">Loading data directory...</span></p>
           <p style="margin: 0 0 14px 0; font-size: 14px; color: #a1a1aa; line-height: 1.45;"><span id="detail-label">Accessible from:</span><br/><a id="detail-link" href="#" style="color: #93c5fd; text-decoration: underline; cursor: pointer;">Starting server...</a></p>
           <div id="certificate-changed" role="alert" style="display: none; margin: 0 0 16px 0; padding: 12px 14px; max-width: 560px; text-align: left; font-size: 12px; line-height: 1.45; color: #fde68a; background: #2a1d05; border: 1px solid #92400e; border-radius: 6px; user-select: text;">
             <div style="font-size: 13px; font-weight: 600; color: #fef3c7; margin-bottom: 4px;">${escapeHtml(messages.certificateChangedTitle)}</div>
@@ -802,7 +808,7 @@ async function startApp() {
       const mdnsUrl = `http://${getMdnsHost()}:${PORT}`;
       sendWindowState({
         heading: "MyTV running",
-        subtitle: `Data folder:<br/><span style="color: #fafafa;">${userDataPath}</span>`,
+        dataFolder: userDataPath,
         detailLabel: "Accessible from:",
         detailUrl: mdnsUrl,
       });

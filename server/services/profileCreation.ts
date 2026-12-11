@@ -9,6 +9,7 @@
 
 import crypto from "crypto";
 import { db } from "../db";
+import { HOUSEHOLD_SOURCE_SCOPE_ID } from "../sourceScope";
 import { normalizeColor, normalizeInitials, randomProfileColor } from "../../src/lib/profileAvatar";
 
 // Profile fields any client may see, since the profile list feeds the
@@ -70,6 +71,11 @@ export function insertProfile(
   const picture = readPictureFields(body);
   if (!picture.ok) return picture;
 
+  // Source rows use the household scope id where a profile id would go, so a
+  // profile with that id would own the household's sources.
+  if (requestedId === HOUSEHOLD_SOURCE_SCOPE_ID) {
+    return { ok: false, error: "That profile id is reserved." };
+  }
   const id = typeof requestedId === "string" && requestedId ? requestedId : crypto.randomUUID();
   const normalizedOriginKind = originKind === "device" ? "device" : "server";
   const normalizedOriginDeviceId =
