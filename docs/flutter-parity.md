@@ -22,8 +22,10 @@ Every row below is closed. This is the work left, in the order it is planned, an
 current work order, so a new session can pick up the next item here. Not all of it is parity; remove an
 item when it is done.
 
-1. [Code review findings](backlog/code-review-2026-12.md), in the order of its sections. Section 1
-   (security) comes before the repository goes public.
+1. [Household sources per profile](backlog/household-sources.md), in the plan's order of work.
+2. [Removing the account](backlog/remove-account.md).
+3. The rest of the [code review findings](backlog/code-review-2026-12.md), in the order of its
+   sections. Section 1 (security) is done.
 
 Not yet scheduled: the open questions in [sharing-design.md](backlog/sharing-design.md#questions-to-settle),
 and [guest connections](backlog/guest-connections.md), which needs a native app.

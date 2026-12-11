@@ -328,7 +328,11 @@ router.get("/api/sync/snapshot", authMiddleware, (req: AuthedRequest, res) => {
 // Repeating it is safe: a device whose response was lost sends the same
 // request again, the profile is not created twice and its changes are
 // skipped by operation id. A request for a profile id the server already
-// has is treated as that repeat.
+// has is treated as that repeat, but other devices may have changed the
+// profile since, so the device's cursor stays where it was (0 for a
+// device the server does not know) and its next sync pulls those
+// changes. Moving it to the end would skip them, deletes included, which
+// the device's snapshot pass does not bring.
 router.post("/api/sync/profiles", authMiddleware, (req: AuthedRequest, res) => {
   const accountId = req.accountId || "local";
   const profileBody = req.body?.profile;
@@ -369,6 +373,10 @@ router.post("/api/sync/profiles", authMiddleware, (req: AuthedRequest, res) => {
       db.prepare("DELETE FROM private_profiles WHERE id = ?").run(profileId);
       ensureDevice(accountId, profileId, deviceId, asString(req.body?.deviceName));
       const result = applyOperations(accountId, profileId, operations, resetRequired);
+      if (exists) {
+        const cursor = getDevice(accountId, profileId, deviceId)?.lastPulledSequence ?? 0;
+        return { ok: true as const, result, cursor };
+      }
       const cursor = getLatestSequence(accountId, profileId);
       db.prepare(
         `

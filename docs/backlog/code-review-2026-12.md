@@ -50,20 +50,12 @@ check its report gives before it is worth fixing.
   but show create and delete, sources, contacts, recommendations (Accept is four steps), recommender
   rows, sent records, share import and `queueProfileForUpload` write the row and then queue it. Killed
   in between, a create never syncs and a delete comes back.
-- **Only 200 changes are sent before a profile is removed or replaced from the device.**
-  `sendBeforeRemoving` and `_resetProfileOnServer` run one sync, and a push sends one batch of
-  `batchSize`; the rest are discarded. Push until the queue is empty.
 - **Edits that start from the caller's copy.** `ContactMutationService.updateContact` writes the copy
   the friend sheet loaded, so a link pulled while the sheet was open is undone locally;
   `ShowMutationService._storedShow` is the pattern. When the show was deleted meanwhile, `_storedShow`
   falls back to the caller's copy and brings the row back.
 - **Archiving doesn't set `lastWatchedAt`.** The web, the server's PATCH and sync all do, so Finished
   Early orders differently on the device (permanently for a private profile).
-- **Re-adding a profile can skip other devices' changes.** When `POST /api/sync/profiles` meets an id it
-  has, it moves the cursor to the latest sequence without a pull, and the additive seed never delivers
-  deletes from that window.
-- **The reconcile pull after a skipped push starts from the acknowledged cursor**, re-reading the whole
-  retained log for a device that was away long. Correct, but slow.
 
 ## 5. Guards and tests
 

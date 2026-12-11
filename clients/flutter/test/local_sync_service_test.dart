@@ -1855,6 +1855,110 @@ void main() {
         'vote_average': 7.0,
       });
     });
+
+    group('pushing', () {
+      Future<String> queueShowUpdates(int count) async {
+        final profileId = 'profile-${DateTime.now().microsecondsSinceEpoch}';
+        for (var index = 0; index < count; index++) {
+          await database.enqueueOperation(
+            LocalSyncQueueItem(
+              operationId: 'op-$profileId-$index',
+              profileId: profileId,
+              entityType: 'show',
+              entityId: 'show-$index',
+              action: 'update',
+              payloadJson: jsonEncode({'id': 'show-$index', 'rating': 1}),
+              createdAt: 1782046800000 + index,
+            ),
+          );
+        }
+        return profileId;
+      }
+
+      SyncClient client(
+        String profileId,
+        Future<http.Response> Function(http.Request request) handler,
+      ) => SyncClient.forTesting(
+        baseUrl: 'http://localhost:3000',
+        deviceId: 'test-device',
+        authTokenProvider: () async => null,
+        accountIdProvider: () async => 'local',
+        profileIdProvider: () async => profileId,
+        httpClient: _withSnapshot(handler),
+      );
+
+      http.Response pushAnswer(int sent, {int skipped = 0}) => http.Response(
+        jsonEncode({
+          'success': true,
+          'accepted': sent - skipped,
+          'applied': sent - skipped,
+          'storedOnly': 0,
+          'skipped': skipped,
+          'cursor': 20,
+          'errors': [],
+        }),
+        200,
+      );
+
+      test('sends every queued change, a batch at a time', () async {
+        final profileId = await queueShowUpdates(5);
+        final batches = <int>[];
+        final service = LocalSyncService(
+          database: database,
+          cursor: 0,
+          profileId: profileId,
+          batchSize: 2,
+          syncClient: client(profileId, (request) async {
+            final body = jsonDecode(request.body) as Map<String, dynamic>;
+            final sent = (body['operations'] as List).length;
+            batches.add(sent);
+            return pushAnswer(sent);
+          }),
+        );
+
+        final pushed = await service.pushQueuedOperations();
+
+        expect(batches, [2, 2, 1]);
+        expect(pushed.applied, 5);
+        expect(
+          (await database.getCounts(profileId: profileId)).queuedOperations,
+          0,
+        );
+      });
+
+      test('the pull after skipped changes starts from the device\'s cursor, '
+          'and moves it on', () async {
+        final profileId = await queueShowUpdates(1);
+        final pulledSince = <String?>[];
+        final service = LocalSyncService(
+          database: database,
+          cursor: 7,
+          profileId: profileId,
+          syncClient: client(profileId, (request) async {
+            if (request.url.path == '/api/sync/pull') {
+              pulledSince.add(request.url.queryParameters['since']);
+              return http.Response(
+                jsonEncode({
+                  'success': true,
+                  'cursor': 9,
+                  'latestSequence': 9,
+                  'hasMore': false,
+                  'operations': [],
+                }),
+                200,
+              );
+            }
+            // Already taken, from a send whose answer was lost.
+            return pushAnswer(1, skipped: 1);
+          }),
+        );
+
+        await service.pushQueuedOperations();
+
+        expect(pulledSince, ['7']);
+        expect(service.cursor, 9);
+      });
+    });
   });
 }
 

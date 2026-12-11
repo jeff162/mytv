@@ -613,16 +613,75 @@ test("a device adds its profile, its data and itself in one step", async () => {
       .get("phone-1", "device-profile") as { lastPulledSequence: number };
     assert.equal(device.lastPulledSequence, added.cursor);
 
-    // A repeat, as after a lost response, changes nothing.
+    // Another device deletes the show before the repeat arrives.
+    const tabletPush = await fetch(`${baseUrl}/api/sync/push`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-profile-id": "device-profile" },
+      body: JSON.stringify({
+        deviceId: "tablet-1",
+        cursor: added.cursor,
+        operations: [
+          {
+            operationId: "tablet-delete",
+            deviceId: "tablet-1",
+            profileId: "device-profile",
+            entityType: "show",
+            entityId: "show-from-device",
+            action: "delete",
+            payload: { id: "show-from-device", updatedAt: 1782050400000 },
+            createdAt: 1782050400000,
+          },
+        ],
+      }),
+    });
+    assert.equal(((await tabletPush.json()) as { applied: number }).applied, 1);
+
+    // A repeat, as after a lost response, changes nothing, and leaves the
+    // device where it was so it still pulls the delete.
     const repeat = await postAddProfile(baseUrl, body);
     assert.equal(repeat.status, 200);
-    const repeated = (await repeat.json()) as { applied: number; skipped: number };
+    const repeated = (await repeat.json()) as { applied: number; skipped: number; cursor: number };
     assert.equal(repeated.applied, 0);
     assert.equal(repeated.skipped, 1);
+    assert.equal(repeated.cursor, added.cursor);
     const profiles = db
       .prepare("SELECT COUNT(*) AS count FROM profiles WHERE id = ?")
       .get("device-profile") as { count: number };
     assert.equal(profiles.count, 1);
+    const pull = await fetch(`${baseUrl}/api/sync/pull?since=${repeated.cursor}&deviceId=phone-1`, {
+      headers: { "x-profile-id": "device-profile" },
+    });
+    const pulled = (await pull.json()) as { operations: Array<{ operationId: string }> };
+    assert.deepEqual(
+      pulled.operations.map((operation) => operation.operationId),
+      ["tablet-delete"],
+    );
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("a second device adding a profile the server has starts from the beginning", async () => {
+  const { server, baseUrl } = await startApp([syncRoutes]);
+  try {
+    const first = await postAddProfile(baseUrl, addProfileBody("kept-profile", "show-kept"));
+    assert.equal(first.status, 200);
+
+    // Another device that kept the same profile adds it too.
+    const second = addProfileBody("kept-profile", "show-kept-elsewhere");
+    second.deviceId = "laptop-1";
+    (second.operations as Array<Record<string, unknown>>)[0].deviceId = "laptop-1";
+    const response = await postAddProfile(baseUrl, second);
+    assert.equal(response.status, 200);
+    const added = (await response.json()) as { applied: number; cursor: number };
+    assert.equal(added.applied, 1);
+    assert.equal(added.cursor, 0);
+    const device = db
+      .prepare("SELECT lastPulledSequence FROM sync_devices WHERE deviceId = ? AND profileId = ?")
+      .get("laptop-1", "kept-profile") as { lastPulledSequence: number };
+    assert.equal(device.lastPulledSequence, 0);
   } finally {
     await new Promise<void>((resolve, reject) =>
       server.close((error) => (error ? reject(error) : resolve())),

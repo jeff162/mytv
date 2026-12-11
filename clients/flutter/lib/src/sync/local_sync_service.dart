@@ -58,12 +58,28 @@ class LocalSyncService {
 
   static const sourceEntityTypes = {'source', 'sources'};
 
-  /// Sends a batch of queued changes, leaving out those held for the user.
-  /// Changes the server refused as collisions stay queued, and
-  /// [PushResult.conflicted] says to pull, compare and send again.
+  /// Sends every queued change, [batchSize] at a time, leaving out those
+  /// held for the user. Changes the server refused as collisions stay
+  /// queued, and [PushResult.conflicted] says to pull, compare and send
+  /// again; nothing more is sent until then.
   Future<PushResult> pushQueuedOperations() async {
+    var applied = 0;
+    while (true) {
+      final batch = await _pushBatch();
+      applied += batch.applied;
+      // Every change in a batch leaves the queue unless it collided, so
+      // each pass sends new ones and the loop ends.
+      if (batch.conflicted || !batch.full) {
+        return PushResult(applied: applied, conflicted: batch.conflicted);
+      }
+    }
+  }
+
+  Future<({int applied, bool conflicted, bool full})> _pushBatch() async {
     final syncableQueued = await _syncableQueue(limit: batchSize);
-    if (syncableQueued.isEmpty) return const PushResult(applied: 0);
+    if (syncableQueued.isEmpty) {
+      return (applied: 0, conflicted: false, full: false);
+    }
 
     final pushResponse = await syncClient.pushOperations(
       operations: syncableQueued.map(_toSyncOperation).toList(),
@@ -93,7 +109,8 @@ class LocalSyncService {
     }
 
     if (pushResponse.needsReconcilePull) {
-      final pullResult = await pullAndApply();
+      final pullResult = await pullAndApply(since: cursor);
+      cursor = pullResult.cursor;
       if (settled.rejected.isNotEmpty) {
         await seedFromServerSnapshot(authoritative: true);
       } else if (pushedSourceOperations && pullResult.appliedCount == 0) {
@@ -101,9 +118,10 @@ class LocalSyncService {
       }
     }
 
-    return PushResult(
+    return (
       applied: settled.applied,
       conflicted: pushResponse.conflicts.isNotEmpty,
+      full: syncableQueued.length == batchSize,
     );
   }
 
