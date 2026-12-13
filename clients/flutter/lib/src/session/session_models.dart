@@ -43,7 +43,7 @@ class AppProfile {
   final bool private;
 
   /// Whether the profile uses the household source list rather than its
-  /// own, which it keeps to go back to (docs/backlog/household-sources.md).
+  /// own, which it keeps to go back to (ADR-007).
   /// Never for a profile on this device alone.
   final bool useHouseholdSources;
 

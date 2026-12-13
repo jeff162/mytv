@@ -83,7 +83,7 @@ const NOT_SHARING_ERROR = "this profile doesn't use household sources";
 // Each sync route works on one log. By default it is the profile's: its
 // shows, recommendations, friends and own source list. With
 // `?scope=household` it is the household source list's, which every
-// profile using that list shares (docs/backlog/household-sources.md). Each
+// profile using that list shares (ADR-007). Each
 // log has its own sequence, deletion records, log floor and device
 // registrations, keyed by its id: the profile's, or
 // HOUSEHOLD_SOURCE_SCOPE_ID. The request still acts as its profile, and

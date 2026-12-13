@@ -410,7 +410,7 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
 
   const migrations: Record<number, (db: Database.Database) => void> = {
     // Household Sources and Search for Matches become each profile's
-    // setting instead of the account's (docs/backlog/household-sources.md).
+    // setting instead of the account's (ADR-007).
     // The account's values become every profile's, and the household list
     // joined that way is dated to now. The profiles' own lists were kept
     // while the account shared one, so leaving brings each back.

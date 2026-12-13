@@ -120,15 +120,11 @@ frontend, but it should not be required for the installed app to open or manage 
    tasks run on startup and when the app gains focus; no background threads or native schedulers
    needed.
 
-   5c. Add explicit household-source participation for native clients. **Complete for the current sync
-   slice:** Flutter caches the server account settings and exposes a device-local
-   `sources.useHouseholdSources` opt-in when the connected server has household sources enabled. First
-   opt-in performs an explicit merge: same-name household rows become the local canonical copy, missing
-   household rows are pulled into the active local profile, and local-only source names are pushed to the
-   server household list through `/api/sync/push`. Regular sync leaves queued source operations local
-   while the connected server has household sources enabled and the device opt-in is off; non-source sync
-   continues. Duplicate-name, stale, and invalid relationship source sync operations are rejected on the
-   server and reconciled on the client so rejected local duplicates do not linger.
+   5c. Household sources for native clients. **Complete:** Household Sources is each profile's choice,
+   and the household list syncs as its own log (ADR-007,
+   [architecture](../architecture.md#source-scoping-per-profile-vs-household)). Duplicate-name, stale,
+   and invalid relationship source sync operations are rejected on the server and reconciled on the
+   client so rejected local duplicates do not linger.
 
 6. Build a Flutter client track (iOS, Android, Windows, Linux, and the web build for iPhone) as the
    primary installed client runtime and run parity testing there. The household inbox stays on the server, because a send can

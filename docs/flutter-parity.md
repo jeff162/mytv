@@ -22,9 +22,8 @@ Every row below is closed. This is the work left, in the order it is planned, an
 current work order, so a new session can pick up the next item here. Not all of it is parity; remove an
 item when it is done.
 
-1. [Household sources per profile](backlog/household-sources.md), in the plan's order of work.
-2. [Removing the account](backlog/remove-account.md).
-3. The rest of the [code review findings](backlog/code-review-2026-12.md), in the order of its
+1. [Removing the account](backlog/remove-account.md).
+2. The rest of the [code review findings](backlog/code-review-2026-12.md), in the order of its
    sections. Section 1 (security) is done.
 
 Not yet scheduled: the open questions in [sharing-design.md](backlog/sharing-design.md#questions-to-settle),
@@ -185,8 +184,8 @@ Primary Flutter surfaces:
 | Area | Server behavior | Flutter status | Notes |
 | --- | --- | --- | --- |
 | Header | Profile circle, "Settings" title, the profile name as subtitle, and a small white Refresh button that fetches the latest air dates for the library, disabled with a spinner while it runs. | matched | Shared `PageHeader` with `PageIconButton.outlined`, which Library's Manage Sources button also uses. Flutter refreshes from TMDB on the device, so without a TMDB key it says so instead of refreshing. A refresh counts as the day's scheduled one, as the web's does. |
-| App Settings card | White card with an icon tile, label and indigo switch for Search for Matches and Household Sources, helper text below. | matched | Ported from the web classes. Intentional difference: the whole row toggles, not just the switch, because the switch alone is a small target on a phone. |
-| Household Sources | An account-wide setting. Switching asks first in a centered dialog (Cancel / Enable or Disable, spinner while saving, stays open on failure with a message); no message after. Offline the dialog says it needs a connection, with Retry, in place of its choices. | intentional | Same dialog and behavior. Flutter's switch is a per-device opt-in, available only while connected to a server with household sources on (see [architecture](architecture.md)), so its helper text and dialog copy describe the device: turning it on merges this profile's sources on the device into the shared list, and turning it off keeps the device's current sources but stops sharing changes. After turning it on, Flutter reports how many sources the merge uploaded and downloaded, which the web has no equivalent for. |
+| Options card | White card with an icon tile, label and indigo switch for Search for Matches and Household Sources, helper text below. Both are the profile's settings. | matched | Ported from the web classes. Intentional difference: the whole row toggles, not just the switch, because the switch alone is a small target on a phone. |
+| Household Sources | The profile's choice of its own source list or the household's. Joining asks first, and says whether the profile's sources are added to a list other profiles use or start the household list. Leaving asks how, with the date the profile joined and how its old list compares with the household's: Restore my old sources (Start with no sources when the old list was empty), Copy the household sources, or Cancel; the last profile using the list is told it will be deleted. Spinner while saving, stays open on failure with a message. Needs the server. | intentional | Same dialogs and copy, the leave buttons stacked. Flutter can join or leave offline while it holds the household list, working on the device and syncing later; otherwise the switch says it needs a connection. A profile only on the device cannot use the household list, and the switch says so. |
 | Local Configuration | The web has no equivalent. | intentional | Device name, server connection, TMDB key and sync controls belong to the installed app. The page follows the web's Manage Data layout (`UtilityPage` in `lib/src/theme/web_widgets.dart`). |
 | Manage Sources | Opens the Sources page. | matched | The same page as Library's button; its own rows are under Sources Page. |
 | Manage Data | Opens the import/export manager. | matched | Opens Flutter's Manage Data page; its own rows are under Manage Data Page. |
@@ -294,7 +293,7 @@ These cases should drive tests and manual comparison:
   sync, and Flutter changes appear in the server version after sync (covered
   by `npm run test:cross-client`, which runs `clients/flutter/cross_client/`
   against the real server API: joining, shows, recommendations, sources with
-  household sources off and on, and friends).
+  a profile joining and leaving the household source list, and friends).
 
 ## Implementation Notes
 

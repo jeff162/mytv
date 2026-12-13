@@ -86,18 +86,14 @@ one.
 
 ### Household sources
 
-The server has a household-sources setting. When enabled, the server can host
-one shared source list for its household profiles. This is deliberately not
-automatic enrollment for a device. Each Flutter installation has a local
-opt-in, so joining a server does not silently replace a device's own source
-list.
-
-When both server household sources and device opt-in are enabled, the device
-merges into the server household source scope. Same-name server rows are
-canonical; missing household rows are downloaded and local-only source names
-are pushed. If either setting is off, source data follows normal per-profile
-sync behavior. This preserves a device's independent sources unless the user
-has expressly chosen the shared household list.
+Each profile uses its own source list or the household's, a setting in
+Options that is the same in the web app and on every device. A new profile
+starts on the household list when another profile uses it. Joining merges the
+profile's sources into the household list, with same-name household sources
+kept. Leaving restores the profile's own list, kept while it shared, or
+replaces it with a copy of the household's. The last profile to leave deletes
+the household list. The Flutter app can join or leave offline while it holds
+the household list.
 
 ### Server discovery and connection
 
@@ -267,7 +263,8 @@ covers syncs normally.
   operations for core entities.
 - Flutter sync: pull, compare, then push, with collisions held for the user
   to decide; per-server/per-profile cursors, whole joins and profile uploads,
-  canonical seeding, authoritative stale-device recovery, source-scope opt-in,
+  canonical seeding, authoritative stale-device recovery, the household
+  source list synced as its own log,
   rejected-operation reporting, manual sync, and automatic opportunistic sync
   after local actions, app resume, and scheduled checks.
 - Flutter settings structure: primary settings plus Local Configuration for
@@ -347,19 +344,13 @@ device-created profile a different kind of person. This also leaves room for
 future recovery tools such as profile merge without baking display-name rules
 into identity.
 
-### Household sources are an explicit sharing choice
+### Household sources are each profile's choice
 
-Joining a server and sharing a household source list are related but distinct
-decisions. A device may want a server-hosted profile and recommendations while
-keeping its own source list. Conversely, once it opts into household sources,
-the device should exchange source changes with the shared list rather than
-maintain a misleading private copy.
-
-The resulting two-sided model is intentional: the server advertises that
-household sources are available, while each device chooses whether to
-participate. First opt-in performs a deterministic merge, using same-name
-server rows as canonical, rather than silently overwriting device data as a
-side effect of connection.
+Sharing a source list is a choice about the person, not the device or the
+whole household: one person's switch should not change everyone's sources,
+and a profile's sources should be the same wherever it is open. The household
+list is kept as an internal profile that the server and devices sync like any
+other, so other profiles' changes to it arrive by pulling (ADR-007).
 
 ### Discovery must be convenient without being ambiguous
 
@@ -428,8 +419,8 @@ only by inspecting request responses or database rows.
 - The native app is independently useful offline. A connected server improves
   coordination; it must not become a requirement for ordinary show management.
 - Device-local preferences belong to the installation. Server/account settings
-  describe shared household behavior. Household source participation is an
-  explicit local opt-in.
+  describe shared household behavior. Household Sources and Search for Matches
+  are the profile's.
 - Sync is optimistic and local-first, but the server is canonical when a
   conflict cannot be applied safely. Recover to a consistent snapshot instead
   of silently retaining an unapplyable queue forever.

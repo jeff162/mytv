@@ -38,7 +38,7 @@ class HouseholdSourcesStatus {
 }
 
 /// Joining and leaving the household source list on this device
-/// (docs/backlog/household-sources.md). The profile's setting change is
+/// (ADR-007). The profile's setting change is
 /// queued like any profile edit. When this device holds the household list
 /// it makes the merge or copy itself and queues the rows, so the switch
 /// works offline and the server does not repeat it; otherwise the server

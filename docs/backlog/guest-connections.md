@@ -38,10 +38,10 @@ a second home.
   decoration. Sends carry their shows (title, TMDB id, service, poster) rather than show ids, because
   show ids belong to one server's profiles; matching by TMDB id, and by title for shows without one,
   works across servers.
-- **The host's household sources**, only if the device has household sources turned on. A device using
-  household sources keeps the server's copy of the list, so this needs no bookkeeping: while visiting it
-  takes the host's list, and back home it discards it and loads the home server's list again, which
-  household sources already does after a reset of the shared list. Three rules make that safe: a guest
+- **The host's household sources**, only if the profile uses household sources. A device keeps its own
+  copy of the household list, so this needs no bookkeeping: while visiting it takes the host's list,
+  and back home it discards it and loads the home server's list again, which the device already does
+  after a reset of the household list. Three rules make that safe: a guest
   connection never pushes source changes; taking the host's list discards any source edits stored on
   the device that were not yet sent home; and source edits made while visiting are discarded rather
   than sent home.

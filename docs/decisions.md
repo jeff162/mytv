@@ -64,13 +64,36 @@ advance; sources version details, availability, and relationships separately;
 deletes use tombstones. Generic timestamp comparison remains a compatibility
 fallback, not the complete conflict model.
 
-## ADR-007: Household sources require device-local opt-in
+## ADR-007: Household sources are each profile's choice, and the shared list syncs as its own log
 
-**Status:** Accepted
+**Status:** Accepted. Replaces an account-wide switch with a separate opt-in on
+each Flutter device.
 
-The server's household-source setting advertises a shared source scope. Each
-native installation separately chooses whether to participate. Connecting a
-device to a server does not imply consent to merge or replace its sources.
+Each profile uses either its own source list or the household's, and the
+choice is the profile's, the same in the web app and on every device. A new
+profile starts on the household list when some profile uses it. Joining
+merges the profile's list into the household's, or starts the household list
+from it when nobody uses one. Leaving restores the profile's own list, which
+is kept while it shares, or replaces it with a copy of the household's. The
+last profile to leave deletes the household list.
+
+The household list is kept as an internal profile, `__household__`, with its
+own sync log, cursor, devices and generation. A device using it syncs it after
+the profile, so other profiles' changes to it arrive by pulling, as any other
+change does.
+
+A switch for the whole account let one person change every profile's sources,
+and turning it off threw away the shared list's edits. A separate opt-in on
+each device meant the two apps disagreed about what the switch did, and a
+device that had not opted in kept a source list that synced nowhere. Logging
+the household list under the profile that made each change meant other
+profiles' devices learned of it only from a comparison with the whole list
+that every sync made.
+
+The choice is not a device's: a profile's sources should be the same wherever
+it is open. Joining or leaving offline works on a Flutter device that holds the
+household list, and the server repeats nothing the device has already merged
+or copied.
 
 ## ADR-008: Discovery names are not durable server identity
 
@@ -221,8 +244,14 @@ A generation, rather than a reset marker in the sync log, because the log is
 purged once active devices acknowledge it, and because the number also tells a
 returning device whether the server's data was replaced or the device was only
 away. The household list has its own generation so that one person's restore
-asks other people's devices only about the shared sources, and their show edits
+asks other profiles' devices only about the shared sources, and their show edits
 keep syncing.
+
+For the household list, a device reloads without asking when it has no source
+changes waiting, and otherwise asks with reload as the only choice. Keeping a
+copy of a list that other profiles share would leave it apart from theirs for
+good, and a profile that wants its own sources leaves the household list
+instead (ADR-007).
 
 Asking rather than reloading automatically, because the device's copy may be
 the only good one left when the wrong backup was restored on the server.

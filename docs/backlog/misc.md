@@ -55,12 +55,11 @@ user feedback while the server cannot be reached.
 The intended long-term model is that profiles are stable identities, not "local" or "server" types. A
 profile can exist on one device, multiple devices, the server, or all of those places; device/server
 labels describe where copies currently live. Device-owned settings should stay local to the installed app
-copy, while server/account settings should describe shared household behavior. Current examples:
-Flutter's **Search for Matches When Adding Shows** is a device-local preference, **Household Sources** is
-a device-local opt-in gated by the connected server's household-source capability, and **Local
-Configuration** owns device name/server connection/TMDB/debug controls. Future server settings should add
-a **Manage Devices** utility so the household server can show connected devices, last-seen/sync
-information, and which profiles each device has joined.
+copy, while server/account settings should describe shared household behavior. Current examples: **Search
+for Matches When Adding Shows** and **Household Sources** are the profile's, the same on every device and
+in the web app, and **Local Configuration** owns device name/server connection/TMDB/debug controls.
+Future server settings should add a **Manage Devices** utility so the household server can show connected
+devices, last-seen/sync information, and which profiles each device has joined.
 
 ### Move .env runtime controls into app-managed config surfaces
 
@@ -80,33 +79,13 @@ Initial split to implement:
 
 ## Sources
 
-### Optional source duplicate review UI
-
-Native household-source opt-in currently treats same-name household rows as canonical. That keeps the
-first sync deterministic and prevents duplicate provider rows from spreading through the household list.
-If this feels too blunt in real use, add a later review/merge UI that lets the user compare
-local-vs-household source details before adopting the household row. This is a product recovery/clarity
-enhancement, not a blocker for the current sync correctness slice.
-
-### (Under consideration) Push household sources out to all profiles
-
-When household-sources mode is on, there's currently no in-app way to write the shared list back to each
-profile's per-profile list. Disabling household mode restores each profile's pre-household list (which may
-be stale) rather than seeding from the household snapshot — that's the intentional non-destructive
-behavior. An optional explicit action — a button in Settings near the household toggle, visible only when
-household mode is on — would copy the current household source list into every profile (new UUIDs,
-intra-set alias / provider links remapped), replacing each profile's existing per-profile list after a
-confirmation step. Skipped during the May 2026 household-toggle rework because "either way is fine" per
-the design discussion; revisit if a real use case surfaces — e.g. a user curates the household list for a
-while, then wants to keep that list as everyone's per-profile baseline before turning household mode off.
-
 ### Source sets per location
 
 Someone who lives in two places, such as a child with two homes, has different services at each. A
-profile could keep several named source sets and pick which one is active, with the active set a
-profile property, and the sets could sync to the server like other sources. How this works with
-household sources, which replace the profile's list with the server's, is open. Deferred because no
-one needs it yet; it came up while ruling out a profile with two home servers
+profile could keep several named source sets and pick which one is active, with the active set a profile
+property, and the sets could sync to the server like other sources. How this works with household
+sources, where a profile uses the shared list instead of its own, is open. Deferred because no one needs
+it yet; it came up while ruling out a profile with two home servers
 ([guest-connections.md](guest-connections.md#one-home-guest-everywhere-else)).
 
 ## Flutter parity and polish

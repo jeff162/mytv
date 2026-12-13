@@ -7,7 +7,7 @@ import path from "node:path";
 import test from "node:test";
 
 // Household Sources is each profile's choice (server/services/householdSources.ts,
-// docs/backlog/household-sources.md).
+// ADR-007).
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "mytv-household-sources-"));
 process.env.DB_NAME = path.join(tempDir, "test.db");
@@ -799,7 +799,7 @@ test("the migration gives every profile the account's settings", () => {
   assert.deepEqual(own.prepare("SELECT id FROM sources").all(), [{ id: "o" }]);
 });
 
-// Backups (the "Backups" section of docs/backlog/household-sources.md).
+// Backups (the backup import rules in docs/architecture.md).
 
 async function exportProfile(api: Api, profileId: string): Promise<Record<string, any>> {
   const response = await api.send("GET", "/api/export?type=all", profileId);

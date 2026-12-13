@@ -4,7 +4,7 @@
  */
 
 // The confirmation for turning Household Sources on or off for the active
-// profile (docs/backlog/household-sources.md). Joining merges the
+// profile (ADR-007). Joining merges the
 // profile's sources into the household list, or starts that list from them
 // when no other profile uses it. Leaving either restores the profile's own
 // list from before it joined or replaces it with a copy of the household's.

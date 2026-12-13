@@ -68,9 +68,8 @@ not something to fold into another one.
 5. **Wire.** Raise `API_PROTOCOL_VERSION`, since the sync device record and the settings path change
    shape; the protocol check already refuses a mismatched client with a message to update. Both
    clients stop sending `x-account-id`.
-6. **Web app.** Remove the header, the type fields and the `userId` copy in `episodeMarks.ts`. The
-   Household Sources note is reworded by [household-sources.md](household-sources.md), which lands
-   first and leaves only `showRecommendations` in account settings.
+6. **Web app.** Remove the header, the type fields and the `userId` copy in `episodeMarks.ts`. Account
+   settings now hold only `showRecommendations`; Household Sources is the profile's.
 7. **Flutter app.** Remove `lib/src/auth/` and the account id from session bootstrap, the sync client,
    `SyncDevice` and the local configuration page. Remove `userId` and `accountId` from
    `backup_export.dart`; the importer already drops `userId`.

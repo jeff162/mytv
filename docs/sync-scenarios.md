@@ -172,8 +172,8 @@ sent on later syncs until the user decides, and is released by itself if the
 other device's change comes to match it. If the other device's rename lands
 between the returning device's comparison and its push, the server refuses the
 push as a conflict and the device compares again and holds it, with nothing
-lost. With household sources on, a source changed by another profile's device
-collides the same way, though this device never pulls that change.
+lost. With the profile on the household list, a source changed by another
+profile's device collides the same way.
 
 **Deciding:** A banner says how many changes need a choice; tapping it shows
 each held row with both versions. "Keep this" sends this device's version on
@@ -244,18 +244,26 @@ the active window are forgotten, no longer hold the floor, and recover through
 a snapshot on return (scenario 10). Tombstones whose delete was purged are
 removed with it.
 
-### 12. Household sources remain opt-in
+### 12. A profile keeps its own sources until it joins the household list
 
-**Setup:** Enable household sources on the server. Connect Flutter with its
-device-local household-source setting disabled and a distinct local source.
+**Setup:** One profile uses the household list. A Flutter device joins a
+second profile that uses its own list, and adds a source with the same name as
+a household one and one the household list lacks.
 
-**Action:** Sync non-source work, then opt into household sources.
+**Action:** Sync, then turn on Household Sources for the second profile on
+the device. Add a source to the household list from the first profile, and
+pause one on the device. Then turn Household Sources off with Restore my old
+sources.
 
-**Expected:** Before opt-in, non-source sync works but source changes stay
-device/profile scoped. On opt-in, same-name server sources become canonical,
-missing household sources download, and local-only names are offered to the
-shared server list through sync. A device joining the server must not silently
-enable this behavior.
+**Expected:** Before joining, the device's sources sync with its profile's
+own list on the server and the household list is unchanged. On joining, the
+same-name source becomes the household's (same id on both), the other is
+added to the household list, and both profiles see the same list. Changes to
+the household list reach each side on the next sync. After leaving, the
+device and the web app show the profile's own list as it was, and the first
+profile keeps the household list. A profile's setting is the same on every
+device and in the web app: turning it on in one reaches the others on their
+next sync.
 
 ### 13. Invalid or duplicate source changes do not spread
 
@@ -284,7 +292,8 @@ in one local UI.
 ### 15. A restore or wipe on the server reaches devices
 
 **Setup:** Two Flutter devices sync one profile. One goes offline and makes
-edits. With household sources on, a second profile has a device of its own.
+edits. Both profiles use the household list, and the second has a device of
+its own.
 
 **Action:** Replace the profile from a backup on the web (or Delete All My
 Data), then bring the offline device back.
@@ -293,15 +302,15 @@ Data), then bring the offline device back.
 the profile's sync generation changed and asks: reload from the server, which
 drops its unsynced edits (the prompt counts them), or keep its copy, which
 stops syncing that profile on this device until the user reloads it from the
-banner or Sync. The online device asks too. The second profile's device is
-asked only about household sources, and its show edits keep syncing while it
-decides; keeping its list turns household sources off on that device.
+banner or Sync. The online device asks too. When the backup was taken while
+the profile used the household list, the Replace restores that list too: the
+second profile's device reloads it without asking, or with unsent household
+source changes asks, with reload as the only choice, and its show edits keep
+syncing while it decides.
 
-Turning household sources on or off on the server is a reset of the source
-list too. A device using them, or syncing its profile's own list, replaces its
-sources with the server's list on its next sync, without asking unless it has
-unsent source changes. A device that never chose household sources keeps its
-own list when they are turned on.
+The household list is reset in the same way when a profile joins and nobody
+else uses it, which starts the list from that profile's, and when the last
+profile leaves, which deletes it.
 
 A database file put back from an older copy (an SD card image, or the file
 copied with the server stopped or running) is asked about the same way, for

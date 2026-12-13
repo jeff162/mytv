@@ -26,7 +26,7 @@
 //                         already recommended gets the name added
 //                         to its recommenders.
 //
-// Source lists (docs/backlog/household-sources.md):
+// Source lists (the backup import rules in docs/architecture.md):
 //   - Export: `sources` is the list the profile uses, the household's
 //     (rows keyed by the `__household__` sentinel) while it uses that,
 //     and then `ownSources` is the profile's own list. The profile row

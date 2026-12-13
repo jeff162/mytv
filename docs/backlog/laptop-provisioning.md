@@ -54,9 +54,7 @@ before it is built.
   Installing again from a new address makes a new device with an empty database, and its data comes
   back only through the new server (a backup restore, or a profile that synced) or an export. Decide what moving to a new laptop looks like.
 - **A device's first save.** What an install's relationship is with the server it came from and that
-  server's profiles: which profile it opens to, and whether it creates or picks one. Whether it starts
-  opted in to household sources is already a question in
-  [flutter-web.md](flutter-web.md#smaller-gaps).
+  server's profiles: which profile it opens to, and whether it creates or picks one.
 - **The laptop holds the canonical copy.** Its database is the household's server copy, on a machine
   that is easier to lose than a dedicated server, so its backups matter more.
 - **Preloading shows.** The household may enter shows in the browser on the laptop before setting up

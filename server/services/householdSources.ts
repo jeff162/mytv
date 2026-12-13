@@ -3,7 +3,7 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-// Joining and leaving the household source list (docs/backlog/household-sources.md).
+// Joining and leaving the household source list (ADR-007).
 //
 // Each profile uses its own source list or the household list
 // (`profiles.useHouseholdSources`, read by server/sourceScope.ts). Its own

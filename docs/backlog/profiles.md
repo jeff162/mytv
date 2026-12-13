@@ -51,9 +51,9 @@ app.
 
 ## Questions to settle
 
-- **Household sources and private profiles.** Household source changes are logged on the server under
-  the profile that made them, and the server refuses sync for a profile it does not have. A private
-  profile is registered by identity, not as a profile, so it is refused too. Decide whether it may sync the household source list
+- **Household sources and private profiles.** The household list syncs as its own log, but a request
+  for it acts as a profile that uses the list, and the server refuses sync for a profile it does not
+  have. A private profile is registered by identity, not as a profile, so it is refused too. Decide whether it may sync the household source list
   (shared by definition, so not private data) and how the server limits it to that. This waits on a
   clearer picture of the use case for device-only profiles; until then one keeps its own source list
   on the device.

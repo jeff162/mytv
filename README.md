@@ -94,6 +94,18 @@ Put the app on your phone with the steps in [Installing the App on a Device](#in
 
 **Moving the server to another machine:** keep the same MyTV name (`MDNS_NAME`) and ports, and the phones keep their data. Each device then needs to trust the new server's certificate. Move the server's data with **Export Data** and **Import Data**, or by copying its data folder.
 
+## Using MyTV
+
+### Household Sources
+
+Sources are the streaming services and channels where you watch your shows. Each profile starts with its own list. If your household shares the same services, turn on **Household Sources** in **Settings > Options**. Every profile that turns it on shares one list, so a source added or changed by one person is there for everyone sharing it.
+
+When you turn it on, your sources are added to the household list and your own list is kept in case you change your mind. When you turn it off, you choose whether to go back to your old list or keep a copy of the household's. Your shows keep their sources either way.
+
+### Sharing Recommendations
+
+People on the same server can share recommendations directly and friends on different servers can share recommendations via text. Friends are registered by sharing their user id after which messages from that friend can be added to the list of recommended shows. Air date details and community review information from TMDB is added to the listed recommendations. You can also share your entire library of shows with friends by using the "Export Data" button in Settings and selecting "Export as Recommendations". This generates a file containing all your shows that can be sent to friends in your network. Messages list the shows in plain text, so a friend without MyTV can read them too, and carry an integrity hash so a message damaged on the way is refused rather than imported wrong.
+
 ## The Flutter Client
 
 The MyTV app is the Flutter client in [clients/flutter](./clients/flutter). It runs on its own SQLite database, discovers or connects to a household server, and syncs shows, sources, recommendations, and contacts with it.
@@ -319,7 +331,3 @@ MYTV_SERVER_NAME=MyTV
 ```
 
 `PROVIDE_TMDB_KEY_TO_CLIENTS=true` is intended for trusted household deployments. When enabled, a Flutter/native client that connects to this server and has no local TMDB key can copy the server's `TMDB_API_KEY` into its own local settings, so it can keep using TMDB even when the server is unavailable. Clients should not automatically overwrite an existing local TMDB key.
-
-## Sharing Recommendations
-
-People on the same server can share recommendations directly and friends on different servers can share recommendations via text. Friends are registered by sharing their user id after which messages from that friend can be added to the list of recommended shows. Air date details and community review information from TMDB is added to the listed recommendations. You can also share your entire library of shows with friends by using the "Export Data" button in Settings and selecting "Export as Recommendations". This generates a file containing all your shows that can be sent to friends in your network. Messages list the shows in plain text, so a friend without MyTV can read them too, and carry an integrity hash so a message damaged on the way is refused rather than imported wrong.
