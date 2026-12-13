@@ -5,7 +5,7 @@ Flutter app. The shared list is kept as its own internal profile, which the serv
 sync like any other. Search for Matches When Adding Shows becomes a profile setting too, so the
 settings box holding both switches is about the profile and can be called **Options**.
 
-Decided; not yet built.
+Decided. Steps 1 to 3 of the [order of work](#order-of-work) are built; the rest is not.
 
 ## Why
 
@@ -43,7 +43,7 @@ reloading, with a reset prompt when anything is unsent.
     (new ids, alias and provider links remapped, as `promoteToHousehold` does today) and the household
     generation is raised.
   - Otherwise the joining profile's list is merged into the shared list: a source with the same name
-    (ignoring case and accents) takes the shared version, and the joining profile's other sources are
+    (ignoring case, as the server's name check does) takes the shared version, and the joining profile's other sources are
     added. This is the rule Flutter's opt-in uses today (`mergeHouseholdSourcesOnOptIn`).
 - **Leaving.** The confirmation offers two choices:
 
@@ -90,11 +90,15 @@ reloading, with a reset prompt when anything is unsent.
   uses the shared list is a query, not a stored count.
 - **Choosing the list.** `getSourceScopeId` in `server/sourceScope.ts` returns `__household__` when the
   request's profile uses the shared list, instead of when the server-wide setting is on.
-- **Join and leave.** Each runs in one transaction when the server applies it, from the web app's request
-  or a Flutter device's queued change: the setting, the copy or merge, the generation where it
+- **Join and leave.** `server/services/householdSources.ts`. The web app sends
+  `PUT /api/profiles/:id/household-sources`, and a Flutter device a queued profile change, both with
+  `useHouseholdSources` and, to leave, `householdLeave` (`restore` or `copy`); `GET` on the same path
+  gives the joined date, the count of the profile's own sources, and whether another profile uses the
+  shared list. Each runs in one transaction when
+  the server applies it, from the web app's request or a Flutter device's queued change: the setting, the copy or merge, the generation where it
   changes, and the sync operations below. Leave carries the choice (restore or copy). A Flutter device
   that already merged or copied offline sends those rows as ordinary changes, and its join or leave
-  carries no copy or merge for the server to repeat.
+  says so (`householdListsSent`), so the server does not repeat the copy or merge.
 - **Sync log for the shared list.** Changes to the shared list are logged under `__household__`, with its
   own sequence, deletion records and log floor, instead of under the profile that made them. A device
   registers for `__household__` as for a profile (`sync_devices`). A pull or push names which of the two
@@ -168,7 +172,14 @@ There is one installation today, and every profile on it uses the shared list. T
 3. Web app: Options, the two switches as profile settings, the join and leave confirmations.
 4. Flutter: storing the shared list under `__household__`, sync for two profiles, the switches as
    profile settings, offline join and leave, removing the per-device opt-in.
-5. Backups.
+
+   Steps 3 and 4 also bump the API protocol version (`shared/protocol.json`), once for the whole
+   change: step 1 removed `householdSources` and `enableAI` from `/api/account-settings`, and the
+   clients' new shapes come with these steps.
+5. Backups. Until this step, the server test "a device backup has the server's current format and
+   columns" fails on purpose: the device backup fixture (`test/fixtures/backup-export.json`) lacks the
+   profile's new columns, and it is the Flutter export's expected output, so it changes with that
+   export rather than being edited to pass.
 6. Docs: replace ADR-007 with a decision for this model and update ADR-016; update source scoping, the
    generations paragraph and account settings in `architecture.md`, scenario 15 in
    `sync-scenarios.md`, and the user guide. In the backlog, remove "Push household sources out to all

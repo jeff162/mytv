@@ -3,63 +3,23 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-// Account-level preferences. The first three keys hosted here are
-// `householdSources`, `enableAI`, and `showRecommendations` — see
-// `server/sourceScope.ts` for the full key list.
-//
-// `householdSources` has side effects on the sources table, but
-// neither direction destroys per-profile data:
-//   - off → on: COPY the active profile's sources into the household
-//     scope (`profileId = '__household__'`, new UUIDs, intra-set
-//     alias / provider links remapped). Every profile's per-profile
-//     rows stay in place — they're simply not consulted while
-//     household mode is on, and reappear when it's turned off again.
-//     Any prior household-scope rows are cleared first so the new
-//     snapshot is the source of truth.
-//   - on → off: delete the household-scope rows. Per-profile lists
-//     resurface untouched. Re-enabling later reseeds household scope
-//     from whatever profile is active at that point.
-//
-// Either direction changes the list every device syncs without sync
-// operations, so it raises the household sources generation, as a restore
-// does (server/services/syncGenerations.ts): devices then replace their list
-// with the server's, asking first only if they hold unsent source changes.
-//
-// Trade-off: per-profile lists can go stale while household mode is
-// on (the user isn't editing them), and edits made to the household
-// list don't propagate back to per-profile rows on disable. The
-// upside is that toggling the switch can never erase work — the only
-// data the on→off→on cycle drops is the prior household snapshot,
-// which is itself derived state.
-//
-// The other two settings are pure key/value writes today; they live
-// here so all "stuff in the backup but not per-profile" preferences
-// are managed through one endpoint.
+// Account-level preferences, kept in `account_settings` (see
+// `server/sourceScope.ts` for the key list). Household Sources and Search
+// for Matches are each profile's (`profiles`, server/routes/profiles.ts).
 
 import { apiRouter } from "../apiRouter";
-import crypto from "crypto";
 import { db } from "../db";
 import { authMiddleware, type AuthedRequest } from "../auth";
-import {
-  HOUSEHOLD_SOURCE_SCOPE_ID,
-  getAccountSetting,
-  isHouseholdMode,
-  setAccountSetting,
-  type AccountSettingKey,
-} from "../sourceScope";
-import type { SourceRow } from "../db/types";
-import { raiseSyncGeneration } from "../services/syncGenerations";
+import { getAccountSetting, setAccountSetting, type AccountSettingKey } from "../sourceScope";
 
 const router = apiRouter();
 
-const KNOWN_KEYS: AccountSettingKey[] = ["householdSources", "enableAI", "showRecommendations"];
+const KNOWN_KEYS: AccountSettingKey[] = ["showRecommendations"];
 
 router.get("/api/account-settings", authMiddleware, (req: AuthedRequest, res) => {
   try {
     const accountId = req.accountId!;
     const out = {
-      householdSources: getAccountSetting<boolean>(accountId, "householdSources", false),
-      enableAI: getAccountSetting<boolean>(accountId, "enableAI", true),
       showRecommendations: getAccountSetting<boolean>(accountId, "showRecommendations", true),
     };
     res.json(out);
@@ -70,27 +30,13 @@ router.get("/api/account-settings", authMiddleware, (req: AuthedRequest, res) =>
 
 router.put("/api/account-settings", authMiddleware, (req: AuthedRequest, res) => {
   const accountId = req.accountId!;
-  const profileId = req.profileId!;
   const body = (req.body ?? {}) as Partial<Record<AccountSettingKey, boolean>>;
 
   try {
     db.transaction(() => {
       for (const key of KNOWN_KEYS) {
         if (!(key in body)) continue;
-        const next = body[key] === true;
-
-        if (key === "householdSources") {
-          const current = isHouseholdMode(accountId);
-          if (current === next) continue;
-          if (next) {
-            promoteToHousehold(accountId, profileId);
-          } else {
-            demoteToPerProfile(accountId);
-          }
-          raiseSyncGeneration(accountId, HOUSEHOLD_SOURCE_SCOPE_ID);
-        }
-
-        setAccountSetting(accountId, key, next);
+        setAccountSetting(accountId, key, body[key] === true);
       }
     })();
 
@@ -100,70 +46,5 @@ router.put("/api/account-settings", authMiddleware, (req: AuthedRequest, res) =>
     res.status(500).json({ error: e instanceof Error ? e.message : String(e) });
   }
 });
-
-// off → on: COPY the active profile's sources into the household
-// scope. Per-profile rows are left in place across every profile,
-// so toggling back later restores each profile's original list.
-function promoteToHousehold(accountId: string, activeProfileId: string): void {
-  // Clear any leftover household rows from a previous enable so the
-  // new snapshot replaces them rather than merging.
-  db.prepare("DELETE FROM sources WHERE userId = ? AND profileId = ?").run(
-    accountId,
-    HOUSEHOLD_SOURCE_SCOPE_ID,
-  );
-
-  const activeSources = db
-    .prepare(
-      `
-    SELECT * FROM sources WHERE userId = ? AND profileId = ?
-  `,
-    )
-    .all(accountId, activeProfileId) as SourceRow[];
-
-  if (activeSources.length === 0) return;
-
-  // New UUIDs in the household copy so the per-profile originals
-  // keep their ids (shows.service references and
-  // anything else holding a source id stay valid). Intra-set
-  // alias / provider links are remapped to the new ids; orphan
-  // links to sources outside this snapshot become null.
-  const idMap = new Map<string, string>();
-  for (const src of activeSources) idMap.set(src.id, crypto.randomUUID());
-
-  const insert = db.prepare(`
-    INSERT INTO sources (id, userId, profileId, name, type, isActive, networkName, aliasForSourceId, providedBySourceId, suspendedAt, updatedAt)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-
-  for (const src of activeSources) {
-    insert.run(
-      idMap.get(src.id),
-      accountId,
-      HOUSEHOLD_SOURCE_SCOPE_ID,
-      src.name,
-      src.type,
-      src.isActive,
-      src.networkName,
-      src.aliasForSourceId ? (idMap.get(src.aliasForSourceId) ?? null) : null,
-      src.providedBySourceId ? (idMap.get(src.providedBySourceId) ?? null) : null,
-      src.suspendedAt,
-      Date.now(),
-    );
-  }
-}
-
-// on → off: drop the household-scope rows. Per-profile rows were
-// preserved when household mode was enabled, so each profile's list
-// reappears automatically once the setting flips. We deliberately do
-// not push the household list out to per-profile rows — that's
-// recoverable manually if the user wants it, and folding it in here
-// would silently overwrite per-profile edits people may have made
-// before turning household mode on.
-function demoteToPerProfile(accountId: string): void {
-  db.prepare("DELETE FROM sources WHERE userId = ? AND profileId = ?").run(
-    accountId,
-    HOUSEHOLD_SOURCE_SCOPE_ID,
-  );
-}
 
 export default router;

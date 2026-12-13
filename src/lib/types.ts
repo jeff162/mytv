@@ -49,7 +49,30 @@ export interface Profile {
   originDeviceId?: string | null;
   originDeviceName?: string | null;
   createdAt?: number;
+  // Profile settings. Absent on a profile saved offline from an older
+  // server, which means the defaults: own sources, search on.
+  useHouseholdSources?: 0 | 1;
+  householdJoinedAt?: number | null;
+  searchForMatches?: 0 | 1;
 }
+
+// What the Household Sources join and leave confirmations show
+// (GET /api/profiles/:id/household-sources).
+export interface HouseholdSourcesStatus {
+  useHouseholdSources: 0 | 1;
+  householdJoinedAt: number | null;
+  ownSourceCount: number;
+  // Sources only the profile's own list has, and only the household's, by
+  // name.
+  ownOnlyCount: number;
+  householdOnlyCount: number;
+  // Whether another profile uses the household list.
+  householdInUse: boolean;
+}
+
+// Leaving the household list either restores the profile's own list or
+// replaces it with a copy of the household's.
+export type HouseholdLeave = "restore" | "copy";
 
 export interface ProfileInput {
   id?: ProfileId;
@@ -66,6 +89,7 @@ export interface ProfileUpdate {
   // Null takes the initials from the name again.
   initials?: string | null;
   color?: string;
+  searchForMatches?: boolean;
 }
 
 // --- Show ---
@@ -642,12 +666,9 @@ export interface HttpsInfo {
 // --- Account-level settings ---
 
 // Persisted server-side in `account_settings` (key/value, scoped by
-// accountId) so they ride along with backups. `householdSources`
-// also drives the source scope id resolution on every source
-// read/write — see server/sourceScope.ts.
+// accountId) so they ride along with backups. Household Sources and
+// Search for Matches are each profile's (`Profile`).
 export interface AccountSettings {
-  householdSources: boolean;
-  enableAI: boolean;
   showRecommendations: boolean;
 }
 

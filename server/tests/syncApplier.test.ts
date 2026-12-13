@@ -209,7 +209,7 @@ test("applies source updates with boolean payload values", () => {
     INSERT INTO sources (id, userId, profileId, name, type, isActive, updatedAt)
     VALUES (?, ?, ?, ?, ?, ?, ?)
   `,
-  ).run("source-1", "local", "__household__", "Original source", "streaming", 1, 1782036000000);
+  ).run("source-1", "local", "profile-1", "Original source", "streaming", 1, 1782036000000);
 
   const result = applySyncOperation(
     {
@@ -237,7 +237,7 @@ test("applies source updates with boolean payload values", () => {
   assert.equal(result.status, "applied");
   const row = db
     .prepare("SELECT * FROM sources WHERE id = ? AND profileId = ?")
-    .get("source-1", "__household__") as Record<string, unknown> | undefined;
+    .get("source-1", "profile-1") as Record<string, unknown> | undefined;
   assert.ok(row);
   assert.equal(row?.name, "Updated source");
   assert.equal(row?.isActive, 0);
@@ -258,7 +258,7 @@ test("skips stale source availability version updates", () => {
   ).run(
     "source-versioned",
     "local",
-    "__household__",
+    "profile-1",
     "Versioned source",
     "streaming",
     1,
@@ -297,7 +297,7 @@ test("skips stale source availability version updates", () => {
   assert.equal(result.reason, "stale source availability version");
   const row = db
     .prepare("SELECT * FROM sources WHERE id = ? AND profileId = ?")
-    .get("source-versioned", "__household__") as Record<string, unknown> | undefined;
+    .get("source-versioned", "profile-1") as Record<string, unknown> | undefined;
   assert.ok(row);
   assert.equal(row?.isActive, 1);
   assert.equal(row?.suspendedAt, null);
@@ -316,7 +316,7 @@ test("applies current source concern updates despite newer unrelated row timesta
   ).run(
     "source-current-concern",
     "local",
-    "__household__",
+    "profile-1",
     "Newer renamed source",
     "streaming",
     1,
@@ -353,7 +353,7 @@ test("applies current source concern updates despite newer unrelated row timesta
   assert.equal(result.status, "applied");
   const row = db
     .prepare("SELECT * FROM sources WHERE id = ? AND profileId = ?")
-    .get("source-current-concern", "__household__") as Record<string, unknown> | undefined;
+    .get("source-current-concern", "profile-1") as Record<string, unknown> | undefined;
   assert.ok(row);
   assert.equal(row?.name, "Newer renamed source");
   assert.equal(row?.detailsVersion, 4);
@@ -373,7 +373,7 @@ test("skips stale source details version updates", () => {
   ).run(
     "source-stale-details",
     "local",
-    "__household__",
+    "profile-1",
     "Current name",
     "streaming",
     "Current network",
@@ -411,7 +411,7 @@ test("skips stale source details version updates", () => {
   assert.equal(result.reason, "stale source details version");
   const row = db
     .prepare("SELECT * FROM sources WHERE id = ? AND profileId = ?")
-    .get("source-stale-details", "__household__") as Record<string, unknown> | undefined;
+    .get("source-stale-details", "profile-1") as Record<string, unknown> | undefined;
   assert.ok(row);
   assert.equal(row?.name, "Current name");
   assert.equal(row?.networkName, "Current network");
@@ -427,13 +427,13 @@ test("skips stale source relationship version updates", () => {
   ).run(
     "source-current-provider",
     "local",
-    "__household__",
+    "profile-1",
     "Current Provider",
     "streaming",
     1782043200000,
     "source-stale-relationship",
     "local",
-    "__household__",
+    "profile-1",
     "Relationship source",
     "streaming",
     1782043200000,
@@ -444,7 +444,7 @@ test("skips stale source relationship version updates", () => {
     SET providedBySourceId = ?, relationshipVersion = ?
     WHERE id = ? AND profileId = ?
   `,
-  ).run("source-current-provider", 5, "source-stale-relationship", "__household__");
+  ).run("source-current-provider", 5, "source-stale-relationship", "profile-1");
 
   const result = applySyncOperation(
     {
@@ -475,7 +475,7 @@ test("skips stale source relationship version updates", () => {
   assert.equal(result.reason, "stale source relationship version");
   const row = db
     .prepare("SELECT * FROM sources WHERE id = ? AND profileId = ?")
-    .get("source-stale-relationship", "__household__") as Record<string, unknown> | undefined;
+    .get("source-stale-relationship", "profile-1") as Record<string, unknown> | undefined;
   assert.ok(row);
   assert.equal(row?.providedBySourceId, "source-current-provider");
   assert.equal(row?.relationshipVersion, 5);
@@ -490,7 +490,7 @@ test("skips source relationship updates that would create invalid links", () => 
   ).run(
     "source-invalid-relationship",
     "local",
-    "__household__",
+    "profile-1",
     "Invalid Relationship",
     "streaming",
     2,
@@ -526,7 +526,7 @@ test("skips source relationship updates that would create invalid links", () => 
   assert.match(result.reason ?? "", /^invalid source relationship:/);
   const row = db
     .prepare("SELECT * FROM sources WHERE id = ? AND profileId = ?")
-    .get("source-invalid-relationship", "__household__") as Record<string, unknown> | undefined;
+    .get("source-invalid-relationship", "profile-1") as Record<string, unknown> | undefined;
   assert.ok(row);
   assert.equal(row?.aliasForSourceId, null);
   assert.equal(row?.relationshipVersion, 2);
@@ -561,7 +561,7 @@ test("skips source creates that reference missing source relationships", () => {
   assert.match(result.reason ?? "", /^invalid source relationship:/);
   const row = db
     .prepare("SELECT * FROM sources WHERE id = ? AND profileId = ?")
-    .get("source-invalid-create", "__household__") as Record<string, unknown> | undefined;
+    .get("source-invalid-create", "profile-1") as Record<string, unknown> | undefined;
   assert.equal(row, undefined);
 });
 
@@ -571,7 +571,7 @@ test("skips source creates with duplicate names in the active source scope", () 
     INSERT INTO sources (id, userId, profileId, name, type, updatedAt)
     VALUES (?, ?, ?, ?, ?, ?)
   `,
-  ).run("source-existing-name", "local", "__household__", "Netflix", "streaming", 1782043200000);
+  ).run("source-existing-name", "local", "profile-1", "Netflix", "streaming", 1782043200000);
 
   const result = applySyncOperation(
     {
@@ -600,7 +600,7 @@ test("skips source creates with duplicate names in the active source scope", () 
   assert.equal(result.reason, "duplicate source name");
   const row = db
     .prepare("SELECT * FROM sources WHERE id = ? AND profileId = ?")
-    .get("source-duplicate-create", "__household__") as Record<string, unknown> | undefined;
+    .get("source-duplicate-create", "profile-1") as Record<string, unknown> | undefined;
   assert.equal(row, undefined);
 });
 
@@ -613,14 +613,14 @@ test("skips source renames with duplicate names in the active source scope", () 
   ).run(
     "source-existing-rename-name",
     "local",
-    "__household__",
+    "profile-1",
     "Hulu",
     "streaming",
     1,
     1782043200000,
     "source-rename-duplicate",
     "local",
-    "__household__",
+    "profile-1",
     "Old Name",
     "streaming",
     2,
@@ -656,7 +656,7 @@ test("skips source renames with duplicate names in the active source scope", () 
   assert.equal(result.reason, "duplicate source name");
   const row = db
     .prepare("SELECT * FROM sources WHERE id = ? AND profileId = ?")
-    .get("source-rename-duplicate", "__household__") as Record<string, unknown> | undefined;
+    .get("source-rename-duplicate", "profile-1") as Record<string, unknown> | undefined;
   assert.ok(row);
   assert.equal(row?.name, "Old Name");
   assert.equal(row?.detailsVersion, 2);

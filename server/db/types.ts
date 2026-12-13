@@ -32,6 +32,10 @@ export interface ProfileRow {
   originDeviceId: string | null;
   originDeviceName: string | null;
   createdAt: number;
+  // The profile's Options (server/services/householdSources.ts).
+  useHouseholdSources: 0 | 1;
+  householdJoinedAt: number | null;
+  searchForMatches: 0 | 1;
 }
 
 export interface ShowRow {
@@ -113,8 +117,7 @@ export interface ContactRow {
 // account_settings is a generic account-scoped key/value store.
 // `value` is JSON-encoded text so booleans, numbers, and small
 // structured values can coexist; consumers should JSON.parse before
-// use. Known keys today: 'householdSources', 'enableAI',
-// 'showRecommendations'.
+// use. The one key today is 'showRecommendations'.
 export interface AccountSettingRow {
   accountId: string;
   key: string;

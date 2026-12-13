@@ -17,7 +17,6 @@ export interface RecordServerSyncOperationInput {
   action: "create" | "update" | "delete";
   payload: Record<string, unknown> | null;
   createdAt?: number;
-  tombstoneProfileId?: string;
   requestMethod?: string;
   requestUrl?: string;
 }
@@ -62,7 +61,7 @@ export function recordServerSyncOperation(input: RecordServerSyncOperationInput)
   if (input.action === "delete" && input.entityId) {
     recordSyncTombstone({
       accountId: input.accountId,
-      profileId: input.tombstoneProfileId ?? input.profileId,
+      profileId: input.profileId,
       entityType: input.entityType,
       entityId: input.entityId,
       deletedAt: createdAt,

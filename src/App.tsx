@@ -18,16 +18,16 @@ import PullToRefresh from "./components/PullToRefresh";
 import Portal from "./components/Portal";
 import ProfileButton from "./components/ProfileButton";
 import PageHeader from "./components/PageHeader";
-import NeedsServer from "./components/NeedsServer";
 import SourceManager from "./components/SourceManager";
 import DataManager from "./components/DataManager";
 import CertificatePanel from "./components/CertificatePanel";
 import CertificateChangedNotice from "./components/CertificateChangedNotice";
 import DeviceSetupPanel from "./components/DeviceSetupPanel";
+import HouseholdSourcesDialog from "./components/HouseholdSourcesDialog";
 import { api, type ReplayRefusal, type ReplayRefusals } from "./lib/api";
 import { useAccountSettings } from "./lib/useAccountSettings";
 import { SHARED_MESSAGES } from "./lib/sharedMessages";
-import type { AccountSettings, HttpsInfo, ServerCertificate } from "./lib/types";
+import type { HttpsInfo, ServerCertificate } from "./lib/types";
 import {
   Tv,
   Settings as SettingsIcon,
@@ -231,14 +231,8 @@ function OfflineIndicator() {
 }
 
 // In Local Mode, it uses custom UI to switch/edit SQLite profiles.
-function Settings({
-  settings,
-  updateSettings,
-}: {
-  settings: AccountSettings;
-  updateSettings: (updates: Partial<AccountSettings>) => Promise<void>;
-}) {
-  const { activeProfile, serverConfig } = useAuth();
+function Settings() {
+  const { activeProfile, serverConfig, updateProfile } = useAuth();
   const { refresh } = useLibrary();
   const toast = useToast();
   const [refreshing, setRefreshing] = useState(false);
@@ -253,8 +247,10 @@ function Settings({
   // The Flutter build's HTTPS address; null hides Set Up Another Device, for the same reasons.
   const [deviceSetupAddress, setDeviceSetupAddress] = useState<string | null>(null);
   const [serverBuild, setServerBuild] = useState<string | null>(null);
-  const [householdConfirm, setHouseholdConfirm] = useState<null | "enable" | "disable">(null);
-  const [householdSaving, setHouseholdSaving] = useState(false);
+  const [isHouseholdOpen, setIsHouseholdOpen] = useState(false);
+  // Absent on a profile saved from an older server, meaning the default.
+  const searchForMatches = activeProfile?.searchForMatches !== 0;
+  const usesHouseholdSources = activeProfile?.useHouseholdSources === 1;
 
   const showHttps = useCallback((info: HttpsInfo | null) => {
     setCertificate(info?.certificate ?? null);
@@ -294,27 +290,10 @@ function Settings({
     }
   };
 
-  const toggleAI = async () => {
-    try {
-      await updateSettings({ enableAI: !settings.enableAI });
-    } catch {
-      toast.error("Failed to update setting. Try again.");
-    }
-  };
-
-  const requestHouseholdToggle = () => {
-    setHouseholdConfirm(settings.householdSources ? "disable" : "enable");
-  };
-
-  const confirmHouseholdToggle = async () => {
-    setHouseholdSaving(true);
-    try {
-      await updateSettings({ householdSources: !settings.householdSources });
-      setHouseholdConfirm(null);
-    } catch {
-      toast.error("Failed to update household sources. Try again.");
-    } finally {
-      setHouseholdSaving(false);
+  // Saved like the profile's name: offline, it waits in the queue.
+  const toggleSearchForMatches = () => {
+    if (activeProfile) {
+      void updateProfile(activeProfile.id, { searchForMatches: !searchForMatches });
     }
   };
 
@@ -345,7 +324,7 @@ function Settings({
 
       <div className="mb-8">
         <h2 className="text-xs font-bold text-zinc-400 uppercase tracking-widest mb-4 px-1">
-          App Settings
+          Options
         </h2>
         <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl overflow-hidden divide-y divide-zinc-100 dark:divide-zinc-800">
           <div className="flex items-center justify-between p-4">
@@ -358,11 +337,11 @@ function Settings({
               </span>
             </div>
             <button
-              onClick={toggleAI}
-              className={`w-12 h-6 rounded-full transition-colors relative ${settings.enableAI ? "bg-indigo-600" : "bg-zinc-200 dark:bg-zinc-700"}`}
+              onClick={toggleSearchForMatches}
+              className={`w-12 h-6 rounded-full transition-colors relative ${searchForMatches ? "bg-indigo-600" : "bg-zinc-200 dark:bg-zinc-700"}`}
             >
               <div
-                className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-transform ${settings.enableAI ? "left-7" : "left-1"}`}
+                className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-transform ${searchForMatches ? "left-7" : "left-1"}`}
               />
             </button>
           </div>
@@ -376,19 +355,19 @@ function Settings({
               </span>
             </div>
             <button
-              onClick={requestHouseholdToggle}
-              className={`w-12 h-6 rounded-full transition-colors relative ${settings.householdSources ? "bg-indigo-600" : "bg-zinc-200 dark:bg-zinc-700"}`}
+              onClick={() => setIsHouseholdOpen(true)}
+              className={`w-12 h-6 rounded-full transition-colors relative ${usesHouseholdSources ? "bg-indigo-600" : "bg-zinc-200 dark:bg-zinc-700"}`}
             >
               <div
-                className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-transform ${settings.householdSources ? "left-7" : "left-1"}`}
+                className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-transform ${usesHouseholdSources ? "left-7" : "left-1"}`}
               />
             </button>
           </div>
         </div>
         <p className="text-[10px] text-zinc-400 mt-3 px-1 leading-relaxed">
-          Disabling show search will use manual entry by default. Household Sources shares one
-          source list across every profile in this account; each profile's own list is preserved
-          while household mode is on and reappears when it's turned off.
+          Turning off show search adds shows by manual entry. Household Sources shares one source
+          list among the profiles that turn it on; your own list is kept and can be restored when
+          you turn it off.
         </p>
       </div>
 
@@ -444,58 +423,7 @@ function Settings({
         </button>
       </div>
       <AnimatePresence>
-        {householdConfirm && (
-          <Portal>
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => !householdSaving && setHouseholdConfirm(null)}
-              className="fixed inset-0 z-[95] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4"
-            >
-              <motion.div
-                initial={{ y: 20, opacity: 0 }}
-                animate={{ y: 0, opacity: 1 }}
-                exit={{ y: 20, opacity: 0 }}
-                onClick={(e) => e.stopPropagation()}
-                className="w-full max-w-sm rounded-3xl bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 shadow-2xl p-6"
-              >
-                <div className="w-12 h-12 mx-auto mb-4 bg-indigo-50 dark:bg-indigo-950 text-indigo-600 rounded-2xl flex items-center justify-center">
-                  <Home size={22} />
-                </div>
-                <h3 className="text-center text-lg font-black text-zinc-900 dark:text-zinc-100">
-                  {householdConfirm === "enable"
-                    ? "Switch to Household Sources?"
-                    : "Switch back to per-profile sources?"}
-                </h3>
-                <NeedsServer action="change household sources">
-                  <p className="text-center text-sm text-zinc-500 dark:text-zinc-400 mt-3 leading-relaxed">
-                    {householdConfirm === "enable"
-                      ? `Every profile in this account will share one source list, starting from a copy of "${activeProfile?.name ?? "the active"}" profile's current sources. Other profiles' lists are kept in place and will reappear if household mode is turned off later.`
-                      : "Each profile's own source list will reappear, exactly as it was before household mode was turned on. Any edits made to the shared household list are not pushed back to per-profile lists."}
-                  </p>
-                  <div className="mt-6 flex gap-2">
-                    <button
-                      onClick={() => setHouseholdConfirm(null)}
-                      disabled={householdSaving}
-                      className="flex-1 px-4 py-3 rounded-2xl border border-zinc-200 dark:border-zinc-800 text-zinc-600 font-bold hover:bg-zinc-50 dark:hover:bg-zinc-900 transition-colors disabled:opacity-50"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      onClick={confirmHouseholdToggle}
-                      disabled={householdSaving}
-                      className="flex-1 px-4 py-3 rounded-2xl bg-indigo-600 text-white font-bold hover:bg-indigo-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
-                    >
-                      {householdSaving && <Loader2 className="animate-spin" size={16} />}
-                      {householdConfirm === "enable" ? "Enable" : "Disable"}
-                    </button>
-                  </div>
-                </NeedsServer>
-              </motion.div>
-            </motion.div>
-          </Portal>
-        )}
+        {isHouseholdOpen && <HouseholdSourcesDialog onClose={() => setIsHouseholdOpen(false)} />}
 
         {isSourceManagerOpen && (
           <Portal>
@@ -638,7 +566,7 @@ function Main() {
   const { activeProfile, loading, serverConfig } = useAuth();
   const { refetch, refreshIfDue } = useLibrary();
   const { pendingDotCount, markPendingSeen } = useRecs();
-  const { settings, update: updateSettings } = useAccountSettings();
+  const { settings } = useAccountSettings();
 
   // Put the server name in the browser tab so tabs open on different
   // servers can be told apart. The default name adds nothing, so keep the
@@ -761,9 +689,7 @@ function Main() {
               {activeTab === "watch-now" && <WatchNow onAddClick={() => setIsAddModalOpen(true)} />}
               {activeTab === "library" && <ShowList onAddClick={() => setIsAddModalOpen(true)} />}
               {activeTab === "recommendations" && settings.showRecommendations && <RecList />}
-              {activeTab === "settings" && (
-                <Settings settings={settings} updateSettings={updateSettings} />
-              )}
+              {activeTab === "settings" && <Settings />}
             </motion.main>
           </AnimatePresence>
         </PullToRefresh>
@@ -782,7 +708,7 @@ function Main() {
             <AddShowModal
               isOpen={true}
               onClose={() => setIsAddModalOpen(false)}
-              enableAI={settings.enableAI}
+              enableAI={activeProfile?.searchForMatches !== 0}
             />
           </Portal>
         )}

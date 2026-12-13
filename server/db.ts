@@ -105,20 +105,6 @@ const isFreshInstall =
 if (isFreshInstall) {
   buildBaseSchema(db);
   db.pragma(`user_version = ${LATEST_SCHEMA_VERSION}`);
-
-  // Seed `householdSources=true` for the synthetic `local` account
-  // on no-auth installs. The no-auth deployment is the "everyone in
-  // this house is the same group" model, so shared sources is the
-  // friendly default. An existing install takes the
-  // `applyMigrations` path and never gets this row written; without
-  // an explicit value `isHouseholdMode` falls back to `false`.
-  db.prepare(
-    `
-    INSERT INTO account_settings (accountId, key, value)
-    VALUES ('local', 'householdSources', 'true')
-  `,
-  ).run();
-
   console.log(`[DB] Fresh install: schema initialized at v${LATEST_SCHEMA_VERSION}`);
 } else {
   applyMigrations(db);

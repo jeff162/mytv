@@ -9,7 +9,7 @@
 // every sync return.
 
 import { db } from "../db";
-import type { RecommendationRow } from "../db/types";
+import type { RecommendationRow, SourceRow } from "../db/types";
 import { getSourceScopeId } from "../sourceScope";
 import { recommendationPayload } from "./recommendationDetails";
 
@@ -19,14 +19,25 @@ export function listShows(profileId: string | undefined): unknown[] {
     .all(profileId);
 }
 
-/** The profile's sources: the household list while the account shares one. */
+/** The profile's sources: the household list while the profile uses it. */
 export function listSources(
   accountId: string | undefined,
   profileId: string | undefined,
 ): unknown[] {
-  return db
-    .prepare("SELECT * FROM sources WHERE profileId = ? ORDER BY name ASC")
-    .all(getSourceScopeId(accountId, profileId));
+  return listSourceList(getSourceScopeId(accountId, profileId));
+}
+
+/** One source list: a profile's own, or HOUSEHOLD_SOURCE_SCOPE_ID's. */
+export function listSourceList(scopeId: string): unknown[] {
+  return db.prepare("SELECT * FROM sources WHERE profileId = ? ORDER BY name ASC").all(scopeId);
+}
+
+/** A source row as a sync operation carries it. */
+export function sourceSyncPayload(row: SourceRow): Record<string, unknown> {
+  return {
+    ...row,
+    isActive: row.isActive === 1,
+  };
 }
 
 export function listRecommendations(profileId: string | undefined): Record<string, unknown>[] {

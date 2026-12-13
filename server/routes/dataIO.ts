@@ -28,15 +28,15 @@
 //
 // Source-list scoping rules:
 //   - Export: sources are queried under the *source scope* in effect
-//     for the active account. In household mode that's a single
-//     shared list keyed by the `__household__` sentinel; otherwise
-//     it's the active profile id. The payload also carries a
-//     `settings` object (householdSources, enableAI,
-//     showRecommendations); only a full server backup restores it,
-//     because the toggles belong to the whole account.
+//     for the active profile: the household list keyed by the
+//     `__household__` sentinel while the profile uses it, otherwise
+//     the active profile id. The payload also carries a `settings`
+//     object (showRecommendations); only a full server backup restores
+//     it, because the setting belongs to the whole account.
 //   - Replace import: the target's current scope is emptied and the
-//     backup's sources are written into it. In household mode that
-//     replaces the shared list, so its generation is raised too.
+//     backup's sources are written into it. For a profile using the
+//     household list that replaces the shared list, so its generation
+//     is raised too.
 //   - Additive (merge) import: sources are merged into
 //     the *target's* current scope. For each source in the backup,
 //     if a same-named row already exists in the target the target
@@ -99,15 +99,11 @@ const MERGED_SHOW_FIELDS = [
 const router = apiRouter();
 
 interface BackupSettings {
-  householdSources?: boolean;
-  enableAI?: boolean;
   showRecommendations?: boolean;
 }
 
 function readAccountSettings(accountId: string): Required<BackupSettings> {
   return {
-    householdSources: getAccountSetting<boolean>(accountId, "householdSources", false),
-    enableAI: getAccountSetting<boolean>(accountId, "enableAI", true),
     showRecommendations: getAccountSetting<boolean>(accountId, "showRecommendations", true),
   };
 }

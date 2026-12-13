@@ -26,7 +26,7 @@
 
 import type { NextFunction, Request, Response } from "express";
 import { db } from "../db";
-import { HOUSEHOLD_SOURCE_SCOPE_ID, isHouseholdMode } from "../sourceScope";
+import { HOUSEHOLD_SOURCE_SCOPE_ID, usesHouseholdSources } from "../sourceScope";
 import {
   HOUSEHOLD_GENERATION_HEADER,
   PROFILE_GENERATION_HEADER,
@@ -65,18 +65,6 @@ export function raiseSyncGeneration(accountId: string, scopeId: string): void {
 }
 
 /**
- * The generation a pushed operation is checked against: a source change
- * belongs to the household list while the account shares one, and to the
- * profile otherwise; everything else belongs to the profile.
- */
-export function generationScopeForOperation(
-  accountId: string,
-  entityType: string,
-): keyof SyncGenerations {
-  return entityType === "source" && isHouseholdMode(accountId) ? "householdSources" : "profile";
-}
-
-/**
  * Tells the web app the generations of the profile it asks for, on every
  * answer, and refuses a request it replays from its offline queue that was
  * made under an older generation (src/lib/replayHeaders.ts). A request
@@ -92,9 +80,11 @@ export function refuseReplayAfterRestore(req: Request, res: Response, next: Next
   res.setHeader(PROFILE_GENERATION_HEADER, String(generations.profile));
   res.setHeader(HOUSEHOLD_GENERATION_HEADER, String(generations.householdSources));
 
-  const scope = /^\/api\/sources(\/|$)/.test(req.path)
-    ? generationScopeForOperation(accountId, "source")
-    : "profile";
+  // A source edit is checked against the list the profile uses.
+  const scope: keyof SyncGenerations =
+    /^\/api\/sources(\/|$)/.test(req.path) && usesHouseholdSources(accountId, profileId)
+      ? "householdSources"
+      : "profile";
   const sent = req.get(
     scope === "profile" ? PROFILE_GENERATION_HEADER : HOUSEHOLD_GENERATION_HEADER,
   );

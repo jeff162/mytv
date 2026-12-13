@@ -36,7 +36,7 @@ export const BASELINE_SCHEMA_VERSION = 47;
  * bump the version in `shared/protocol.json` (see `src/lib/protocol.ts`)
  * and convert the sync log here along with the rows.
  */
-export const LATEST_SCHEMA_VERSION = 47;
+export const LATEST_SCHEMA_VERSION = 48;
 
 /**
  * Instants are stored as INTEGER UTC epoch milliseconds (see
@@ -71,7 +71,10 @@ export function buildBaseSchema(db: Database.Database): void {
       originKind TEXT NOT NULL DEFAULT 'server',
       originDeviceId TEXT,
       originDeviceName TEXT,
-      createdAt INTEGER NOT NULL DEFAULT ${NOW_MS}
+      createdAt INTEGER NOT NULL DEFAULT ${NOW_MS},
+      useHouseholdSources INTEGER NOT NULL DEFAULT 0,
+      householdJoinedAt INTEGER,
+      searchForMatches INTEGER NOT NULL DEFAULT 1
     );
 
     CREATE TABLE IF NOT EXISTS shows (
@@ -364,6 +367,24 @@ export function createRecommenderTriggers(db: Database.Database): void {
 }
 
 /**
+ * For a migration that adds a column: a database upgraded from the version
+ * before lacks it, but one built by `buildBaseSchema` and stamped with an
+ * older version, as the schema tests do, already has it.
+ */
+function addColumnIfMissing(
+  db: Database.Database,
+  table: string,
+  column: string,
+  definition: string,
+): void {
+  const columns = db.prepare(`SELECT name FROM pragma_table_info(?)`).all(table) as Array<{
+    name: string;
+  }>;
+  if (columns.some((row) => row.name === column)) return;
+  db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+}
+
+/**
  * Brings an existing database up to LATEST_SCHEMA_VERSION, tracked in
  * PRAGMA user_version. Each migration runs in its own transaction with
  * its version stamp, so a failure leaves the database at the last
@@ -387,7 +408,40 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
   const version = db.pragma("user_version", { simple: true }) as number;
   console.log(`[DB] Current schema version: ${version}`);
 
-  const migrations: Record<number, (db: Database.Database) => void> = {};
+  const migrations: Record<number, (db: Database.Database) => void> = {
+    // Household Sources and Search for Matches become each profile's
+    // setting instead of the account's (docs/backlog/household-sources.md).
+    // The account's values become every profile's, and the household list
+    // joined that way is dated to now. The profiles' own lists were kept
+    // while the account shared one, so leaving brings each back.
+    48: (db) => {
+      addColumnIfMissing(db, "profiles", "useHouseholdSources", "INTEGER NOT NULL DEFAULT 0");
+      addColumnIfMissing(db, "profiles", "householdJoinedAt", "INTEGER");
+      addColumnIfMissing(db, "profiles", "searchForMatches", "INTEGER NOT NULL DEFAULT 1");
+      const settings = db
+        .prepare(
+          "SELECT accountId, key, value FROM account_settings WHERE key IN ('householdSources', 'enableAI')",
+        )
+        .all() as Array<{ accountId: string; key: string; value: string | null }>;
+      for (const { accountId, key, value } of settings) {
+        if (key === "householdSources" && value === "true") {
+          db.prepare(
+            "UPDATE profiles SET useHouseholdSources = 1, householdJoinedAt = ? WHERE accountId = ?",
+          ).run(Date.now(), accountId);
+        }
+        if (key === "enableAI" && value === "false") {
+          db.prepare("UPDATE profiles SET searchForMatches = 0 WHERE accountId = ?").run(accountId);
+        }
+      }
+      db.exec("DELETE FROM account_settings WHERE key IN ('householdSources', 'enableAI')");
+      // The household list exists only while a profile uses it.
+      db.exec(`
+        DELETE FROM sources WHERE profileId = '__household__' AND NOT EXISTS (
+          SELECT 1 FROM profiles WHERE accountId = sources.userId AND useHouseholdSources = 1
+        )
+      `);
+    },
+  };
 
   const versions = Object.keys(migrations).map(Number);
   if (

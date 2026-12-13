@@ -36,10 +36,10 @@ test.beforeEach(() => {
 type Generations = { profile: number; householdSources: number };
 type ServerStart = { number: number; id: string };
 
-function setHouseholdSources(on: boolean) {
-  db.prepare(
-    "INSERT OR REPLACE INTO account_settings (accountId, key, value, updatedAt) VALUES ('local', 'householdSources', ?, 0)",
-  ).run(JSON.stringify(on));
+function shareSources(...profileIds: string[]) {
+  for (const profileId of profileIds) {
+    db.prepare("UPDATE profiles SET useHouseholdSources = 1 WHERE id = ?").run(profileId);
+  }
 }
 
 function setAccountToggle(key: string, value: boolean) {
@@ -203,14 +203,17 @@ class Api {
   async push(
     profileId: string,
     generations: Partial<Generations> | undefined,
-    entityType: "show" | "source",
+    kind: "show" | "source" | "household source",
   ) {
+    const household = kind === "household source";
+    const entityType = kind === "show" ? "show" : "source";
     const id = `${entityType}-${Math.random().toString(36).slice(2)}`;
     const payload =
       entityType === "show"
         ? { id, title: "Pushed Show", status: "watching", updatedAt: 3000 }
         : { id, name: `Pushed ${id}`, type: "streaming", isActive: true, updatedAt: 3000 };
-    const response = await fetch(`${this.baseUrl}/api/sync/push`, {
+    const scope = household ? "?scope=household" : "";
+    const response = await fetch(`${this.baseUrl}/api/sync/push${scope}`, {
       method: "POST",
       headers: { "content-type": "application/json", "x-profile-id": profileId },
       body: JSON.stringify({
@@ -220,7 +223,7 @@ class Api {
           {
             operationId: `op-${id}`,
             deviceId: "phone",
-            profileId,
+            profileId: household ? "__household__" : profileId,
             entityType,
             entityId: id,
             action: "create",
@@ -241,7 +244,6 @@ class Api {
 
 test("a profile Replace raises the profile's generation, and a device behind it is refused", async () => {
   await withApp(async (api) => {
-    setHouseholdSources(false);
     const profileId = await api.createProfile("Jo");
     const before = await api.generations(profileId);
 
@@ -285,8 +287,7 @@ test("a device whose generation is ahead of the server's is refused too", async 
 
 test("a profile Replace touches only the profile's own data and leaves account settings alone", async () => {
   await withApp(async (api) => {
-    setHouseholdSources(false);
-    setAccountToggle("enableAI", true);
+    setAccountToggle("showRecommendations", false);
     const jo = await api.createProfile("Jo");
     const sid = await api.createProfile("Sid");
     insertSource(jo, "Old Jo Source");
@@ -302,16 +303,15 @@ test("a profile Replace touches only the profile's own data and leaves account s
     assert.deepEqual(names("shows", sid), ["Sid Show"]);
     // Friends are replaced, not added to.
     assert.deepEqual(nameList("contacts", jo), ["Restored Friend"]);
-    assert.equal(accountToggle("householdSources"), false);
-    assert.equal(accountToggle("enableAI"), true);
+    assert.equal(accountToggle("showRecommendations"), false);
     assert.deepEqual(await api.generations(sid), sidBefore);
   });
 });
 
 test("a shows-only Replace replaces the shows and keeps everything else", async () => {
   await withApp(async (api) => {
-    setHouseholdSources(true);
     const profileId = await api.createProfile("Jo");
+    shareSources(profileId);
     insertShow(profileId, "Old Show");
     insertSource("__household__", "Shared Source");
     insertRecommendation(profileId, "Kept Rec");
@@ -335,9 +335,9 @@ test("a shows-only Replace replaces the shows and keeps everything else", async 
 
 test("a Replace that rewrites the household list asks other profiles' devices only about sources", async () => {
   await withApp(async (api) => {
-    setHouseholdSources(true);
     const jo = await api.createProfile("Jo");
     const sid = await api.createProfile("Sid");
+    shareSources(jo, sid);
     insertSource("__household__", "Old Shared Source");
     const sidBefore = await api.generations(sid);
 
@@ -351,7 +351,7 @@ test("a Replace that rewrites the household list asks other profiles' devices on
     // Sid's device still syncs show changes; only its source changes wait.
     const show = await api.push(sid, sidBefore, "show");
     assert.equal(show.applied, true);
-    const source = await api.push(sid, sidBefore, "source");
+    const source = await api.push(sid, sidBefore, "household source");
     assert.equal(source.applied, false);
     assert.equal(source.stored, false);
     assert.equal(source.body.resetRequired.householdSources, true);
@@ -361,7 +361,6 @@ test("a Replace that rewrites the household list asks other profiles' devices on
 
 test("Delete All My Data raises the profile's generation, and the household list's when shared", async () => {
   await withApp(async (api) => {
-    setHouseholdSources(false);
     const profileId = await api.createProfile("Jo");
     const before = await api.generations(profileId);
     await api.deleteAll(profileId);
@@ -369,7 +368,7 @@ test("Delete All My Data raises the profile's generation, and the household list
     assert.equal(perProfile.profile, before.profile + 1);
     assert.equal(perProfile.householdSources, before.householdSources);
 
-    setHouseholdSources(true);
+    shareSources(profileId);
     await api.deleteAll(profileId);
     const shared = await api.generations(profileId);
     assert.equal(shared.profile, perProfile.profile + 1);
@@ -465,9 +464,9 @@ test("the generations read gives this run of the server, the same each time", as
 
 test("a device that synced during a run the server no longer has marks every profile restored", async () => {
   await withApp(async (api) => {
-    setHouseholdSources(true);
     const jo = await api.createProfile("Jo");
     const sid = await api.createProfile("Sid");
+    shareSources(jo, sid);
     const copied = await api.checkIn(jo, {});
     // The server restarts after the copy, and the device syncs during that run.
     resetServerStartForTesting();
@@ -581,31 +580,5 @@ test("a device whose generation already differs raises nothing", async () => {
     });
 
     assert.deepEqual(after.generations, now.generations);
-  });
-});
-
-test("turning household sources on or off raises the household sources generation", async () => {
-  await withApp(async (api) => {
-    setHouseholdSources(false);
-    const jo = await api.createProfile("Jo");
-    insertSource(jo, "Netflix");
-    const toggle = async (on: boolean) => {
-      const response = await fetch(`${api.baseUrl}/api/account-settings`, {
-        method: "PUT",
-        headers: { "content-type": "application/json", "x-profile-id": jo },
-        body: JSON.stringify({ householdSources: on }),
-      });
-      assert.equal(response.status, 200, await response.clone().text());
-      return (await api.generations(jo)).householdSources;
-    };
-
-    const before = (await api.generations(jo)).householdSources;
-    const afterOn = await toggle(true);
-    const afterOff = await toggle(false);
-
-    assert.ok(afterOn > before);
-    assert.ok(afterOff > afterOn);
-    // Choosing what is already set rewrites nothing.
-    assert.equal(await toggle(false), afterOff);
   });
 });

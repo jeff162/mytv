@@ -423,14 +423,6 @@ function profileBackup(profileId: string) {
   return { ...payload, integrityHash: computeIntegrityHash(payload) };
 }
 
-// A fresh server shares one household source list; these tests read
-// and seed the profile's own list.
-function usePerProfileSources() {
-  db.prepare(
-    "INSERT OR REPLACE INTO account_settings (accountId, key, value, updatedAt) VALUES ('local', 'householdSources', 'false', 0)",
-  ).run();
-}
-
 function sourceLinks(profileId: string) {
   const rows = db
     .prepare(
@@ -448,7 +440,6 @@ function sourceLinks(profileId: string) {
 
 test("a profile import keeps source links pointing at the restored sources", async () => {
   await withApp(async (baseUrl) => {
-    usePerProfileSources();
     const profileId = await createProfile(baseUrl, "Links Replace");
 
     const response = await importBackup(baseUrl, profileId, {
@@ -467,7 +458,6 @@ test("a profile import keeps source links pointing at the restored sources", asy
 
 test("a profile merge links restored sources to a same-named source already here", async () => {
   await withApp(async (baseUrl) => {
-    usePerProfileSources();
     const profileId = await createProfile(baseUrl, "Links Merge");
     db.prepare(
       "INSERT INTO sources (id, userId, profileId, name, type, isActive) VALUES ('target-netflix', 'local', ?, 'Netflix', 'service', 1)",
@@ -551,7 +541,6 @@ const byTitle = (a: Record<string, unknown>, b: Record<string, unknown>) =>
 // backup imported with [strategy]. Returns the rows in the fixture's
 // expected shape.
 async function importMergeFixture(baseUrl: string, strategy: "additive" | "replace") {
-  usePerProfileSources();
   const profileId = await createProfile(baseUrl, `Merge Fixture ${strategy}`);
   db.prepare("DELETE FROM contacts").run();
   for (const table of [
@@ -831,7 +820,6 @@ test("a merge that moves a show's position raises its progress version", async (
 
 test("a merge matches a source whose name is not ASCII to the one here", async () => {
   await withApp(async (baseUrl) => {
-    usePerProfileSources();
     const profileId = await createProfile(baseUrl, "Merge Accents");
     db.prepare(
       "INSERT INTO sources (id, userId, profileId, name, type, isActive) VALUES ('target-tele', 'local', ?, 'TÉLÉ-QUÉBEC', 'ota', 1)",

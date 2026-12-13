@@ -17,7 +17,6 @@ import { isShowStatus } from "../../src/lib/showStatus";
 import { readMediaType } from "../../src/lib/titleIdentity";
 import type { SourceRow } from "../db/types";
 import { normalizeSourceLinks, validateSourceLinks } from "../sourceRelations";
-import { getSourceScopeId } from "../sourceScope";
 import {
   changedSourceGroups,
   changesUnversionedSourceGroup,
@@ -27,7 +26,8 @@ import {
   staleSourceGroup,
   withoutSourceChangesAlreadyMade,
 } from "../../src/lib/sourceVersions";
-import { readPictureFields } from "./profileCreation";
+import { readPictureFields, readSearchForMatches } from "./profileCreation";
+import { applyHouseholdSourcesChange, readHouseholdSourcesChange } from "./householdSources";
 import {
   hasMarkedShow,
   readEpisodeMarkEdits,
@@ -67,6 +67,11 @@ export interface ApplySyncOperationInput {
 
 export interface ApplySyncOperationContext {
   accountId: string;
+  /**
+   * The log the operation belongs to: a profile's id, or
+   * HOUSEHOLD_SOURCE_SCOPE_ID for a change to the household source list.
+   * A source change goes to the list this names.
+   */
   profileId: string;
 }
 
@@ -303,7 +308,7 @@ function applySourceOperation(
 ): ApplySyncOperationResult {
   const payload = objectPayload(operation.payload);
   const id = stableEntityId(operation, payload);
-  const scopeId = getSourceScopeId(context.accountId, context.profileId);
+  const scopeId = context.profileId;
   if (!id) return { status: "skipped", reason: "missing source id" };
   const existingUpdatedAt = getExistingTimestamp("sources", id, scopeId, "updatedAt");
   const incomingUpdatedAt = incomingTimestamp(payload, operation.createdAt, "updatedAt");
@@ -801,13 +806,15 @@ function applyContactOperation(
   return { status: "skipped", reason: `unsupported contact action ${operation.action}` };
 }
 
-// A profile's name and picture, edited on a device and synced like any
-// other edit, so a device can change them offline. Only an update exists:
-// a profile is created by the profile routes or by a device adding its own
-// (`POST /api/sync/profiles`), and deleted by the profile routes. A device
-// edits only the profile it syncs, so the operation's entity is that
-// profile. Newest edit wins field by field, as for a friend's name, and
-// the web's edit route records its times too (routes/profiles.ts).
+// A profile's name, picture and Options, edited on a device and synced like
+// any other edit, so a device can change them offline. Only an update
+// exists: a profile is created by the profile routes or by a device adding
+// its own (`POST /api/sync/profiles`), and deleted by the profile routes. A
+// device edits only the profile it syncs, so the operation's entity is that
+// profile. Newest edit wins field by field, as for a friend's name, and the
+// web's edit routes record their times too (routes/profiles.ts). Joining or
+// leaving the household source list is applied with its side effects
+// (services/householdSources.ts).
 function applyProfileOperation(
   operation: ApplySyncOperationInput,
   context: ApplySyncOperationContext,
@@ -829,17 +836,33 @@ function applyProfileOperation(
   if (!picture.ok) return { status: "skipped", reason: "invalid profile picture" };
   if (picture.initials !== undefined) updates.initials = picture.initials;
   if (picture.color !== undefined) updates.color = picture.color;
-  if (Object.keys(updates).length === 0) {
+  const searchForMatches = readSearchForMatches(payload);
+  if (!searchForMatches.ok) return { status: "skipped", reason: "invalid searchForMatches" };
+  if (searchForMatches.value !== undefined) updates.searchForMatches = searchForMatches.value;
+  const household = readHouseholdSourcesChange(payload);
+  if (household && "error" in household) return { status: "skipped", reason: household.error };
+  if (Object.keys(updates).length === 0 && !household) {
     return { status: "skipped", reason: "no supported profile updates" };
   }
 
   const incomingUpdatedAt = incomingTimestamp(payload, operation.createdAt, "updatedAt");
+  const lost: string[] = [];
+  let applied = false;
+  if (household) {
+    const result = applyHouseholdSourcesChange(context.accountId, id, household, incomingUpdatedAt);
+    if (!result.ok) return { status: "skipped", reason: result.error };
+    if (result.stale) lost.push("useHouseholdSources");
+    else applied = true;
+  }
   const kept = newerFields(updates, fieldEditTimes(id, "profile", id), incomingUpdatedAt);
   const built = buildUpdateClause(PROFILE_UPDATABLE_COLUMNS, kept);
-  if (!built) return { status: "skipped", reason: "stale profile update" };
-  db.prepare(`UPDATE profiles SET ${built.setClause} WHERE id = ?`).run(...built.values, id);
-  recordFieldEdits(id, "profile", id, Object.keys(kept), incomingUpdatedAt);
-  return { status: "applied", lostFields: lostFields(updates, kept) };
+  if (built) {
+    db.prepare(`UPDATE profiles SET ${built.setClause} WHERE id = ?`).run(...built.values, id);
+    recordFieldEdits(id, "profile", id, Object.keys(kept), incomingUpdatedAt);
+    applied = true;
+  }
+  if (!applied) return { status: "skipped", reason: "stale profile update" };
+  return { status: "applied", lostFields: [...lostFields(updates, kept), ...lost] };
 }
 
 function stableEntityId(

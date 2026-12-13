@@ -4,17 +4,17 @@
  */
 
 import { apiRouter } from "../apiRouter";
+import type { Response } from "express";
 import { db } from "../db";
 import { authMiddleware, type AuthedRequest } from "../auth";
 import type { SyncDeviceRow, SyncOperationRow } from "../db/types";
 import { applySyncOperation } from "../services/syncApplier";
 import {
-  generationScopeForOperation,
   getSyncGenerations,
   raiseSyncGeneration,
   type SyncGenerations,
 } from "../services/syncGenerations";
-import { HOUSEHOLD_SOURCE_SCOPE_ID } from "../sourceScope";
+import { HOUSEHOLD_SOURCE_SCOPE_ID, usesHouseholdSources } from "../sourceScope";
 import { checkServerStart, currentServerStart } from "../serverStarts";
 import { insertProfile, PUBLIC_PROFILE_COLUMNS } from "../services/profileCreation";
 import { listEpisodeMarks } from "../services/episodeMarks";
@@ -26,7 +26,7 @@ import {
   listSent,
   listRecommendations,
   listShows,
-  listSources,
+  listSourceList,
 } from "../services/profileSnapshot";
 import { findInvalidTimestampField, isEpochMs } from "../timestamps";
 import { STALE_SOURCE_VERSION } from "../../src/lib/sourceVersions";
@@ -78,6 +78,53 @@ const RESET_ERRORS: Record<keyof SyncGenerations, string> = {
   profile: "profile was reset on the server; reload required",
   householdSources: "household sources were reset on the server; reload required",
 };
+const NOT_SHARING_ERROR = "this profile doesn't use household sources";
+
+// Each sync route works on one log. By default it is the profile's: its
+// shows, recommendations, friends and own source list. With
+// `?scope=household` it is the household source list's, which every
+// profile using that list shares (docs/backlog/household-sources.md). Each
+// log has its own sequence, deletion records, log floor and device
+// registrations, keyed by its id: the profile's, or
+// HOUSEHOLD_SOURCE_SCOPE_ID. The request still acts as its profile, and
+// only a profile that uses the household list may sync it.
+interface SyncLog {
+  id: string;
+  household: boolean;
+}
+
+function readSyncLog(req: AuthedRequest, profileId: string): SyncLog | { error: string } {
+  const scope = req.query.scope;
+  if (scope === undefined) return { id: profileId, household: false };
+  if (scope !== "household") return { error: 'scope must be "household" or left out.' };
+  return { id: HOUSEHOLD_SOURCE_SCOPE_ID, household: true };
+}
+
+function sharesLog(accountId: string, profileId: string, log: SyncLog): boolean {
+  return !log.household || usesHouseholdSources(accountId, profileId);
+}
+
+/**
+ * The log the request names, or null once a refusal is sent: a bad scope,
+ * or the household list for a profile that does not use it.
+ */
+function syncLogOrRefuse(
+  req: AuthedRequest,
+  res: Response,
+  accountId: string,
+  profileId: string,
+): SyncLog | null {
+  const log = readSyncLog(req, profileId);
+  if ("error" in log) {
+    res.status(400).json({ error: log.error });
+    return null;
+  }
+  if (!sharesLog(accountId, profileId, log)) {
+    res.status(409).json({ error: NOT_SHARING_ERROR, householdSourcesNotUsed: true });
+    return null;
+  }
+  return log;
+}
 
 router.post("/api/sync/devices", authMiddleware, (req: AuthedRequest, res) => {
   if (!req.accountId || !req.profileId) {
@@ -87,12 +134,14 @@ router.post("/api/sync/devices", authMiddleware, (req: AuthedRequest, res) => {
   }
   const accountId = req.accountId;
   const profileId = req.profileId;
+  const log = syncLogOrRefuse(req, res, accountId, profileId);
+  if (!log) return;
   const deviceId = asString(req.body?.deviceId);
   if (!deviceId) return res.status(400).json({ error: "deviceId is required." });
 
-  ensureDevice(accountId, profileId, deviceId, asString(req.body?.name));
+  ensureDevice(accountId, log.id, deviceId, asString(req.body?.name));
 
-  const device = getDevice(accountId, profileId, deviceId);
+  const device = getDevice(accountId, log.id, deviceId);
   return res.json({ success: true, device });
 });
 
@@ -122,11 +171,13 @@ router.patch("/api/sync/devices/:deviceId/cursor", authMiddleware, (req: AuthedR
   }
   const accountId = req.accountId;
   const profileId = req.profileId;
+  const log = syncLogOrRefuse(req, res, accountId, profileId);
+  if (!log) return;
   const deviceId = req.params.deviceId;
   const cursor = parseNonNegativeInt(req.body?.cursor, -1);
   if (cursor < 0) return res.status(400).json({ error: "cursor must be a non-negative number." });
 
-  ensureDevice(accountId, profileId, deviceId, null);
+  ensureDevice(accountId, log.id, deviceId, null);
   db.prepare(
     `
     UPDATE sync_devices
@@ -135,10 +186,10 @@ router.patch("/api/sync/devices/:deviceId/cursor", authMiddleware, (req: AuthedR
         updatedAt = ?
     WHERE accountId = ? AND profileId = ? AND deviceId = ?
   `,
-  ).run(cursor, Date.now(), Date.now(), accountId, profileId, deviceId);
-  const purgedOperations = purgeAcknowledgedSyncOperations(accountId, profileId);
+  ).run(cursor, Date.now(), Date.now(), accountId, log.id, deviceId);
+  const purgedOperations = purgeAcknowledgedSyncOperations(accountId, log.id);
 
-  const device = getDevice(accountId, profileId, deviceId);
+  const device = getDevice(accountId, log.id, deviceId);
   return res.json({ success: true, device, purgedOperations });
 });
 
@@ -224,12 +275,26 @@ router.post("/api/sync/push", authMiddleware, (req: AuthedRequest, res) => {
   }
   const accountId = req.accountId;
   const profileId = req.profileId;
+  const log = readSyncLog(req, profileId);
+  if ("error" in log) return res.status(400).json({ error: log.error });
 
   const operations = parseOperations(req.body?.operations);
   if (!operations) {
     return res.status(400).json({ error: "Expected body.operations to be an array." });
   }
   const pushingDeviceId = asString(req.body?.deviceId);
+
+  // Changes to the household list from a profile that does not use it
+  // are refused, and nothing is stored: the profile has left the list
+  // they were made to.
+  if (!sharesLog(accountId, profileId, log)) {
+    return res.json({
+      ...refusedPush(operations, NOT_SHARING_ERROR),
+      cursor: getLatestSequence(accountId, log.id),
+      snapshotRequired: false,
+      generations: getSyncGenerations(accountId, profileId),
+    });
+  }
 
   // A push carries the cursor its changes were made knowing. One older
   // than the purge point comes from a device that missed changes the
@@ -242,40 +307,35 @@ router.post("/api/sync/push", authMiddleware, (req: AuthedRequest, res) => {
     claimedCursor >= 0
       ? claimedCursor
       : pushingDeviceId
-        ? (getDevice(accountId, profileId, pushingDeviceId)?.lastPulledSequence ?? 0)
+        ? (getDevice(accountId, log.id, pushingDeviceId)?.lastPulledSequence ?? 0)
         : 0;
-  if (hasCursorGap(accountId, profileId, knownCursor)) {
+  if (hasCursorGap(accountId, log.id, knownCursor)) {
     return res.json({
-      success: true,
-      accepted: 0,
-      applied: 0,
-      storedOnly: 0,
-      skipped: operations.length,
-      errors: operations.map((operation) => ({
-        operationId: asString(operation.operationId),
-        error: CURSOR_GAP_ERROR,
-      })),
-      cursor: getLatestSequence(accountId, profileId),
+      ...refusedPush(operations, CURSOR_GAP_ERROR),
+      cursor: getLatestSequence(accountId, log.id),
       snapshotRequired: true,
       generations: getSyncGenerations(accountId, profileId),
     });
   }
 
   // A device sends the generations it last synced against (see
-  // server/services/syncGenerations.ts). One that differs is holding
-  // data the server replaced, so its changes for that scope are refused
-  // and not stored. A generation left out (a first sync, or an app from
-  // before generations) is not checked.
+  // server/services/syncGenerations.ts). If the log's differs, the device
+  // holds data the server replaced, so its changes are refused and not
+  // stored. A generation left out (a first sync, or an app from before
+  // generations) is not checked.
   const generations = getSyncGenerations(accountId, profileId);
-  const resetRequired = resetRequiredFor(req.body?.generations, generations);
+  const known = parseKnownGenerations(req.body?.generations);
+  const scope: keyof SyncGenerations = log.household ? "householdSources" : "profile";
+  const resetRequired = { profile: false, householdSources: false };
+  resetRequired[scope] = differsFrom(known[scope], generations[scope]);
 
   let result: AppliedOperations;
   try {
     result = db.transaction(() => {
       if (pushingDeviceId) {
-        ensureDevice(accountId, profileId, pushingDeviceId, asString(req.body?.deviceName));
+        ensureDevice(accountId, log.id, pushingDeviceId, asString(req.body?.deviceName));
       }
-      return applyOperations(accountId, profileId, operations, resetRequired);
+      return applyOperations(accountId, log, operations, resetRequired[scope]);
     })();
   } catch (error) {
     console.error("[sync] Failed to push sync operations:", error);
@@ -285,27 +345,54 @@ router.post("/api/sync/push", authMiddleware, (req: AuthedRequest, res) => {
   return res.json({
     success: true,
     ...result,
-    cursor: getLatestSequence(accountId, profileId),
+    cursor: getLatestSequence(accountId, log.id),
     snapshotRequired: false,
     generations,
     resetRequired,
   });
 });
 
-// The profile's current rows, cursor and generations from one read, so
-// a device joining the profile starts from a copy that matches the
-// cursor exactly. The device registers when it acknowledges that cursor,
-// after it has stored the copy: the server learns of it only once it
-// holds the profile.
+/** A push refused whole: every operation comes back with [error]. */
+function refusedPush(operations: IncomingSyncOperation[], error: string) {
+  return {
+    success: true,
+    accepted: 0,
+    applied: 0,
+    storedOnly: 0,
+    skipped: operations.length,
+    errors: operations.map((operation) => ({
+      operationId: asString(operation.operationId),
+      error,
+    })),
+  };
+}
+
+// The log's current rows, cursor and generations from one read, so a
+// device joining the profile or the household list starts from a copy
+// that matches the cursor exactly. The device registers when it
+// acknowledges that cursor, after it has stored the copy: the server
+// learns of it only once it holds the rows. The profile's sources are its
+// own list, which it keeps while it uses the household list; the
+// household list's snapshot is its sources alone.
 router.get("/api/sync/snapshot", authMiddleware, (req: AuthedRequest, res) => {
   if (!req.accountId || !req.profileId) {
     return res.status(400).json({ error: "A profile must be selected before syncing." });
   }
   const accountId = req.accountId;
   const profileId = req.profileId;
+  const log = syncLogOrRefuse(req, res, accountId, profileId);
+  if (!log) return;
+  if (log.household) {
+    const household = db.transaction(() => ({
+      sources: listSourceList(log.id),
+      cursor: getLatestSequence(accountId, log.id),
+      generations: getSyncGenerations(accountId, profileId),
+    }))();
+    return res.json({ success: true, ...household });
+  }
   const snapshot = db.transaction(() => ({
     shows: listShows(profileId),
-    sources: listSources(accountId, profileId),
+    sources: listSourceList(profileId),
     recommendations: listRecommendations(profileId),
     contacts: listContacts(profileId),
     received: listReceived(profileId),
@@ -351,12 +438,10 @@ router.post("/api/sync/profiles", authMiddleware, (req: AuthedRequest, res) => {
   if (!deviceId) return res.status(400).json({ error: "deviceId is required." });
 
   const generations = getSyncGenerations(accountId, profileId);
-  // The profile is new to the server, so only the household list can
-  // have been reset since this device last synced with it.
-  const resetRequired = resetRequiredFor(
-    { householdSources: req.body?.generations?.householdSources },
-    generations,
-  );
+  // The profile is new to the server, so nothing of it can have been reset
+  // since this device last synced with it, and its changes are to its own
+  // lists, not the household's.
+  const resetRequired = { profile: false, householdSources: false };
 
   let outcome:
     { ok: true; result: AppliedOperations; cursor: number } | { ok: false; error: string };
@@ -364,7 +449,9 @@ router.post("/api/sync/profiles", authMiddleware, (req: AuthedRequest, res) => {
     outcome = db.transaction(() => {
       const exists = db.prepare("SELECT id FROM profiles WHERE id = ?").get(profileId);
       if (!exists) {
-        const created = insertProfile(accountId, profileBody as Record<string, unknown>);
+        const created = insertProfile(accountId, profileBody as Record<string, unknown>, {
+          ownSources: true,
+        });
         if (!created.ok) return created;
       }
       // A private profile turned household stops being registered by
@@ -372,7 +459,12 @@ router.post("/api/sync/profiles", authMiddleware, (req: AuthedRequest, res) => {
       // profile's.
       db.prepare("DELETE FROM private_profiles WHERE id = ?").run(profileId);
       ensureDevice(accountId, profileId, deviceId, asString(req.body?.deviceName));
-      const result = applyOperations(accountId, profileId, operations, resetRequired);
+      const result = applyOperations(
+        accountId,
+        { id: profileId, household: false },
+        operations,
+        false,
+      );
       if (exists) {
         const cursor = getDevice(accountId, profileId, deviceId)?.lastPulledSequence ?? 0;
         return { ok: true as const, result, cursor };
@@ -412,16 +504,18 @@ router.get("/api/sync/pull", authMiddleware, (req: AuthedRequest, res) => {
   }
   const accountId = req.accountId;
   const profileId = req.profileId;
+  const log = syncLogOrRefuse(req, res, accountId, profileId);
+  if (!log) return;
 
   const since = parseNonNegativeInt(req.query.since, 0);
   const limit = Math.min(parseNonNegativeInt(req.query.limit, DEFAULT_PULL_LIMIT), MAX_PULL_LIMIT);
   const deviceId = typeof req.query.deviceId === "string" ? req.query.deviceId : "";
   const excludeDeviceId =
     typeof req.query.excludeDeviceId === "string" ? req.query.excludeDeviceId : deviceId;
-  const device = deviceId ? getDevice(accountId, profileId, deviceId) : null;
+  const device = deviceId ? getDevice(accountId, log.id, deviceId) : null;
   const deviceCursor = device?.lastPulledSequence ?? 0;
   const effectiveSince = Math.max(since, deviceCursor);
-  const snapshotRequired = hasCursorGap(accountId, profileId, effectiveSince);
+  const snapshotRequired = hasCursorGap(accountId, log.id, effectiveSince);
 
   const rows = db
     .prepare(
@@ -438,7 +532,7 @@ router.get("/api/sync/pull", authMiddleware, (req: AuthedRequest, res) => {
     )
     .all(
       accountId,
-      profileId,
+      log.id,
       effectiveSince,
       excludeDeviceId,
       excludeDeviceId,
@@ -446,12 +540,12 @@ router.get("/api/sync/pull", authMiddleware, (req: AuthedRequest, res) => {
     ) as SyncOperationRow[];
 
   const operations = rows.map(rowToOperation);
-  const latestSequence = getLatestSequence(accountId, profileId);
+  const latestSequence = getLatestSequence(accountId, log.id);
   const hasMore = rows.length === limit;
   const cursor = hasMore ? rows[rows.length - 1].sequence : latestSequence;
 
   if (deviceId) {
-    ensureDevice(accountId, profileId, deviceId, null);
+    ensureDevice(accountId, log.id, deviceId, null);
   }
 
   return res.json({
@@ -482,16 +576,16 @@ interface AppliedOperations {
 }
 
 /**
- * Stores and applies pushed operations for the profile. Call inside a
+ * Stores and applies pushed operations in [log]. Call inside a
  * transaction. An operation already stored (a repeated push) is skipped;
- * one refused for a reset is not stored; one the applier rejects is
- * removed again so it is never broadcast.
+ * every one is refused and not stored when [resetRequired]; one the
+ * applier rejects is removed again so it is never broadcast.
  */
 function applyOperations(
   accountId: string,
-  profileId: string,
+  log: SyncLog,
   operations: IncomingSyncOperation[],
-  resetRequired: Record<keyof SyncGenerations, boolean>,
+  resetRequired: boolean,
 ): AppliedOperations {
   const insert = db.prepare(`
     INSERT OR IGNORE INTO sync_operations (
@@ -521,19 +615,18 @@ function applyOperations(
   };
 
   for (const operation of operations) {
-    const normalized = normalizeOperation(operation, profileId);
+    const normalized = normalizeOperation(operation, log);
     if (!normalized.ok) {
       counts.errors.push({ operationId: normalized.operationId, error: normalized.error });
       continue;
     }
-    ensureDevice(accountId, profileId, normalized.operation.deviceId, null);
+    ensureDevice(accountId, log.id, normalized.operation.deviceId, null);
 
-    const scope = generationScopeForOperation(accountId, normalized.operation.entityType);
-    if (resetRequired[scope]) {
+    if (resetRequired) {
       counts.skipped++;
       counts.errors.push({
         operationId: normalized.operation.operationId,
-        error: RESET_ERRORS[scope],
+        error: RESET_ERRORS[log.household ? "householdSources" : "profile"],
       });
       continue;
     }
@@ -541,7 +634,7 @@ function applyOperations(
     const result = insert.run(
       normalized.operation.operationId,
       accountId,
-      profileId,
+      log.id,
       normalized.operation.deviceId,
       normalized.operation.entityType,
       normalized.operation.entityId,
@@ -559,7 +652,10 @@ function applyOperations(
     }
 
     counts.accepted++;
-    const applyResult = applySyncOperation(normalized.operation, { accountId, profileId });
+    const applyResult = applySyncOperation(normalized.operation, {
+      accountId,
+      profileId: log.id,
+    });
     if (applyResult.status === "applied") {
       counts.applied++;
       if (applyResult.lostFields?.length) {
@@ -605,17 +701,6 @@ function applyOperations(
     }
   }
   return counts;
-}
-
-function resetRequiredFor(
-  knownGenerationsBody: unknown,
-  generations: SyncGenerations,
-): Record<keyof SyncGenerations, boolean> {
-  const known = parseKnownGenerations(knownGenerationsBody);
-  return {
-    profile: differsFrom(known.profile, generations.profile),
-    householdSources: differsFrom(known.householdSources, generations.householdSources),
-  };
 }
 
 // A change that collides with one made elsewhere which no rule settles: a
@@ -684,19 +769,17 @@ function getDevice(accountId: string, profileId: string, deviceId: string): Sync
   );
 }
 
-// Purges the log up to the oldest cursor among the profile's devices,
-// after forgetting devices away longer than the active-device window so
-// they stop holding it back. A forgotten device that returns has a
-// cursor older than the purge point, which the gap rule catches, so its
-// record is not needed.
+// Purges a log (a profile's or the household list's, keyed by [profileId])
+// up to the oldest cursor among its devices, after forgetting devices away
+// longer than the active-device window so they stop holding it back. A
+// forgotten device that returns has a cursor older than the purge point,
+// which the gap rule catches, so its record is not needed.
 //
 // Field edit times of rows deleted since go too.
 //
 // Tombstones go with the log: one whose delete was purged protects
 // nothing, because any device that could still send a stale change to
-// that row has a cursor before the purge point. Household source
-// tombstones are kept, because other profiles' devices learn of those
-// deletes from the source list rather than from this profile's log.
+// that row has a cursor before the purge point.
 function purgeAcknowledgedSyncOperations(accountId: string, profileId: string): number {
   return db.transaction(() => {
     db.prepare(
@@ -797,7 +880,7 @@ function parseOperations(value: unknown): IncomingSyncOperation[] | null {
 
 function normalizeOperation(
   operation: IncomingSyncOperation,
-  activeProfileId: string,
+  log: SyncLog,
 ):
   | { ok: true; operation: NormalizedSyncOperation }
   | { ok: false; operationId: string | null; error: string } {
@@ -806,8 +889,14 @@ function normalizeOperation(
 
   const profileId = asString(operation.profileId);
   if (!profileId) return { ok: false, operationId, error: "profileId is required." };
-  if (profileId !== activeProfileId) {
-    return { ok: false, operationId, error: "operation profileId does not match active profile." };
+  if (profileId !== log.id) {
+    return {
+      ok: false,
+      operationId,
+      error: log.household
+        ? "operation profileId does not match the household source list."
+        : "operation profileId does not match active profile.",
+    };
   }
 
   const deviceId = asString(operation.deviceId);
@@ -815,6 +904,13 @@ function normalizeOperation(
 
   const entityType = asString(operation.entityType);
   if (!entityType) return { ok: false, operationId, error: "entityType is required." };
+  if (log.household && entityType !== "source") {
+    return {
+      ok: false,
+      operationId,
+      error: "only source changes belong to the household source list.",
+    };
+  }
 
   const action = asString(operation.action);
   if (!action) return { ok: false, operationId, error: "action is required." };

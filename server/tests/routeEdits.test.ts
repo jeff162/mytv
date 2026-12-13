@@ -840,12 +840,12 @@ test("a web source edit from a version changed since is refused; the changes els
   db.prepare(
     `INSERT INTO sources (id, userId, profileId, name, type, isActive, aliasForSourceId,
        detailsVersion, availabilityVersion, relationshipVersion, updatedAt)
-     VALUES (?, 'local', '__household__', ?, 'streaming', 1, ?, 1, 1, ?, 1000)`,
+     VALUES (?, 'local', 'primary-user', ?, 'streaming', 1, ?, 1, 1, ?, 1000)`,
   ).run("src-max", "Max", null, 1);
   db.prepare(
     `INSERT INTO sources (id, userId, profileId, name, type, isActive, aliasForSourceId,
        detailsVersion, availabilityVersion, relationshipVersion, updatedAt)
-     VALUES (?, 'local', '__household__', ?, 'streaming', 1, ?, 1, 1, ?, 1000)`,
+     VALUES (?, 'local', 'primary-user', ?, 'streaming', 1, ?, 1, 1, ?, 1000)`,
   ).run("src-hbo", "HBO Max", "src-max", 2);
 
   const { server, baseUrl } = await startApp([sourcesRoutes]);
@@ -891,7 +891,7 @@ test("a source suspended elsewhere since is no conflict for another suspend", as
   db.prepare(
     `INSERT INTO sources (id, userId, profileId, name, type, isActive, suspendedAt,
        detailsVersion, availabilityVersion, relationshipVersion, updatedAt)
-     VALUES ('src-max', 'local', '__household__', 'Max', 'streaming', 0, 2000, 1, 2, 1, 2000)`,
+     VALUES ('src-max', 'local', 'primary-user', 'Max', 'streaming', 0, 2000, 1, 2, 1, 2000)`,
   ).run();
   seedSyncDevice("phone-1", 0);
 
@@ -970,7 +970,7 @@ test("a stale source availability change is refused as a conflict and not broadc
   ).run(
     "source-stale-broadcast",
     "local",
-    "__household__",
+    "primary-user",
     "Shared source",
     "streaming",
     1,
@@ -1037,7 +1037,7 @@ test("invalid source relationship sync operations are not broadcast", async () =
   ).run(
     "source-invalid-broadcast",
     "local",
-    "__household__",
+    "primary-user",
     "Invalid relationship source",
     "streaming",
     1,
@@ -1097,7 +1097,7 @@ test("duplicate source name sync operations are not broadcast", async () => {
   ).run(
     "source-duplicate-existing",
     "local",
-    "__household__",
+    "primary-user",
     "Netflix",
     "streaming",
     1782043200000,

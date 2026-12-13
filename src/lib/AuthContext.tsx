@@ -16,7 +16,7 @@
 /// <reference types="vite/client" />
 import React, { createContext, useContext, useEffect, useState } from "react";
 import { api } from "./api";
-import type { AppConfig, Profile, ProfileInput, ProfileUpdate } from "./types";
+import type { AppConfig, HouseholdLeave, Profile, ProfileInput, ProfileUpdate } from "./types";
 
 interface AuthContextType {
   activeProfile: Profile | null;
@@ -25,6 +25,11 @@ interface AuthContextType {
   serverConfig: AppConfig | null;
   switchProfile: (profile: Profile | null) => void;
   updateProfile: (id: string, updates: ProfileUpdate) => Promise<void>;
+  setHouseholdSources: (
+    id: string,
+    useHouseholdSources: boolean,
+    householdLeave?: HouseholdLeave,
+  ) => Promise<void>;
   createProfile: (input: ProfileInput) => Promise<void>;
   deleteProfile: (id: string) => Promise<void>;
 }
@@ -98,11 +103,33 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           // A queued offline save returns no profile, so keep what is shown.
           initials: "initials" in updated ? updated.initials : activeProfile.initials,
           color: updated.color ?? activeProfile.color,
+          searchForMatches:
+            updated.searchForMatches ??
+            (updates.searchForMatches === undefined
+              ? activeProfile.searchForMatches
+              : updates.searchForMatches
+                ? 1
+                : 0),
         });
       }
     } catch (e) {
       console.error(e);
     }
+  };
+
+  // Joins or leaves the household source list. Throws when the server
+  // refuses or can't be reached, for the confirmation to say so.
+  const setHouseholdSources = async (
+    id: string,
+    useHouseholdSources: boolean,
+    householdLeave?: HouseholdLeave,
+  ) => {
+    const updated = await api.setHouseholdSources(id, useHouseholdSources, householdLeave);
+    await fetchProfiles();
+    if (activeProfile?.id === id) setActiveProfile({ ...activeProfile, ...updated });
+    // The profile's source list is another one now. LibraryContext owns
+    // this event's listener.
+    window.dispatchEvent(new CustomEvent("mytv-force-refresh-data"));
   };
 
   const createProfile = async (input: ProfileInput) => {
@@ -143,6 +170,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         serverConfig,
         switchProfile,
         updateProfile,
+        setHouseholdSources,
         createProfile,
         deleteProfile,
       }}

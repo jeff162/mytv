@@ -21,7 +21,16 @@ import {
   insertProfile,
   PUBLIC_PROFILE_COLUMNS,
   readPictureFields,
+  readSearchForMatches,
 } from "../services/profileCreation";
+import {
+  applyHouseholdSourcesChange,
+  compareWithHousehold,
+  dropHouseholdSourcesIfUnused,
+  householdSourcesInUse,
+  ownSourceCount,
+  readHouseholdSourcesChange,
+} from "../services/householdSources";
 
 const router = apiRouter();
 
@@ -58,6 +67,8 @@ router.patch("/api/profiles/:id", authMiddleware, (req: AuthedRequest, res) => {
 
   const picture = readPictureFields(body);
   if (!picture.ok) return res.status(400).json({ error: picture.error });
+  const searchForMatches = readSearchForMatches(body);
+  if (!searchForMatches.ok) return res.status(400).json({ error: searchForMatches.error });
 
   const changes: Record<string, unknown> = {};
   if (body.name !== undefined) {
@@ -68,6 +79,7 @@ router.patch("/api/profiles/:id", authMiddleware, (req: AuthedRequest, res) => {
   }
   if (picture.initials !== undefined) changes.initials = picture.initials;
   if (picture.color !== undefined) changes.color = picture.color;
+  if (searchForMatches.value !== undefined) changes.searchForMatches = searchForMatches.value;
 
   if (Object.keys(changes).length === 0) {
     return res.status(400).json({ error: "No fields to update" });
@@ -90,6 +102,47 @@ router.patch("/api/profiles/:id", authMiddleware, (req: AuthedRequest, res) => {
   res.json(updated);
 });
 
+// Which source list the profile uses, with what the join and leave
+// confirmations tell its user: when it joined, how many sources its own
+// list holds and how that list compares with the household's, and whether
+// another profile uses the household list.
+router.get("/api/profiles/:id/household-sources", authMiddleware, (req: AuthedRequest, res) => {
+  const profile = db
+    .prepare(
+      "SELECT useHouseholdSources, householdJoinedAt FROM profiles WHERE id = ? AND accountId = ?",
+    )
+    .get(req.params.id, req.accountId) as
+    Pick<ProfileRow, "useHouseholdSources" | "householdJoinedAt"> | undefined;
+  if (!profile) return res.status(404).json({ error: "Profile not found." });
+  res.json({
+    ...profile,
+    ownSourceCount: ownSourceCount(req.params.id),
+    ...compareWithHousehold(req.params.id),
+    householdInUse: householdSourcesInUse(req.accountId!, req.params.id),
+  });
+});
+
+// Joins or leaves the household source list. The body is the setting
+// (`useHouseholdSources`) and, to leave, what to do with the profile's own
+// list (`householdLeave`: "restore" or "copy").
+router.put("/api/profiles/:id/household-sources", authMiddleware, (req: AuthedRequest, res) => {
+  const { id } = req.params;
+  const accountId = req.accountId!;
+  const exists = db
+    .prepare("SELECT id FROM profiles WHERE id = ? AND accountId = ?")
+    .get(id, accountId);
+  if (!exists) return res.status(404).json({ error: "Profile not found." });
+  const change = readHouseholdSourcesChange((req.body ?? {}) as Record<string, unknown>);
+  if (!change) return res.status(400).json({ error: "useHouseholdSources is required." });
+  if ("error" in change) return res.status(400).json({ error: change.error });
+
+  const result = db.transaction(() =>
+    applyHouseholdSourcesChange(accountId, id, change, Date.now()),
+  )();
+  if (!result.ok) return res.status(400).json({ error: result.error });
+  res.json(db.prepare(`SELECT ${PUBLIC_PROFILE_COLUMNS} FROM profiles WHERE id = ?`).get(id));
+});
+
 router.delete("/api/profiles/:id", authMiddleware, (req: AuthedRequest, res) => {
   const { id } = req.params;
   const profile = db.prepare("SELECT accountId FROM profiles WHERE id = ?").get(id) as
@@ -109,7 +162,10 @@ router.delete("/api/profiles/:id", authMiddleware, (req: AuthedRequest, res) => 
     Boolean,
   );
 
-  deleteProfileRows(id);
+  db.transaction(() => {
+    deleteProfileRows(id);
+    dropHouseholdSourcesIfUnused(req.accountId!);
+  })();
   compactDatabase();
   imagesToClean.forEach(cleanupCachedImage);
 

@@ -5,11 +5,12 @@
 
 // CRUD for the sources table. Every read/write here is scoped by
 // `getSourceScopeId(accountId, profileId)` rather than the raw
-// profileId on the request — see `server/sourceScope.ts`. When the
-// account has household-mode enabled the scope id resolves to the
+// profileId on the request — see `server/sourceScope.ts`. While the
+// profile uses the household list the scope id resolves to the
 // `__household__` sentinel, otherwise it's the active profile id.
 // All the queries keep the same `WHERE profileId = ?` shape; they
-// just receive the scoped value.
+// just receive the scoped value. Changes are logged under the same id,
+// so a change to the household list reaches the devices syncing it.
 
 import { apiRouter } from "../apiRouter";
 import crypto from "crypto";
@@ -25,7 +26,7 @@ import type { SourceRow } from "../db/types";
 import { normalizeSourceLinks, validateSourceLinks } from "../sourceRelations";
 import { getSourceScopeId } from "../sourceScope";
 import { recordServerSyncOperation } from "../services/syncLog";
-import { listSources } from "../services/profileSnapshot";
+import { listSources, sourceSyncPayload } from "../services/profileSnapshot";
 import { findInvalidTimestampField } from "../timestamps";
 import {
   changedSourceGroups,
@@ -60,7 +61,6 @@ router.post("/api/sources", authMiddleware, (req: AuthedRequest, res) => {
 
   try {
     const accountId = req.accountId || "local";
-    const activeProfileId = req.profileId || "";
     const scopeId = getSourceScopeId(accountId, req.profileId);
     const trimmedName = String(name || "").trim();
     if (!trimmedName) return res.status(400).json({ error: "Source name is required." });
@@ -127,7 +127,7 @@ router.post("/api/sources", authMiddleware, (req: AuthedRequest, res) => {
     if (row) {
       recordServerSyncOperation({
         accountId,
-        profileId: activeProfileId,
+        profileId: scopeId,
         entityType: "source",
         entityId: id,
         action: "create",
@@ -175,7 +175,6 @@ router.patch("/api/sources/:id", authMiddleware, (req: AuthedRequest, res) => {
   if (keys.length === 0) return res.json({ status: "no updates" });
 
   const scopeId = getSourceScopeId(req.accountId, req.profileId);
-  const activeProfileId = req.profileId || "";
 
   if (updates.name !== undefined) {
     const name = typeof updates.name === "string" ? updates.name.trim() : "";
@@ -225,7 +224,7 @@ router.patch("/api/sources/:id", authMiddleware, (req: AuthedRequest, res) => {
       if (row) {
         recordServerSyncOperation({
           accountId: req.accountId || "local",
-          profileId: activeProfileId,
+          profileId: scopeId,
           entityType: "source",
           entityId: id,
           action: "update",
@@ -246,7 +245,6 @@ router.delete("/api/sources/:id", authMiddleware, (req: AuthedRequest, res) => {
   const { id } = req.params;
   try {
     const scopeId = getSourceScopeId(req.accountId, req.profileId);
-    const activeProfileId = req.profileId || "";
     const row = selectSourceForSync(id, scopeId);
     const result = db.transaction(() => {
       db.prepare(
@@ -262,7 +260,7 @@ router.delete("/api/sources/:id", authMiddleware, (req: AuthedRequest, res) => {
     if (row && result.changes > 0) {
       recordServerSyncOperation({
         accountId: req.accountId || "local",
-        profileId: activeProfileId,
+        profileId: scopeId,
         entityType: "source",
         entityId: id,
         action: "delete",
@@ -271,7 +269,6 @@ router.delete("/api/sources/:id", authMiddleware, (req: AuthedRequest, res) => {
           profileId: scopeId,
           updatedAt: Date.now(),
         },
-        tombstoneProfileId: scopeId,
         requestMethod: req.method,
         requestUrl: req.originalUrl,
       });
@@ -294,11 +291,4 @@ function selectSourceForSync(id: string, profileId: string): SourceRow | null {
     (db.prepare("SELECT * FROM sources WHERE id = ? AND profileId = ?").get(id, profileId) as
       SourceRow | undefined) ?? null
   );
-}
-
-function sourceSyncPayload(row: SourceRow): Record<string, unknown> {
-  return {
-    ...row,
-    isActive: row.isActive === 1,
-  };
 }

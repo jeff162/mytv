@@ -23,6 +23,8 @@ import type {
   ContactInput,
   DeleteSourceResponse,
   ExportPayload,
+  HouseholdLeave,
+  HouseholdSourcesStatus,
   HttpsInfo,
   ImportDataResponse,
   Profile,
@@ -890,14 +892,37 @@ export const api = {
   async getAccountSettings(): Promise<AccountSettings> {
     return fetchWithAuth(`/api/account-settings?t=${Date.now()}`);
   },
-  // Turning household sources on or off moves the source list to another
-  // scope on the server, so it needs the server now; the other settings are
-  // ordinary changes that can wait.
   async updateAccountSettings(updates: Partial<AccountSettings>): Promise<ApiSuccess> {
+    return fetchWithAuth("/api/account-settings", {
+      method: "PUT",
+      body: JSON.stringify(updates),
+    });
+  },
+
+  // Joining or leaving the household source list moves the profile's
+  // sources on the server, so both need the server now.
+  async getHouseholdSources(profileId: string): Promise<HouseholdSourcesStatus> {
     return fetchWithAuth(
-      "/api/account-settings",
-      { method: "PUT", body: JSON.stringify(updates) },
-      { onlineOnly: "householdSources" in updates },
+      `/api/profiles/${profileId}/household-sources?t=${Date.now()}`,
+      {},
+      { onlineOnly: true },
+    );
+  },
+  async setHouseholdSources(
+    profileId: string,
+    useHouseholdSources: boolean,
+    householdLeave?: HouseholdLeave,
+  ): Promise<Profile> {
+    // Changes made offline belong to the list in use when they were made,
+    // so they go first.
+    await api.processSyncQueue();
+    if (readOfflineQueue().length > 0) {
+      throw new Error("Changes made offline haven't reached MyTV yet. Try again in a moment.");
+    }
+    return fetchWithAuth(
+      `/api/profiles/${profileId}/household-sources`,
+      { method: "PUT", body: JSON.stringify({ useHouseholdSources, householdLeave }) },
+      { onlineOnly: true },
     );
   },
 
