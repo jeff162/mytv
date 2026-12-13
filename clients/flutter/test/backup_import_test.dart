@@ -603,6 +603,174 @@ void main() {
     });
   });
 
+  group('household sources', () {
+    Map<String, Object?> source(String id, String name, {String? alias}) => {
+      'id': id,
+      'name': name,
+      'type': 'streaming',
+      'isActive': 1,
+      'aliasForSourceId': alias,
+      'updatedAt': 1000,
+    };
+    List<String> names(List<Map<String, Object?>>? rows) => [
+      for (final row in rows!) row['name'] as String,
+    ];
+
+    test('a backup says which list its sources are', () {
+      final shared = backupSourceLists({
+        'profile': {'useHouseholdSources': 1},
+        'sources': [source('h', 'Shared')],
+        'ownSources': [source('o', 'Own')],
+      });
+      expect(names(shared.household), ['Shared']);
+      expect(names(shared.own), ['Own']);
+
+      // From before profiles chose: the account's setting, and no own list.
+      final old = backupSourceLists({
+        'profile': {'id': 'p'},
+        'settings': {'householdSources': true},
+        'sources': [source('h', 'Shared')],
+      });
+      expect(names(old.household), ['Shared']);
+      expect(old.own, isNull);
+
+      final own = backupSourceLists({
+        'profile': {'useHouseholdSources': 0},
+        'settings': {'householdSources': true},
+        'sources': [source('o', 'Own')],
+      });
+      expect(names(own.own), ['Own']);
+      expect(own.household, isNull);
+    });
+
+    test('a restore keeps the target\'s list', () {
+      final lists = (
+        own: [source('o', 'Own')],
+        household: [source('h', 'Shared')],
+      );
+      List<String> restored(
+        ({
+          List<Map<String, Object?>>? own,
+          List<Map<String, Object?>>? household,
+        })
+        lists,
+        bool shares,
+      ) => [
+        for (final (scope, rows) in restoreSourceLists(
+          lists,
+          targetUsesHousehold: shares,
+          profileId: 'p',
+        ))
+          '$scope: ${names(rows).join(', ')}',
+      ];
+
+      expect(restored(lists, true), ['p: Own', '__household__: Shared']);
+      expect(restored(lists, false), ['p: Own']);
+      // A backup with no own list gives its household list to a profile
+      // using its own.
+      expect(restored((own: null, household: lists.household), false), [
+        'p: Shared',
+      ]);
+      expect(restored((own: null, household: lists.household), true), [
+        '__household__: Shared',
+      ]);
+    });
+
+    test('Search for Matches is the profile row\'s, or the account\'s', () {
+      expect(
+        backupSearchForMatches({
+          'profile': {'searchForMatches': 0},
+          'settings': {'enableAI': true},
+        }),
+        isFalse,
+      );
+      expect(
+        backupSearchForMatches({
+          'profile': {'id': 'p'},
+          'settings': {'enableAI': false},
+        }),
+        isFalse,
+      );
+      expect(backupSearchForMatches({'profile': null}), isNull);
+    });
+
+    test('a merge into a profile using the household list queues each list '
+        'under its own id', () async {
+      final profileId = 'sharing-${DateTime.now().microsecondsSinceEpoch}';
+      await database.setSetting(
+        key: 'session.serverProfilesJson',
+        value: jsonEncode([
+          {
+            'id': profileId,
+            'name': 'Sharing',
+            'originKind': 'server',
+            'useHouseholdSources': 1,
+          },
+        ]),
+      );
+      await database.upsertSource(
+        LocalSource(
+          id: 'h-netflix-$profileId',
+          profileId: '__household__',
+          name: 'Netflix',
+          type: 'streaming',
+          isActive: true,
+          updatedAt: 1000,
+        ),
+      );
+
+      final result = await mergeBackupIntoProfile(
+        database: database,
+        profileId: profileId,
+        backup: {
+          'type': 'mytv-backup-all',
+          'profile': {'id': profileId, 'useHouseholdSources': 1},
+          'sources': [
+            source('b-netflix', 'netflix'),
+            source('b-max', 'Max'),
+            source('b-hbo', 'HBO', alias: 'b-max'),
+          ],
+          'ownSources': [source('b-old', 'Old')],
+        },
+      );
+
+      expect(result.sourcesAdded, 3);
+      final household = await database.getSources(profileId: '__household__');
+      final max = household.singleWhere((s) => s.name == 'Max');
+      expect(
+        household.singleWhere((s) => s.name == 'HBO').aliasForSourceId,
+        max.id,
+      );
+      expect(household.where((s) => s.name.toLowerCase() == 'netflix'), [
+        isA<LocalSource>().having((s) => s.id, 'id', 'h-netflix-$profileId'),
+      ]);
+      expect(
+        [
+          for (final s in await database.getSources(profileId: profileId))
+            s.name,
+        ],
+        ['Old'],
+      );
+      final householdQueue = await database.getQueuedOperations(
+        profileId: '__household__',
+        limit: null,
+      );
+      expect(
+        [
+          for (final item in householdQueue)
+            (jsonDecode(item.payloadJson!) as Map)['name'],
+        ],
+        ['Max', 'HBO'],
+      );
+      final ownQueue = await database.getQueuedOperations(
+        profileId: profileId,
+        limit: null,
+        entityTypes: {'source'},
+      );
+      expect([for (final item in ownQueue) item.action], ['create']);
+    });
+  });
+
   group('readImportFile', () {
     test('accepts a backup the server would accept', () async {
       final file = await readImportFile(jsonEncode(rawBackup));

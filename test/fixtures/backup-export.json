@@ -8,8 +8,6 @@
       "serverName": "Living Room MyTV",
       "mdnsName": "mytv",
       "accountSettings": {
-        "householdSources": false,
-        "enableAI": true,
         "showRecommendations": true
       }
     },
@@ -20,7 +18,10 @@
       "color": "2e7d32",
       "originKind": "server",
       "originDeviceId": null,
-      "originDeviceName": null
+      "originDeviceName": null,
+      "useHouseholdSources": false,
+      "householdJoinedAt": null,
+      "searchForMatches": true
     },
     "schemaVersion": 6,
     "shows": [
@@ -339,14 +340,15 @@
         "originKind": "server",
         "originDeviceId": null,
         "originDeviceName": null,
-        "createdAt": null
+        "createdAt": null,
+        "useHouseholdSources": 0,
+        "householdJoinedAt": null,
+        "searchForMatches": 1
       },
       "settings": {
-        "householdSources": false,
-        "enableAI": true,
         "showRecommendations": true
       },
-      "integrityHash": "fbdaf67f2a78d3d39ced08464dc96cb41e14fb925f1e62bef83035655fe36d29",
+      "integrityHash": "a7c25b0a26805b76b3d757575b5a75f8eac6bf85e97e3cba47d47872ea1ab20c",
       "episodeMarks": [
         {
           "id": "show-1:2:5",
@@ -460,11 +462,9 @@
       ],
       "profile": null,
       "settings": {
-        "householdSources": false,
-        "enableAI": true,
         "showRecommendations": true
       },
-      "integrityHash": "5ad5c3a601951f890b88ef98a4ea52ec65f1762c9656e582e19e19a146e78226",
+      "integrityHash": "38e95c8291dbf74d589bf9302080abbbbc005cfa7f570cac0c5f17f2840bb531",
       "episodeMarks": [
         {
           "id": "show-1:2:5",

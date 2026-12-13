@@ -62,6 +62,7 @@ import 'src/shows/page_filter.dart';
 import 'src/theme/mytv_theme.dart';
 import 'src/theme/toast_stack.dart';
 import 'src/shows/add_show_dialog.dart';
+import 'src/sources/household_sources_service.dart';
 import 'src/shows/show_dialogs.dart';
 import 'src/shows/update_progress_dialog.dart';
 import 'src/shows/show_mutation_service.dart';
@@ -84,7 +85,6 @@ import 'src/session/profile_setup_content.dart';
 import 'src/session/session_bootstrap.dart';
 import 'src/session/session_models.dart';
 import 'src/session/session_profile_service.dart';
-import 'src/sync/local_sync_service.dart';
 import 'src/sync/opportunistic_sync_service.dart';
 import 'src/sync/sync_client.dart';
 import 'src/sync/sync_collisions.dart';
@@ -850,10 +850,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   ) async {
     try {
       switch ((prompt, choice)) {
-        case (SyncResetPrompt.householdSourcesRestored, SyncResetChoice.server):
+        case (SyncResetPrompt.householdSourcesRestored, _):
           await _syncOrchestrator.reloadHouseholdSourcesFromServer();
-        case (SyncResetPrompt.householdSourcesRestored, SyncResetChoice.device):
-          await _syncOrchestrator.stopUsingHouseholdSources();
         case (SyncResetPrompt.keptOnDevice, SyncResetChoice.device):
           return true;
         case (_, SyncResetChoice.server):
@@ -1477,9 +1475,16 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
                 shows: await LocalDatabase.instance.getShows(
                   profileId: profileId,
                 ),
+                // The list the profile uses, and its own as well while
+                // that is the household's.
                 sources: await LocalDatabase.instance.getSources(
-                  profileId: profileId,
+                  profileId: profile.sourceScopeId,
                 ),
+                ownSources: profile.useHouseholdSources
+                    ? await LocalDatabase.instance.getSources(
+                        profileId: profileId,
+                      )
+                    : null,
                 recommendations: await LocalDatabase.instance
                     .getRecommendations(profileId: profileId),
                 contacts: await LocalDatabase.instance.getContacts(
@@ -1577,13 +1582,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
           final summary = switch (strategy) {
             ReplaceImportStrategy()
                 when data.session.deviceOnlyProfileIds.contains(profileId) =>
-              _importSummary(
-                await replaceProfileOnDevice(
-                  database: LocalDatabase.instance,
-                  profileId: profileId,
-                  backup: backup,
-                ),
-              ),
+              _importSummary(await _replaceProfileOnDevice(profileId, backup)),
             ReplaceImportStrategy() =>
               await _syncOrchestrator.replaceProfileOnServer(backup)
                   ? 'Import complete.'
@@ -3931,9 +3930,14 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       data: data,
       useHouseholdSources: data.useHouseholdSources,
       searchForMatchesWhenAddingShows: data.searchForMatchesWhenAddingShows,
-      onUseHouseholdSourcesChanged: _setUseHouseholdSources,
-      onSearchForMatchesWhenAddingShowsChanged:
-          _setSearchForMatchesWhenAddingShows,
+      loadHouseholdSourcesStatus: () async {
+        final profile = _activeProfile(data);
+        if (profile == null) throw StateError('No profile is active.');
+        return _householdSources.status(profile);
+      },
+      onHouseholdSourcesChanged: _setHouseholdSources,
+      onSearchForMatchesWhenAddingShowsChanged: (value) =>
+          unawaited(_setSearchForMatches(value)),
       onOpenLocalConfiguration: _openLocalConfiguration,
       onOpenManageData: _openManageData,
       profileButton: _buildProfileChooser(data),
@@ -4084,42 +4088,84 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  /// Runs after the Settings confirmation. Returns whether it was saved;
-  /// on failure it says so and the confirmation stays open, as on the web.
-  Future<bool> _setUseHouseholdSources(bool value) async {
-    HouseholdSourceMergeResult? mergeResult;
-    try {
-      if (value) {
-        mergeResult = await _syncOrchestrator.mergeHouseholdSourcesOnOptIn();
-      }
-      await LocalDatabase.instance.setSetting(
-        key: HomeSnapshotService.useHouseholdSourcesKey,
-        value: value ? 'true' : 'false',
+  HouseholdSourcesService get _householdSources => HouseholdSourcesService(
+    database: LocalDatabase.instance,
+    bootstrapService: _bootstrapService!,
+  );
+
+  AppProfile? _activeProfile(HomeSnapshot data) =>
+      _sessionProfileService.activeProfileFor(
+        data.session,
+        _activeProfileId ?? data.session.activeProfileId,
       );
+
+  /// Runs after the Settings confirmation: joins ([use]) or leaves the
+  /// household source list, with what leaving does with the profile's own
+  /// list. Returns whether it was saved; on failure it says so and the
+  /// confirmation stays open, as on the web. When this device has no copy
+  /// of the list to merge or copy, the server makes it, and a sync brings
+  /// it before the confirmation closes; one that cannot run leaves it for
+  /// the next.
+  Future<bool> _setHouseholdSources(bool use, String? leave) async {
+    final data = _lastSnapshot;
+    final profile = data == null ? null : _activeProfile(data);
+    if (profile == null) return false;
+    final bool serverMakesIt;
+    try {
+      serverMakesIt = use
+          ? await _householdSources.join(profile)
+          : await _householdSources.leave(profile, leave ?? 'restore');
     } catch (e) {
       debugPrint('Household sources change failed: $e');
       _showMessage('Failed to update household sources. Try again.');
       return false;
     }
-    _refreshSnapshot();
-
-    // The web shows nothing afterwards. Flutter reports what the merge
-    // moved, because only Flutter merges a device's own sources.
-    if (mergeResult != null) {
-      final uploaded = mergeResult.uploaded;
-      final downloaded = mergeResult.downloaded;
-      _showMessage(
-        'Household sources enabled. Uploaded $uploaded local source${uploaded == 1 ? '' : 's'} and downloaded $downloaded household source${downloaded == 1 ? '' : 's'}.',
-      );
+    if (serverMakesIt) {
+      try {
+        await _synchronizeNow();
+      } on Object catch (e) {
+        debugPrint('Sync after household sources change failed: $e');
+      }
+    } else {
+      _requestOpportunisticSync();
     }
+    _refreshSnapshot();
     return true;
   }
 
-  Future<void> _setSearchForMatchesWhenAddingShows(bool value) async {
-    await LocalDatabase.instance.setSetting(
-      key: HomeSnapshotService.searchForMatchesWhenAddingShowsKey,
-      value: value ? 'true' : 'false',
+  /// A device-only profile's Replace, taking Search for Matches from the
+  /// backup as the server's Replace does.
+  Future<BackupMergeResult> _replaceProfileOnDevice(
+    String profileId,
+    Map<String, Object?> backup,
+  ) async {
+    final result = await replaceProfileOnDevice(
+      database: LocalDatabase.instance,
+      profileId: profileId,
+      backup: backup,
     );
+    final searchForMatches = backupSearchForMatches(backup);
+    if (searchForMatches != null && backup['type'] != 'mytv-backup-shows') {
+      await _bootstrapService!.saveLocalSearchForMatches(
+        profileId,
+        searchForMatches,
+      );
+    }
+    return result;
+  }
+
+  /// Saves the active profile's Search for Matches: synced like its name
+  /// for a profile on the server, kept here for one on this device alone.
+  Future<void> _setSearchForMatches(bool value) async {
+    final data = _lastSnapshot;
+    final profile = data == null ? null : _activeProfile(data);
+    if (data == null || profile == null) return;
+    if (data.session.deviceOnlyProfileIds.contains(profile.id)) {
+      await _bootstrapService!.saveLocalSearchForMatches(profile.id, value);
+    } else {
+      await _bootstrapService!.saveServerSearchForMatches(profile, value);
+      _requestOpportunisticSync();
+    }
     _refreshSnapshot();
   }
 }

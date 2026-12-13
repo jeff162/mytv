@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 
 import '../local/local_database.dart';
 import '../local/local_models.dart';
+import '../session/session_bootstrap.dart';
 import '../tmdb/tmdb_models.dart';
 import '../tmdb/tmdb_service.dart';
 import 'episode_marks.dart';
@@ -57,7 +58,12 @@ class ShowMutationService {
 
     final activeProfileId = await profileIdProvider() ?? 'flutter-demo-profile';
     final shows = await database.getShows(profileId: activeProfileId);
-    final sources = await database.getSources(profileId: activeProfileId);
+    final sources = await database.getSources(
+      profileId: await SessionBootstrapService.sourceScopeId(
+        database,
+        activeProfileId,
+      ),
+    );
     var updatedCount = 0;
 
     for (final listed in shows) {

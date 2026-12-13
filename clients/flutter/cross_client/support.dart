@@ -10,8 +10,9 @@
 // - Run by `npm run test:cross-client` (scripts/crossClientTest.ts), which
 //   starts the server's API on a throwaway database and passes its address
 //   in MYTV_CROSS_CLIENT_URL. Without it the tests skip, so a plain
-//   `flutter test` passes them by. The files run one at a time, because the
-//   household sources setting is the server's, not a profile's.
+//   `flutter test` passes them by. The files run one at a time, because a
+//   new profile starts on the household source list when another profile
+//   uses it.
 // - [WebClient] makes the web app's REST calls (src/lib/api.ts) directly;
 //   [Device] is the app's own connect, join, mutation and sync services,
 //   with only the widgets left out.
@@ -40,7 +41,6 @@ import 'package:mytv_flutter/src/generated/protocol.dart';
 import 'package:mytv_flutter/src/auth/auth_service.dart';
 import 'package:mytv_flutter/src/config/client_config.dart';
 import 'package:mytv_flutter/src/contacts/contact_mutation_service.dart';
-import 'package:mytv_flutter/src/home/home_snapshot_service.dart';
 import 'package:mytv_flutter/src/local/local_database.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
 import 'package:mytv_flutter/src/recommendations/recommendation_mutation_service.dart';
@@ -49,6 +49,7 @@ import 'package:mytv_flutter/src/session/session_bootstrap.dart';
 import 'package:mytv_flutter/src/shows/show_mutation_service.dart';
 import 'package:mytv_flutter/src/shows/show_payload_helper.dart';
 import 'package:mytv_flutter/src/shows/title_identity.dart';
+import 'package:mytv_flutter/src/sources/household_sources_service.dart';
 import 'package:mytv_flutter/src/sources/source_mutation_service.dart';
 import 'package:mytv_flutter/src/sync/sync_orchestrator.dart';
 import 'package:mytv_flutter/src/tmdb/tmdb_service.dart';
@@ -147,15 +148,28 @@ class Device {
 
   Future<void> sync() => _sync.synchronizeNow();
 
-  /// Turns on Use household sources, as the Settings switch does
-  /// (`_setUseHouseholdSources` in lib/main.dart).
-  Future<void> useHouseholdSources() async {
-    await _sync.mergeHouseholdSourcesOnOptIn();
-    await database.setSetting(
-      key: HomeSnapshotService.useHouseholdSourcesKey,
-      value: 'true',
+  late final HouseholdSourcesService _householdSources =
+      HouseholdSourcesService(database: database, bootstrapService: _bootstrap);
+
+  /// Joins or leaves the household source list, as the Household switch in
+  /// Options does (`_setHouseholdSources` in lib/main.dart), and syncs.
+  Future<void> setHouseholdSources(bool use, {String leave = 'restore'}) async {
+    final profile = await SessionBootstrapService.storedProfile(
+      database,
+      profileId,
     );
+    if (use) {
+      await _householdSources.join(profile!);
+    } else {
+      await _householdSources.leave(profile!, leave);
+    }
+    await sync();
   }
+
+  /// The id the profile's sources are kept under here: its own, or the
+  /// household list's.
+  Future<String> _sourceScopeId() =>
+      SessionBootstrapService.sourceScopeId(database, profileId);
 
   Future<LocalShow> show(String title) async => (await database.getShows(
     profileId: profileId,
@@ -167,7 +181,7 @@ class Device {
       )).singleWhere((recommendation) => recommendation.title == title);
 
   Future<LocalSource> source(String name) async => (await database.getSources(
-    profileId: profileId,
+    profileId: await _sourceScopeId(),
   )).singleWhere((source) => source.name == name);
 
   Future<LocalContact> contact(String name) async =>
@@ -202,7 +216,9 @@ class Device {
   }
 
   Future<ByName> sources() async {
-    final sources = await database.getSources(profileId: profileId);
+    final sources = await database.getSources(
+      profileId: await _sourceScopeId(),
+    );
     final names = {for (final source in sources) source.id: source.name};
     return {
       for (final source in sources)
@@ -256,13 +272,13 @@ class WebClient {
     return (profile as Map)['id'] as String;
   }
 
-  /// Settings → Household sources. Turning it on copies [profileId]'s
-  /// sources to the household list.
+  /// Options → Household. Joining merges [profileId]'s sources into the
+  /// household list; leaving goes back to its old list.
   Future<void> setHouseholdSources(String profileId, bool on) => _send(
     'PUT',
-    '/api/account-settings',
+    '/api/profiles/$profileId/household-sources',
     profileId: profileId,
-    body: {'householdSources': on},
+    body: {'useHouseholdSources': on, if (!on) 'householdLeave': 'restore'},
   );
 
   Future<String> addShow(

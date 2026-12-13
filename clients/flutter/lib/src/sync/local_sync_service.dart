@@ -10,6 +10,7 @@ import '../local/local_database.dart';
 import '../local/local_models.dart';
 import '../recommendations/recommender_rows.dart';
 import '../shows/episode_marks.dart';
+import '../session/session_bootstrap.dart';
 import '../shows/title_identity.dart';
 import 'profile_upload_queue.dart';
 import 'sync_client.dart';
@@ -23,7 +24,6 @@ class LocalSyncService {
     required this.profileId,
     required this.cursor,
     this.batchSize = 200,
-    this.syncSources = true,
     this.profileGeneration,
     this.householdSourcesGeneration,
     this.onChangesRefused,
@@ -31,19 +31,20 @@ class LocalSyncService {
   }) : _uuid = uuid ?? const Uuid();
 
   final LocalDatabase database;
+
+  /// For the log this service syncs: the profile's, or the household
+  /// source list's when the client is a household one.
   final SyncClient syncClient;
+
+  /// The log's id: the profile's, or [householdSourceScopeId], which the
+  /// household list's rows and queued changes are kept under here.
   final String profileId;
 
-  /// How far into the profile's sync log this device has applied changes,
+  /// How far into the log this device has applied changes,
   /// sent with every push so the server knows what the changes were made
   /// knowing. The caller moves it on after each pull it applies.
   int cursor;
   final int batchSize;
-
-  /// Whether this device sends and receives the profile's sources. Off
-  /// while it has opted out of household sources, and while a household
-  /// sources reset waits for the user's answer.
-  final bool syncSources;
 
   /// The sync generations this device last synced against, sent with each
   /// push; see [SyncGenerations]. Null leaves that scope unchecked.
@@ -85,9 +86,7 @@ class LocalSyncService {
       operations: syncableQueued.map(_toSyncOperation).toList(),
       cursor: cursor,
       profileGeneration: profileGeneration,
-      householdSourcesGeneration: syncSources
-          ? householdSourcesGeneration
-          : null,
+      householdSourcesGeneration: householdSourcesGeneration,
     );
     final pushedSourceOperations = syncableQueued.any(
       (item) => _isSourceEntity(item.entityType.toLowerCase()),
@@ -134,7 +133,6 @@ class LocalSyncService {
     final queued = await database.getQueuedOperations(
       profileId: profileId,
       limit: null,
-      excludeEntityTypes: syncSources ? const {} : sourceEntityTypes,
     );
     if (queued.isEmpty) return 0;
     final rows = <String, Map<String, Map<String, Object?>>>{
@@ -432,25 +430,19 @@ class LocalSyncService {
   }
 
   /// Adds this profile to the server in one step, with [profile] (its id,
-  /// name and origin) and everything queued for it, which is
-  /// then settled as a push's changes are. The caller records the profile
-  /// as on the server, then reports a household sources reset if
-  /// `householdSourcesRefused`: the profile is on the server either way.
-  Future<({AddProfileResponse response, bool householdSourcesRefused})>
-  addProfileToServer(Map<String, Object?> profile) async {
+  /// name and origin) and everything queued for it, which is then settled
+  /// as a push's changes are. The caller records the profile as on the
+  /// server.
+  Future<AddProfileResponse> addProfileToServer(
+    Map<String, Object?> profile,
+  ) async {
     final queued = await _syncableQueue(limit: null);
     final response = await syncClient.addProfile(
       profile: profile,
       operations: queued.map(_toSyncOperation).toList(),
-      householdSourcesGeneration: syncSources
-          ? householdSourcesGeneration
-          : null,
     );
-    final settled = await _settleSentOperations(queued, response.push);
-    return (
-      response: response,
-      householdSourcesRefused: settled.householdSourcesRefused,
-    );
+    await _settleSentOperations(queued, response.push);
+    return response;
   }
 
   /// Stores [snapshot] as this device's copy of a profile it is joining,
@@ -480,13 +472,10 @@ class LocalSyncService {
             null,
           ),
       ],
-      // A device not syncing sources keeps its own list.
-      sources: syncSources
-          ? [
-              for (final (id, row) in withIds(snapshot.sources))
-                _localSourceFromRow(id, row, _rowTimestamp(row), null),
-            ]
-          : const [],
+      sources: [
+        for (final (id, row) in withIds(snapshot.sources))
+          _localSourceFromRow(id, row, _rowTimestamp(row), null),
+      ],
       recommendations: [
         for (final (id, row) in withIds(snapshot.recommendations))
           _recommendationFromPayload(id, row, _rowTimestamp(row), null),
@@ -508,13 +497,11 @@ class LocalSyncService {
     );
   }
 
-  /// The queued changes to send: not those held for the user, nor sources
-  /// while this device is not syncing them.
+  /// The queued changes to send: not those held for the user.
   Future<List<LocalSyncQueueItem>> _syncableQueue({required int? limit}) {
     return database.getQueuedOperations(
       profileId: profileId,
       limit: limit,
-      excludeEntityTypes: syncSources ? const {} : sourceEntityTypes,
       excludeHeld: true,
     );
   }
@@ -812,10 +799,13 @@ class LocalSyncService {
     }
   }
 
-  /// Replaces this device's copy of the profile's sources with the
-  /// server's, after a household sources reset the user accepted.
+  /// Replaces this device's copy of the log's sources with the server's,
+  /// as after a household sources reset the user accepted.
   Future<void> reloadSourcesFromServer() async {
-    await _seedSources(await syncClient.fetchSources(), authoritative: true);
+    await _seedSources(
+      (await syncClient.fetchSnapshot()).sources,
+      authoritative: true,
+    );
   }
 
   /// Applies the server's [rows] as the profile's sources, leaving those
@@ -875,7 +865,7 @@ class LocalSyncService {
     // which would otherwise come back.
     final held = await _heldRowKeys();
     final shows = rows.shows;
-    final sources = syncSources ? rows.sources : const <Map<String, Object?>>[];
+    final sources = rows.sources;
     final recommendations = rows.recommendations;
     final contacts = rows.contacts;
     final received = rows.received;
@@ -908,10 +898,11 @@ class LocalSyncService {
           )
         : 0;
 
-    // A device not syncing sources keeps its own list.
-    final (seededSources, prunedSources) = syncSources
-        ? await _seedSources(sources, authoritative: authoritative, held: held)
-        : (0, 0);
+    final (seededSources, prunedSources) = await _seedSources(
+      sources,
+      authoritative: authoritative,
+      held: held,
+    );
 
     var seededRecommendations = 0;
     final recommendationIds = <String>{};
@@ -1024,56 +1015,8 @@ class LocalSyncService {
     );
   }
 
-  Future<HouseholdSourceMergeResult> mergeHouseholdSourcesOnOptIn() async {
-    final localSources = await database.getSources(profileId: profileId);
-    final remoteSources = await _fetchCanonicalSources();
-    final remoteByName = {
-      for (final source in remoteSources) _sourceNameKey(source.name): source,
-    };
-
-    var downloaded = 0;
-    var replacedLocal = 0;
-    for (final remote in remoteSources) {
-      final matchingLocal = _findSourceByName(localSources, remote.name);
-      if (matchingLocal != null && matchingLocal.id != remote.id) {
-        await database.deleteEntity(table: 'sources', id: matchingLocal.id);
-        await database.deleteQueuedOperationsForEntity(
-          profileId: profileId,
-          entityType: 'source',
-          entityId: matchingLocal.id,
-        );
-        replacedLocal++;
-      }
-      if (matchingLocal == null) {
-        downloaded++;
-      }
-      await database.upsertSource(_sourceForLocalProfile(remote));
-    }
-
-    final localOnlySources = localSources
-        .where(
-          (source) => !remoteByName.containsKey(_sourceNameKey(source.name)),
-        )
-        .toList();
-    final uploaded = await _pushLocalOnlySources(localOnlySources);
-
-    if (uploaded > 0) {
-      final refreshedSources = await _fetchCanonicalSources();
-      for (final source in refreshedSources) {
-        await database.upsertSource(_sourceForLocalProfile(source));
-      }
-    }
-
-    return HouseholdSourceMergeResult(
-      uploaded: uploaded,
-      downloaded: downloaded,
-      replacedLocal: replacedLocal,
-    );
-  }
-
   Future<bool> _applyPulledOperation(SyncOperation operation) async {
     final entityType = operation.entityType.toLowerCase();
-    if (!syncSources && _isSourceEntity(entityType)) return false;
 
     final action = operation.action.toLowerCase();
     final payload = operation.payload ?? const <String, Object?>{};
@@ -1147,9 +1090,17 @@ class LocalSyncService {
     if (entityType == 'sent' && action == 'create') {
       return _applySent({...payload, 'id': entityId});
     }
-    // A profile's name and picture are read from the server's profile list,
-    // which the load after every sync fetches, so a pulled 'profile' edit
-    // needs nothing here.
+    // A profile's settings decide which source list it uses and syncs, so a
+    // change to them made elsewhere is taken now, for the rest of this sync
+    // to follow. Its name and picture are read from the server's profile
+    // list, which the load after every sync fetches.
+    if (entityType == 'profile' && entityId == profileId) {
+      return SessionBootstrapService.applyPulledProfileSettings(
+        database,
+        entityId,
+        payload,
+      );
+    }
 
     return false;
   }
@@ -1383,7 +1334,7 @@ class LocalSyncService {
   }
 
   Future<List<LocalSource>> _fetchCanonicalSources() async {
-    final rows = await syncClient.fetchSources();
+    final rows = (await syncClient.fetchSnapshot()).sources;
     return rows
         .map(
           (row) => _sourceFromPayload(
@@ -1405,50 +1356,6 @@ class LocalSyncService {
       );
       await database.upsertSource(localSource);
     }
-  }
-
-  Future<int> _pushLocalOnlySources(List<LocalSource> sources) async {
-    if (sources.isEmpty) return 0;
-
-    final operations = sources.map(_sourceCreateOperation).toList();
-    final response = await syncClient.pushOperations(
-      operations: operations,
-      cursor: cursor,
-    );
-    final errorIds = response.errorOperationIds;
-    var uploaded = 0;
-
-    for (var i = 0; i < sources.length; i++) {
-      final source = sources[i];
-      final operation = operations[i];
-      if (errorIds.contains(operation.operationId)) continue;
-      uploaded++;
-      await database.deleteQueuedOperationsForEntity(
-        profileId: profileId,
-        entityType: 'source',
-        entityId: source.id,
-      );
-    }
-
-    if (response.needsReconcilePull) {
-      await pullAndApply();
-    }
-
-    return uploaded;
-  }
-
-  SyncOperation _sourceCreateOperation(LocalSource source) {
-    final payload = {...sourceCreatePayload(source), 'profileId': profileId};
-    return SyncOperation(
-      operationId: _uuid.v4(),
-      deviceId: syncClient.deviceId,
-      profileId: profileId,
-      entityType: 'source',
-      entityId: source.id,
-      action: 'create',
-      payload: payload,
-      createdAt: source.updatedAt,
-    );
   }
 
   LocalSource _sourceFromPayload(
@@ -1775,15 +1682,11 @@ class LocalSyncService {
         action == 'archive-delete';
   }
 
-  /// Whether the server refused [item] because the scope it belongs to was
-  /// reset. A source change belongs to the household list while this
-  /// device shares it ([householdSourcesGeneration] set), and to the
-  /// profile otherwise.
+  /// Whether the server refused [item] because the log it belongs to was
+  /// reset.
   bool _refusedForReset(LocalSyncQueueItem item, SyncPushResponse response) {
     if (!response.errorOperationIds.contains(item.operationId)) return false;
-    final isSource = _isSourceEntity(item.entityType.toLowerCase());
-    final householdScoped = isSource && householdSourcesGeneration != null;
-    return householdScoped
+    return syncClient.household
         ? response.householdSourcesResetRequired
         : response.profileResetRequired;
   }
@@ -1901,16 +1804,4 @@ class PullApplyResult {
   final int latestSequence;
   final int appliedCount;
   final bool snapshotRequired;
-}
-
-class HouseholdSourceMergeResult {
-  const HouseholdSourceMergeResult({
-    required this.uploaded,
-    required this.downloaded,
-    required this.replacedLocal,
-  });
-
-  final int uploaded;
-  final int downloaded;
-  final int replacedLocal;
 }

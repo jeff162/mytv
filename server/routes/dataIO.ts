@@ -26,25 +26,31 @@
 //                         already recommended gets the name added
 //                         to its recommenders.
 //
-// Source-list scoping rules:
-//   - Export: sources are queried under the *source scope* in effect
-//     for the active profile: the household list keyed by the
-//     `__household__` sentinel while the profile uses it, otherwise
-//     the active profile id. The payload also carries a `settings`
-//     object (showRecommendations); only a full server backup restores
-//     it, because the setting belongs to the whole account.
-//   - Replace import: the target's current scope is emptied and the
-//     backup's sources are written into it. For a profile using the
-//     household list that replaces the shared list, so its generation
-//     is raised too.
-//   - Additive (merge) import: sources are merged into
-//     the *target's* current scope. For each source in the backup,
-//     if a same-named row already exists in the target the target
-//     wins entirely (including suspendedAt). Sources only present
-//     in the backup are inserted with their suspendedAt preserved.
+// Source lists (docs/backlog/household-sources.md):
+//   - Export: `sources` is the list the profile uses, the household's
+//     (rows keyed by the `__household__` sentinel) while it uses that,
+//     and then `ownSources` is the profile's own list. The profile row
+//     says which (`useHouseholdSources`). The payload also carries a
+//     `settings` object (showRecommendations); only a full server backup
+//     restores it, because the setting belongs to the whole account.
+//   - Import keeps the target profile's choice of list (`restoreSourceLists`):
+//     the backup's own list restores into the profile's own list, and its
+//     household list into the household list when the target uses that. A
+//     target using its own list takes the backup's household list when the
+//     backup has no own list, as one from before profiles chose.
+//   - Replace import: each list restored is emptied and the backup's
+//     sources are written into it. Replacing the household list raises
+//     its generation too.
+//   - Additive (merge) import: each list's sources are merged in. For
+//     each source in the backup, if a same-named row already exists in
+//     the target the target wins entirely (including suspendedAt).
+//     Sources only present in the backup are inserted with their
+//     suspendedAt preserved.
 //   - Either way, "Same as" / "Provided by" links follow their
 //     source to the id it has after the import; a link to a source
 //     the backup lacks is dropped.
+//   - Search for Matches comes from the backup on Replace, and stays the
+//     target's on a merge.
 //
 // `/api/export/recommendations` is a share code (server/services/share.ts)
 // of the user's whole library rather than a hand-picked selection.
@@ -60,7 +66,14 @@ import { buildShareCode } from "../services/share";
 import { computeIntegrityHash } from "../integrityHash";
 import { raiseSyncGeneration } from "../services/syncGenerations";
 import { deleteProfileRows } from "../services/profileDeletion";
-import { getAccountSetting, getSourceScopeId, HOUSEHOLD_SOURCE_SCOPE_ID } from "../sourceScope";
+import {
+  getAccountSetting,
+  getSourceScopeId,
+  HOUSEHOLD_SOURCE_SCOPE_ID,
+  usesHouseholdSources,
+} from "../sourceScope";
+import { dropHouseholdSourcesIfUnused } from "../services/householdSources";
+import { recordServerSyncOperation } from "../services/syncLog";
 import { getInstanceId, getMdnsName, getServerName, setInstanceId } from "../instance";
 import { isCaddyRootFingerprint, rememberCaddyRoot, rememberedCaddyRoot } from "../caddyRootChange";
 import { refreshMdnsAnnouncement } from "../mdns";
@@ -227,6 +240,10 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
 
     const sourceScopeId = getSourceScopeId(accountId, req.profileId);
     const sources = db.prepare("SELECT * FROM sources WHERE profileId = ?").all(sourceScopeId);
+    const ownSources =
+      sourceScopeId === HOUSEHOLD_SOURCE_SCOPE_ID
+        ? db.prepare("SELECT * FROM sources WHERE profileId = ?").all(req.profileId)
+        : undefined;
     const recommendations = db
       .prepare("SELECT * FROM recommendations WHERE profileId = ?")
       .all(req.profileId);
@@ -252,6 +269,7 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
       profileId: req.profileId,
       shows,
       sources,
+      ...(ownSources ? { ownSources } : {}),
       recommendations,
       contacts,
       recommenders,
@@ -390,7 +408,6 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
   const {
     type,
     shows: rawShows = [],
-    sources = [],
     recommendations = [],
     contacts = [],
     recommenders = [],
@@ -445,7 +462,13 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
 
   try {
     db.transaction(() => {
-      const sourceScopeId = getSourceScopeId(accountId, req.profileId);
+      const sourceLists = showsOnly
+        ? []
+        : restoreSourceLists(
+            backupSourceLists(backup),
+            usesHouseholdSources(accountId, req.profileId!),
+            req.profileId!,
+          );
 
       // Replace makes the backup the truth for what it carries, and
       // touches nothing else: a shows-only backup replaces the shows, a
@@ -456,15 +479,17 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
       if (strategy === "replace") {
         db.prepare("DELETE FROM shows WHERE profileId = ?").run(req.profileId);
         if (!showsOnly) {
-          db.prepare("DELETE FROM sources WHERE userId = ? AND profileId = ?").run(
-            accountId,
-            sourceScopeId,
-          );
+          for (const { scopeId } of sourceLists) {
+            db.prepare("DELETE FROM sources WHERE userId = ? AND profileId = ?").run(
+              accountId,
+              scopeId,
+            );
+            if (scopeId === HOUSEHOLD_SOURCE_SCOPE_ID) {
+              raiseSyncGeneration(accountId, HOUSEHOLD_SOURCE_SCOPE_ID);
+            }
+          }
           db.prepare("DELETE FROM recommendations WHERE profileId = ?").run(req.profileId);
           db.prepare("DELETE FROM contacts WHERE profileId = ?").run(req.profileId);
-          if (sourceScopeId === HOUSEHOLD_SOURCE_SCOPE_ID) {
-            raiseSyncGeneration(accountId, HOUSEHOLD_SOURCE_SCOPE_ID);
-          }
         }
         raiseSyncGeneration(accountId, req.profileId!);
       }
@@ -612,64 +637,8 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
         );
       }
 
-      // Migrate sources
-      // Merge rules:
-      //   - target wins on conflict (same lowercased name in scope),
-      //     including suspendedAt/isActive — the target system has
-      //     more current information.
-      //   - sources only in the backup are inserted with the
-      //     backup's suspendedAt/isActive preserved.
-      // Replace mode falls through the conflict check (the scope was
-      // emptied above) and just inserts everything.
-      //
-      // Inserted sources get new ids, so "Same as" / "Provided by"
-      // links are remapped: to the new id, or to the target's source
-      // when the backup's one was skipped for it.
-      const sourceIds = new Map<string, string>();
-      const sourcesToInsert: Array<{ src: any; id: string }> = [];
-      // A second same-named source in the backup merges into the first.
-      const plannedByName = new Map<string, string>();
-      for (const src of sources) {
-        // Replace emptied the scope, so only the backup's own earlier
-        // same-named source can match; names stay unique either way.
-        const existing =
-          strategy === "additive"
-            ? (db
-                .prepare(
-                  "SELECT id FROM sources WHERE profileId = ? AND match_key(name) = match_key(?)",
-                )
-                .get(sourceScopeId, src.name.toLowerCase()) as Pick<SourceRow, "id"> | undefined)
-            : undefined;
-        const existingId = existing?.id ?? plannedByName.get(src.name.toLowerCase());
-        if (existingId) {
-          if (src.id) sourceIds.set(src.id, existingId);
-          continue; // target wins entirely
-        }
-        const id = crypto.randomUUID();
-        if (src.id) sourceIds.set(src.id, id);
-        plannedByName.set(src.name.toLowerCase(), id);
-        sourcesToInsert.push({ src, id });
-      }
-
-      for (const { src, id } of sourcesToInsert) {
-        db.prepare(
-          "INSERT OR REPLACE INTO sources (id, userId, profileId, name, type, isActive, networkName, aliasForSourceId, providedBySourceId, suspendedAt, detailsVersion, availabilityVersion, relationshipVersion, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        ).run(
-          id,
-          accountId,
-          sourceScopeId,
-          src.name,
-          src.type,
-          src.isActive,
-          src.networkName,
-          remapSourceLink(src.aliasForSourceId, sourceIds),
-          remapSourceLink(src.providedBySourceId, sourceIds),
-          src.suspendedAt || null,
-          src.detailsVersion || 1,
-          src.availabilityVersion || 1,
-          src.relationshipVersion || 1,
-          src.updatedAt ?? Date.now(),
-        );
+      for (const { scopeId, rows } of sourceLists) {
+        restoreSources(accountId, scopeId, rows, strategy);
       }
 
       // Migrate recommendations
@@ -763,6 +732,9 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
           "UPDATE profiles SET name = ?, initials = ?, color = COALESCE(?, color) WHERE id = ?",
         ).run(profile.name, picture.initials, picture.color, req.profileId);
       }
+      if (strategy === "replace" && !showsOnly) {
+        restoreSearchForMatches(accountId, req.profileId!, backup);
+      }
     })();
 
     if (strategy === "replace") compactDatabase();
@@ -817,6 +789,150 @@ router.delete("/api/data", authMiddleware, (req: AuthedRequest, res) => {
     res.status(500).json({ error: e.message });
   }
 });
+
+// A profile backup's source lists: `sources` is the list the profile used,
+// the household's while it used that (its row's `useHouseholdSources`, or
+// in a backup from before profiles chose, the account's `householdSources`
+// setting), and `ownSources` is then its own. A backup from before
+// profiles chose has no own list while it shared.
+export function backupSourceLists(backup: Record<string, any>): {
+  own?: unknown[];
+  household?: unknown[];
+} {
+  const sources = Array.isArray(backup.sources) ? backup.sources : [];
+  const flag = backup.profile?.useHouseholdSources;
+  const shared =
+    flag === undefined || flag === null
+      ? backup.settings?.householdSources === true
+      : backupFlag(flag) === 1;
+  if (!shared) return { own: sources };
+  return {
+    own: Array.isArray(backup.ownSources) ? backup.ownSources : undefined,
+    household: sources,
+  };
+}
+
+// Where a profile restore writes each of the backup's lists, keeping the
+// target's choice of list: the own list into the profile's, the household
+// list into the household's when the target uses it. A target using its own
+// list takes the household list when the backup has no own list.
+export function restoreSourceLists(
+  lists: { own?: unknown[]; household?: unknown[] },
+  targetUsesHousehold: boolean,
+  profileId: string,
+): Array<{ scopeId: string; rows: any[] }> {
+  if (!targetUsesHousehold) {
+    const own = lists.own ?? lists.household;
+    return own ? [{ scopeId: profileId, rows: own }] : [];
+  }
+  return [
+    ...(lists.own ? [{ scopeId: profileId, rows: lists.own }] : []),
+    ...(lists.household ? [{ scopeId: HOUSEHOLD_SOURCE_SCOPE_ID, rows: lists.household }] : []),
+  ];
+}
+
+// Restores one list's sources into [scopeId].
+// Merge rules:
+//   - target wins on conflict (same lowercased name in scope),
+//     including suspendedAt/isActive — the target system has
+//     more current information.
+//   - sources only in the backup are inserted with the
+//     backup's suspendedAt/isActive preserved.
+// Replace mode falls through the conflict check (the scope was
+// emptied first) and just inserts everything.
+//
+// Inserted sources get new ids, so "Same as" / "Provided by"
+// links are remapped: to the new id, or to the target's source
+// when the backup's one was skipped for it.
+function restoreSources(
+  accountId: string,
+  scopeId: string,
+  sources: any[],
+  strategy: string,
+): void {
+  const sourceIds = new Map<string, string>();
+  const sourcesToInsert: Array<{ src: any; id: string }> = [];
+  // A second same-named source in the backup merges into the first.
+  const plannedByName = new Map<string, string>();
+  for (const src of sources) {
+    if (typeof src?.name !== "string") continue;
+    // Replace emptied the scope, so only the backup's own earlier
+    // same-named source can match; names stay unique either way.
+    const existing =
+      strategy === "additive"
+        ? (db
+            .prepare(
+              "SELECT id FROM sources WHERE profileId = ? AND match_key(name) = match_key(?)",
+            )
+            .get(scopeId, src.name.toLowerCase()) as Pick<SourceRow, "id"> | undefined)
+        : undefined;
+    const existingId = existing?.id ?? plannedByName.get(src.name.toLowerCase());
+    if (existingId) {
+      if (src.id) sourceIds.set(src.id, existingId);
+      continue; // target wins entirely
+    }
+    const id = crypto.randomUUID();
+    if (src.id) sourceIds.set(src.id, id);
+    plannedByName.set(src.name.toLowerCase(), id);
+    sourcesToInsert.push({ src, id });
+  }
+
+  for (const { src, id } of sourcesToInsert) {
+    db.prepare(
+      "INSERT OR REPLACE INTO sources (id, userId, profileId, name, type, isActive, networkName, aliasForSourceId, providedBySourceId, suspendedAt, detailsVersion, availabilityVersion, relationshipVersion, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    ).run(
+      id,
+      accountId,
+      scopeId,
+      src.name,
+      src.type,
+      src.isActive,
+      src.networkName,
+      remapSourceLink(src.aliasForSourceId, sourceIds),
+      remapSourceLink(src.providedBySourceId, sourceIds),
+      src.suspendedAt || null,
+      src.detailsVersion || 1,
+      src.availabilityVersion || 1,
+      src.relationshipVersion || 1,
+      src.updatedAt ?? Date.now(),
+    );
+  }
+}
+
+// A backup's Search for Matches: the profile row's, or in a backup from
+// before profiles had it, the account's `enableAI` setting.
+export function backupSearchForMatches(backup: Record<string, any>): 0 | 1 | undefined {
+  const flag = backup.profile?.searchForMatches;
+  if (flag !== undefined && flag !== null) return backupFlag(flag);
+  const enableAI = backup.settings?.enableAI;
+  return typeof enableAI === "boolean" ? backupFlag(enableAI) : undefined;
+}
+
+// Replace takes the backup's Search for Matches, logged as an edit so the
+// profile's devices pull it.
+function restoreSearchForMatches(
+  accountId: string,
+  profileId: string,
+  backup: Record<string, any>,
+): void {
+  const value = backupSearchForMatches(backup);
+  const current = db
+    .prepare("SELECT searchForMatches FROM profiles WHERE id = ?")
+    .get(profileId) as Pick<ProfileRow, "searchForMatches"> | undefined;
+  if (value === undefined || !current || current.searchForMatches === value) return;
+  const editedAt = Date.now();
+  db.prepare("UPDATE profiles SET searchForMatches = ? WHERE id = ?").run(value, profileId);
+  recordFieldEdits(profileId, "profile", profileId, ["searchForMatches"], editedAt);
+  recordServerSyncOperation({
+    accountId,
+    profileId,
+    entityType: "profile",
+    entityId: profileId,
+    action: "update",
+    payload: { id: profileId, searchForMatches: value === 1, updatedAt: editedAt },
+    createdAt: editedAt,
+  });
+}
 
 // --- Full server backup import ---
 //
@@ -889,6 +1005,41 @@ function importFullBackup(
         r.id,
       );
 
+  // A backup from before profiles chose their source list and Search for
+  // Matches has them as account settings, read as the migration to
+  // profile settings reads them (database-migrations.ts, version 48).
+  const legacySetting = (key: string) =>
+    accountSettings.find((a) => a.key === key)?.value as string | undefined;
+  const legacyShared = legacySetting("householdSources") === "true";
+  const legacySearch = legacySetting("enableAI") === "false" ? 0 : 1;
+  const exportedAt = typeof payload.exportedAt === "number" ? payload.exportedAt : Date.now();
+  const restoredSettings = accountSettings.filter(
+    (a) => a.key !== "householdSources" && a.key !== "enableAI",
+  );
+  const insertProfile = (p: any) => {
+    const shared =
+      p.useHouseholdSources == null ? legacyShared : backupFlag(p.useHouseholdSources) === 1;
+    db.prepare(
+      `
+      INSERT INTO profiles (id, accountId, name, initials, color, originKind, originDeviceId, originDeviceName, createdAt, useHouseholdSources, householdJoinedAt, searchForMatches)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `,
+    ).run(
+      p.id,
+      p.accountId || "local",
+      p.name,
+      backupPicture(p).initials,
+      backupPicture(p).color,
+      p.originKind === "device" ? "device" : "server",
+      p.originDeviceId || null,
+      p.originDeviceName || null,
+      p.createdAt ?? Date.now(),
+      shared ? 1 : 0,
+      shared ? (typeof p.householdJoinedAt === "number" ? p.householdJoinedAt : exportedAt) : null,
+      p.searchForMatches == null ? legacySearch : backupFlag(p.searchForMatches),
+    );
+  };
+
   db.transaction(() => {
     if (strategy === "replace") {
       // Every profile the restore replaces or removes, and the household
@@ -929,29 +1080,12 @@ function importFullBackup(
         db.prepare(`DELETE FROM ${table}`).run();
       }
 
-      for (const p of profiles) {
-        db.prepare(
-          `
-          INSERT INTO profiles (id, accountId, name, initials, color, originKind, originDeviceId, originDeviceName, createdAt)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `,
-        ).run(
-          p.id,
-          p.accountId || "local",
-          p.name,
-          backupPicture(p).initials,
-          backupPicture(p).color,
-          p.originKind === "device" ? "device" : "server",
-          p.originDeviceId || null,
-          p.originDeviceName || null,
-          p.createdAt ?? Date.now(),
-        );
-      }
+      for (const p of profiles) insertProfile(p);
       for (const s of shows) insertShowRaw(s);
       for (const s of sources) insertSourceRaw(s);
       for (const r of recommendations) insertRecommendationRaw(r);
       for (const c of contacts) insertContactRaw(c);
-      for (const a of accountSettings) {
+      for (const a of restoredSettings) {
         db.prepare(
           "INSERT OR REPLACE INTO account_settings (accountId, key, value, updatedAt) VALUES (?, ?, ?, ?)",
         ).run(a.accountId, a.key, a.value, a.updatedAt ?? Date.now());
@@ -992,6 +1126,8 @@ function importFullBackup(
         ).run(r.id, r.senderProfileId, r.recipientProfileId, r.shows, r.sentAt ?? Date.now());
       }
       for (const r of privateProfiles) insertPrivateProfile(r);
+      // The household list exists only while a profile uses it.
+      dropHouseholdSourcesIfUnused(accountId);
       return;
     }
 
@@ -1001,24 +1137,7 @@ function importFullBackup(
     );
 
     for (const p of profiles) {
-      if (!existingProfileIds.has(p.id)) {
-        db.prepare(
-          `
-          INSERT INTO profiles (id, accountId, name, initials, color, originKind, originDeviceId, originDeviceName, createdAt)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `,
-        ).run(
-          p.id,
-          p.accountId || "local",
-          p.name,
-          backupPicture(p).initials,
-          backupPicture(p).color,
-          p.originKind === "device" ? "device" : "server",
-          p.originDeviceId || null,
-          p.originDeviceName || null,
-          p.createdAt ?? Date.now(),
-        );
-      }
+      if (!existingProfileIds.has(p.id)) insertProfile(p);
       // existing profile rows are not modified — target wins on
       // profile metadata (name, picture, etc.).
     }
@@ -1102,7 +1221,7 @@ function importFullBackup(
       insertContactRaw(c);
     }
 
-    for (const a of accountSettings) {
+    for (const a of restoredSettings) {
       // PK is (accountId, key); INSERT OR IGNORE = target wins on
       // existing keys. Mirrors the per-profile import rule that
       // settings come from the target on merge.
@@ -1141,6 +1260,7 @@ function importFullBackup(
       ).run(r.id, r.senderProfileId, r.recipientProfileId, r.shows, r.sentAt ?? Date.now());
     }
     for (const r of privateProfiles) insertPrivateProfile(r);
+    dropHouseholdSourcesIfUnused(accountId);
   })();
 
   return { profilesProcessed: profiles.length };

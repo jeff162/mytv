@@ -7,6 +7,7 @@ import 'package:mytv_flutter/src/home/home_snapshot.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
 import 'package:mytv_flutter/src/session/session_models.dart';
 import 'package:mytv_flutter/src/settings/settings_tab.dart';
+import 'package:mytv_flutter/src/sources/household_sources_service.dart';
 import 'package:mytv_flutter/src/update/web_build_update.dart';
 
 void main() {
@@ -36,14 +37,12 @@ void main() {
         profiles: const [AppProfile(id: 'profile-1', name: 'Main')],
         useHouseholdSources: true,
         accountSettings: const AccountSettingsSnapshot(
-          householdSources: true,
-          enableAI: true,
           showRecommendations: true,
         ),
       ),
     );
 
-    expect(find.text('APP SETTINGS'), findsOneWidget);
+    expect(find.text('OPTIONS'), findsOneWidget);
     expect(find.text('Search for Matches When Adding Shows'), findsOneWidget);
     expect(find.text('Household Sources'), findsOneWidget);
     expect(find.text('UTILITIES'), findsOneWidget);
@@ -243,23 +242,25 @@ void main() {
     expect(find.text('Reload app'), findsNothing);
   });
 
-  testWidgets('settings tab exposes local search and household opt-ins', (
+  testWidgets('settings tab exposes search and the household join', (
     tester,
   ) async {
-    bool? toggledValue;
+    final changes = <(bool, String?)>[];
     var searchValue = true;
 
     await tester.pumpWidget(
       _settingsHarness(
         instanceId: 'server-1',
         profiles: const [AppProfile(id: 'profile-1', name: 'Main')],
-        accountSettings: const AccountSettingsSnapshot(
-          householdSources: true,
-          enableAI: true,
-          showRecommendations: true,
+        status: const HouseholdSourcesStatus(
+          householdJoinedAt: null,
+          ownSourceCount: 2,
+          ownOnlyCount: 2,
+          householdOnlyCount: 0,
+          householdInUse: false,
         ),
-        onUseHouseholdSourcesChanged: (value) async {
-          toggledValue = value;
+        onHouseholdSourcesChanged: (use, leave) async {
+          changes.add((use, leave));
           return true;
         },
         onSearchForMatchesWhenAddingShowsChanged: (value) {
@@ -271,23 +272,174 @@ void main() {
     // Household Sources asks first; Cancel changes nothing.
     await tester.tap(find.text('Household Sources'));
     await tester.pumpAndSettle();
-    expect(find.text('Switch to Household Sources?'), findsOneWidget);
+    expect(find.text('Start Household Sources?'), findsOneWidget);
+    expect(
+      find.text(
+        'Your 2 sources become the household list. Other profiles can turn '
+        'on Household Sources to share it. Your own list is kept in case you '
+        'turn this off.',
+      ),
+      findsOneWidget,
+    );
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
-    expect(toggledValue, isNull);
-    expect(find.text('Switch to Household Sources?'), findsNothing);
+    expect(changes, isEmpty);
 
     await tester.tap(find.text('Household Sources'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Enable'));
+    await tester.tap(find.text('Turn On'));
     await tester.pumpAndSettle();
-    expect(toggledValue, isTrue);
-    expect(find.text('Switch to Household Sources?'), findsNothing);
+    expect(changes, [(true, null)]);
+    expect(find.text('Start Household Sources?'), findsNothing);
 
     await tester.tap(find.text('Search for Matches When Adding Shows'));
     await tester.pump();
 
     expect(searchValue, isFalse);
+  });
+
+  testWidgets('joining a list in use says the sources are added', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _settingsHarness(
+        instanceId: 'server-1',
+        profiles: const [AppProfile(id: 'profile-1', name: 'Main')],
+        status: const HouseholdSourcesStatus(
+          householdJoinedAt: null,
+          ownSourceCount: 2,
+          ownOnlyCount: 1,
+          householdOnlyCount: 3,
+          householdInUse: true,
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Household Sources'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Join Household Sources?'), findsOneWidget);
+    expect(find.text('Join'), findsOneWidget);
+  });
+
+  group('the leave confirmation', () {
+    Future<void> openLeave(
+      WidgetTester tester,
+      HouseholdSourcesStatus status, {
+      Future<bool> Function(bool use, String? leave)? onChanged,
+    }) async {
+      _useLargeTestView(tester);
+      await tester.pumpWidget(
+        _settingsHarness(
+          instanceId: 'server-1',
+          useHouseholdSources: true,
+          profiles: const [AppProfile(id: 'profile-1', name: 'Main')],
+          status: status,
+          onHouseholdSourcesChanged: onChanged,
+        ),
+      );
+      await tester.tap(find.text('Household Sources'));
+      await tester.pumpAndSettle();
+      expect(find.text('Stop using Household Sources?'), findsOneWidget);
+    }
+
+    HouseholdSourcesStatus status({
+      int own = 4,
+      int ownOnly = 0,
+      int householdOnly = 0,
+      bool inUse = true,
+    }) => HouseholdSourcesStatus(
+      householdJoinedAt: DateTime(2026, 3, 3).millisecondsSinceEpoch,
+      ownSourceCount: own,
+      ownOnlyCount: ownOnly,
+      householdOnlyCount: householdOnly,
+      householdInUse: inUse,
+    );
+
+    final sentences = {
+      'the same sources': (
+        status(),
+        'Your old list has the same sources as the household list.',
+      ),
+      'sources only on the old list': (
+        status(ownOnly: 4),
+        'Your old list has 4 sources missing from the household list.',
+      ),
+      'sources only on the household list': (
+        status(householdOnly: 6),
+        'Your old list is missing 6 sources compared to the household list.',
+      ),
+      'sources only on each': (
+        status(ownOnly: 4, householdOnly: 6),
+        'Your old list has 4 sources missing from the household list, and '
+            'lacks 6 that it has.',
+      ),
+      'an empty old list': (
+        status(own: 0, householdOnly: 6),
+        'Your prior list of sources was empty.',
+      ),
+    };
+    for (final MapEntry(key: name, value: (given, sentence))
+        in sentences.entries) {
+      testWidgets('compares the lists: $name', (tester) async {
+        await openLeave(tester, given);
+        expect(
+          find.text('You joined Household Sources on Mar 3, 2026. $sentence'),
+          findsOneWidget,
+        );
+      });
+    }
+
+    testWidgets('the last profile using the list is told it goes', (
+      tester,
+    ) async {
+      await openLeave(tester, status(inUse: false));
+      expect(
+        find.text(
+          'You joined Household Sources on Mar 3, 2026. Your old list has '
+          'the same sources as the household list. No other profile uses '
+          'the household list, so it will be deleted.',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('offers restoring or copying, and with no old list, none', (
+      tester,
+    ) async {
+      final changes = <(bool, String?)>[];
+      Future<bool> record(bool use, String? leave) async {
+        changes.add((use, leave));
+        return true;
+      }
+
+      await openLeave(tester, status(), onChanged: record);
+      await tester.tap(find.text('Copy the household sources'));
+      await tester.pumpAndSettle();
+      await openLeave(tester, status(own: 0), onChanged: record);
+      await tester.tap(find.text('Start with no sources'));
+      await tester.pumpAndSettle();
+
+      expect(changes, [(false, 'copy'), (false, 'restore')]);
+    });
+
+    testWidgets('a failed change keeps it open', (tester) async {
+      var attempts = 0;
+      await openLeave(
+        tester,
+        status(),
+        onChanged: (use, leave) async {
+          attempts++;
+          return false;
+        },
+      );
+
+      await tester.tap(find.text('Restore my old sources'));
+      await tester.pumpAndSettle();
+
+      expect(attempts, 1);
+      expect(find.text('Stop using Household Sources?'), findsOneWidget);
+    });
   });
 
   testWidgets('settings header shows the profile and refreshes on tap', (
@@ -340,55 +492,56 @@ void main() {
     expect(opened, ['local', 'sources', 'data']);
   });
 
-  testWidgets('household sources cannot be turned on without a server', (
-    tester,
-  ) async {
-    bool? toggledValue;
-    await tester.pumpWidget(
-      _settingsHarness(
-        profiles: const [AppProfile(id: 'profile-1', name: 'Main')],
-        onUseHouseholdSourcesChanged: (value) async {
-          toggledValue = value;
-          return true;
-        },
-      ),
-    );
+  group('household sources cannot be switched', () {
+    Future<void> expectUnavailable(
+      WidgetTester tester,
+      Widget harness,
+      String note,
+    ) async {
+      await tester.pumpWidget(harness);
+      expect(find.text(note), findsOneWidget);
+      await tester.tap(find.text('Household Sources'));
+      await tester.pumpAndSettle();
+      expect(find.byType(HouseholdSourcesDialog), findsNothing);
+    }
 
-    await tester.tap(find.text('Household Sources'));
-    await tester.pump();
+    testWidgets('for a profile on this device alone', (tester) async {
+      await expectUnavailable(
+        tester,
+        _settingsHarness(
+          instanceId: 'server-1',
+          profiles: const [AppProfile(id: 'profile-1', name: 'Main')],
+          deviceOnlyProfileIds: const {'profile-1'},
+        ),
+        'Available for profiles on the household server.',
+      );
+    });
 
-    expect(toggledValue, isNull);
+    testWidgets('offline, without the household list here', (tester) async {
+      await expectUnavailable(
+        tester,
+        _settingsHarness(
+          profiles: const [AppProfile(id: 'profile-1', name: 'Main')],
+        ),
+        'Needs a connection to the household server.',
+      );
+    });
   });
 
-  testWidgets('a failed household sources change keeps the confirmation', (
+  testWidgets('offline, a device holding the household list can switch', (
     tester,
   ) async {
-    var attempts = 0;
     await tester.pumpWidget(
       _settingsHarness(
-        instanceId: 'server-1',
-        useHouseholdSources: true,
         profiles: const [AppProfile(id: 'profile-1', name: 'Main')],
-        accountSettings: const AccountSettingsSnapshot(
-          householdSources: true,
-          enableAI: true,
-          showRecommendations: true,
-        ),
-        onUseHouseholdSourcesChanged: (value) async {
-          attempts++;
-          expect(value, isFalse);
-          return false;
-        },
+        holdsHouseholdList: true,
       ),
     );
 
     await tester.tap(find.text('Household Sources'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Disable'));
-    await tester.pumpAndSettle();
 
-    expect(attempts, 1);
-    expect(find.text('Switch back to device sources?'), findsOneWidget);
+    expect(find.byType(HouseholdSourcesDialog), findsOneWidget);
   });
 
   testWidgets('about dialog opens the GitHub and TMDB links', (tester) async {
@@ -437,7 +590,16 @@ Widget _settingsHarness({
   bool searchForMatchesWhenAddingShows = true,
   AccountSettingsSnapshot accountSettings = AccountSettingsSnapshot.defaults,
   String serverBaseUrl = '',
-  Future<bool> Function(bool value)? onUseHouseholdSourcesChanged,
+  Set<String> deviceOnlyProfileIds = const {},
+  bool holdsHouseholdList = false,
+  HouseholdSourcesStatus status = const HouseholdSourcesStatus(
+    householdJoinedAt: null,
+    ownSourceCount: 0,
+    ownOnlyCount: 0,
+    householdOnlyCount: 0,
+    householdInUse: false,
+  ),
+  Future<bool> Function(bool use, String? leave)? onHouseholdSourcesChanged,
   ValueChanged<bool>? onSearchForMatchesWhenAddingShowsChanged,
   VoidCallback? onOpenLocalConfiguration,
   VoidCallback? onOpenManageData,
@@ -476,15 +638,18 @@ Widget _settingsHarness({
             profiles: profiles,
             activeProfileId: profiles.isEmpty ? null : profiles.first.id,
             accountSettings: accountSettings,
+            deviceOnlyProfileIds: deviceOnlyProfileIds,
           ),
           useHouseholdSources: useHouseholdSources,
           searchForMatchesWhenAddingShows: searchForMatchesWhenAddingShows,
+          holdsHouseholdList: holdsHouseholdList,
           rejectedSyncReport: null,
         ),
         useHouseholdSources: useHouseholdSources,
         searchForMatchesWhenAddingShows: searchForMatchesWhenAddingShows,
-        onUseHouseholdSourcesChanged:
-            onUseHouseholdSourcesChanged ?? (_) async => true,
+        loadHouseholdSourcesStatus: () async => status,
+        onHouseholdSourcesChanged:
+            onHouseholdSourcesChanged ?? (_, _) async => true,
         onSearchForMatchesWhenAddingShowsChanged:
             onSearchForMatchesWhenAddingShowsChanged ?? (_) {},
         onOpenLocalConfiguration: onOpenLocalConfiguration ?? () {},

@@ -413,6 +413,7 @@ class SessionBootstrapService {
               originDeviceId: profile.originDeviceId,
               originDeviceName: profile.originDeviceName ?? 'This device',
               private: profile.private,
+              searchForMatches: profile.searchForMatches,
             );
           })
           .where((profile) => profile.id.isNotEmpty && profile.name.isNotEmpty)
@@ -771,6 +772,7 @@ class SessionBootstrapService {
       originDeviceId: profiles[index].originDeviceId,
       originDeviceName: profiles[index].originDeviceName,
       private: private,
+      searchForMatches: profiles[index].searchForMatches,
     );
     profiles[index] = updated;
     await _saveLocalProfiles(profiles);
@@ -803,9 +805,60 @@ class SessionBootstrapService {
       originKind: profile.originKind,
       originDeviceId: profile.originDeviceId,
       originDeviceName: profile.originDeviceName,
+      useHouseholdSources: profile.useHouseholdSources,
+      householdJoinedAt: profile.householdJoinedAt,
+      searchForMatches: profile.searchForMatches,
     );
     if (changes.isEmpty) return updated;
+    await _saveServerProfileChange(updated, changes);
+    return updated;
+  }
 
+  /// Saves a server profile's Search for Matches as [saveServerProfileEdit]
+  /// saves its name.
+  Future<AppProfile> saveServerSearchForMatches(
+    AppProfile profile,
+    bool value,
+  ) async {
+    final updated = profile.copyWith(searchForMatches: value);
+    if (value != profile.searchForMatches) {
+      await _saveServerProfileChange(updated, {'searchForMatches': value});
+    }
+    return updated;
+  }
+
+  /// Saves a server profile joining or leaving the household source list
+  /// at [at], queued like any profile edit. [leave] is what leaving does
+  /// with its own list (`restore` or `copy`); [listsSent] says this device
+  /// made the merge or copy itself and queued the rows, so the server does
+  /// not repeat it.
+  Future<AppProfile> saveServerHouseholdSources(
+    AppProfile profile, {
+    required bool use,
+    String? leave,
+    required bool listsSent,
+    required int at,
+  }) async {
+    final updated = profile.copyWith(
+      useHouseholdSources: use,
+      householdJoinedAt: () => use ? at : null,
+    );
+    await _saveServerProfileChange(updated, {
+      'useHouseholdSources': use,
+      'householdLeave': ?leave,
+      'householdListsSent': listsSent,
+    }, at: at);
+    return updated;
+  }
+
+  /// Keeps [updated] in the server profile list here and queues [changes]
+  /// for the profile's next sync.
+  Future<void> _saveServerProfileChange(
+    AppProfile updated,
+    Map<String, Object?> changes, {
+    int? at,
+  }) async {
+    final now = at ?? DateTime.now().millisecondsSinceEpoch;
     final serverProfiles = _parseProfiles(
       await database.getSetting(_serverProfilesKey),
     );
@@ -813,26 +866,120 @@ class SessionBootstrapService {
       key: _serverProfilesKey,
       value: jsonEncode([
         for (final cached in serverProfiles)
-          (cached.id == profile.id ? updated : cached).toJson(),
+          (cached.id == updated.id ? updated : cached).toJson(),
       ]),
     );
     await database.enqueueOperation(
       LocalSyncQueueItem(
         operationId: _uuid.v4(),
-        profileId: profile.id,
+        profileId: updated.id,
         entityType: 'profile',
-        entityId: profile.id,
+        entityId: updated.id,
         action: 'update',
         payloadJson: jsonEncode({
-          'id': profile.id,
+          'id': updated.id,
           ...changes,
-          'updatedAt': DateTime.now().millisecondsSinceEpoch,
+          'updatedAt': now,
         }),
-        createdAt: DateTime.now().millisecondsSinceEpoch,
+        createdAt: now,
       ),
     );
+  }
+
+  /// Takes a change to [profileId]'s settings pulled from its sync log
+  /// (Search for Matches, or joining or leaving the household source list)
+  /// into the server profile list here. Returns whether it held one.
+  static Future<bool> applyPulledProfileSettings(
+    LocalDatabase database,
+    String profileId,
+    Map<String, Object?> payload,
+  ) async {
+    final search = payload['searchForMatches'];
+    final use = payload['useHouseholdSources'];
+    if (search is! bool && use is! bool) return false;
+    final serverProfiles = _parseProfiles(
+      await database.getSetting(_serverProfilesKey),
+    );
+    await database.setSetting(
+      key: _serverProfilesKey,
+      value: jsonEncode([
+        for (final cached in serverProfiles)
+          (cached.id != profileId
+                  ? cached
+                  : cached.copyWith(
+                      searchForMatches: search is bool ? search : null,
+                      useHouseholdSources: use is bool ? use : null,
+                      householdJoinedAt: use is bool
+                          ? () => use
+                                ? (payload['updatedAt'] as num?)?.toInt()
+                                : null
+                          : null,
+                    ))
+              .toJson(),
+      ]),
+    );
+    return true;
+  }
+
+  /// Saves Search for Matches for a profile on this device alone. Returns
+  /// the saved profile, or null when it is no longer on this device.
+  Future<AppProfile?> saveLocalSearchForMatches(
+    String profileId,
+    bool value,
+  ) async {
+    final profiles = await _loadLocalProfilesForEditing();
+    final index = profiles.indexWhere((profile) => profile.id == profileId);
+    if (index < 0) return null;
+    final updated = profiles[index].copyWith(searchForMatches: value);
+    profiles[index] = updated;
+    await _saveLocalProfiles(profiles);
     return updated;
   }
+
+  /// The profile [profileId] as this device has it, with its unsent edits:
+  /// a server profile or one on this device alone. Null when it has none.
+  static Future<AppProfile?> storedProfile(
+    LocalDatabase database,
+    String profileId,
+  ) async {
+    final serverProfiles = _parseProfiles(
+      await database.getSetting(_serverProfilesKey),
+    );
+    final localProfiles = _parseLocalProfiles(
+      await database.getSetting(_localProfilesKey),
+    );
+    return [
+      ...serverProfiles,
+      ...localProfiles,
+    ].where((profile) => profile.id == profileId).firstOrNull;
+  }
+
+  /// The id of the source list [profileId] uses on this device: the
+  /// household list's or its own.
+  static Future<String> sourceScopeId(
+    LocalDatabase database,
+    String profileId,
+  ) async =>
+      (await storedProfile(database, profileId))?.sourceScopeId ?? profileId;
+
+  /// The server profiles added to this device, as it has them.
+  static Future<List<AppProfile>> addedServerProfiles(
+    LocalDatabase database,
+  ) async {
+    final serverProfiles = _parseProfiles(
+      await database.getSetting(_serverProfilesKey),
+    );
+    final added = await _addedProfileIds(database, serverProfiles);
+    return [
+      for (final profile in serverProfiles)
+        if (added.contains(profile.id)) profile,
+    ];
+  }
+
+  /// Every server profile this device knows of, as it has them.
+  static Future<List<AppProfile>> knownServerProfiles(
+    LocalDatabase database,
+  ) async => _parseProfiles(await database.getSetting(_serverProfilesKey));
 
   /// [serverProfiles] with this device's unsent profile edits applied, so
   /// a load from the server does not show an edit made here as undone
@@ -852,8 +999,16 @@ class SessionBootstrapService {
         if (payload is! Map<String, dynamic>) continue;
         current = {
           ...current,
-          for (final field in const ['name', 'initials', 'color'])
+          for (final field in const [
+            'name',
+            'initials',
+            'color',
+            'searchForMatches',
+            'useHouseholdSources',
+          ])
             if (payload.containsKey(field)) field: payload[field],
+          if (payload['useHouseholdSources'] case final bool use)
+            'householdJoinedAt': use ? payload['updatedAt'] : null,
         };
       }
       result.add(AppProfile.fromJson(current));

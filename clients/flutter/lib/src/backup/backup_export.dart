@@ -43,6 +43,7 @@ class DeviceBackupInput {
     required this.profile,
     required this.shows,
     required this.sources,
+    this.ownSources,
     required this.recommendations,
     required this.contacts,
     required this.recommenders,
@@ -54,7 +55,11 @@ class DeviceBackupInput {
   final SessionBootstrapResult session;
   final AppProfile profile;
   final List<LocalShow> shows;
+
+  /// The list the profile uses: the household's while it uses that, and
+  /// then [ownSources] is its own.
   final List<LocalSource> sources;
+  final List<LocalSource>? ownSources;
   final List<LocalRecommendation> recommendations;
   final List<LocalContact> contacts;
   final List<LocalRecommender> recommenders;
@@ -103,6 +108,11 @@ Future<Map<String, Object?>> buildDeviceBackup(
               serverSourceRow(source, accountId),
           ]
         : const <Object?>[],
+    if (full && input.ownSources != null)
+      'ownSources': [
+        for (final source in input.ownSources!)
+          serverSourceRow(source, accountId),
+      ],
     'recommendations': full
         ? [
             for (final rec in input.recommendations)
@@ -136,13 +146,12 @@ Future<Map<String, Object?>> buildDeviceBackup(
             'originDeviceId': input.profile.originDeviceId,
             'originDeviceName': input.profile.originDeviceName,
             'createdAt': null,
+            'useHouseholdSources': input.profile.useHouseholdSources ? 1 : 0,
+            'householdJoinedAt': input.profile.householdJoinedAt,
+            'searchForMatches': input.profile.searchForMatches ? 1 : 0,
           }
         : null,
-    'settings': {
-      'householdSources': settings.householdSources,
-      'enableAI': settings.enableAI,
-      'showRecommendations': settings.showRecommendations,
-    },
+    'settings': {'showRecommendations': settings.showRecommendations},
   };
   return {...payload, 'integrityHash': await backupIntegrityHash(payload)};
 }

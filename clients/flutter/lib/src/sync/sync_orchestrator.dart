@@ -11,7 +11,6 @@ import '../local/local_database.dart';
 import '../server/server_connection_service.dart';
 import '../session/session_bootstrap.dart';
 import '../session/session_models.dart';
-import '../home/home_snapshot_service.dart';
 import 'local_sync_service.dart';
 import 'sync_client.dart';
 import 'sync_collisions.dart';
@@ -200,114 +199,170 @@ class SyncOrchestrator {
     return await database.countQueuedOperations(profileId: profileId) == 0;
   }
 
-  /// Pulls the server's changes, compares this device's queued changes
+  /// Syncs [profileId]'s log, and the household source list's log (see
+  /// [_synchronizeLog]) while the profile uses that list here or changes to
+  /// it wait to be sent. The household log goes first, so changes made to
+  /// the list are sent while the server still counts the profile as using
+  /// it, unless a join waits to be sent: the server takes the list's
+  /// changes only after it. A join pulled from elsewhere also brings the
+  /// household log in after the profile's. A household reset waiting for
+  /// the user holds back only the household list.
+  Future<ProfileSnapshotSeedResult> _synchronize(String profileId) async {
+    final joinWaiting = await _householdChangeWaiting(profileId) == true;
+    var householdSynced = false;
+    SyncResetPending? householdReset;
+    Future<void> syncHousehold() async {
+      householdSynced = true;
+      try {
+        await _synchronizeLog(profileId, household: true);
+      } on SyncResetPending catch (reset) {
+        householdReset = reset;
+      } on SyncClientException catch (error) {
+        // The server no longer counts the profile as using the list (it
+        // left elsewhere): its changes wait for a profile that does.
+        if (!error.householdSourcesNotUsed) rethrow;
+      }
+    }
+
+    if (!joinWaiting && await _syncsHousehold(profileId)) {
+      await syncHousehold();
+    }
+    final result = await _synchronizeLog(profileId, household: false);
+    if (!householdSynced && await _syncsHousehold(profileId)) {
+      await syncHousehold();
+    }
+    await _dropUnusedHouseholdList(profileId);
+    if (householdReset case final reset?) throw reset;
+    return result;
+  }
+
+  /// Whether a sync of [profileId] includes the household log: the profile
+  /// uses the list here, or changes to it wait to be sent.
+  Future<bool> _syncsHousehold(String profileId) async =>
+      await _usesHouseholdSources(profileId) ||
+      await database.countQueuedOperations(profileId: householdSourceScopeId) >
+          0;
+
+  Future<bool> _usesHouseholdSources(String profileId) async =>
+      (await SessionBootstrapService.storedProfile(
+        database,
+        profileId,
+      ))?.useHouseholdSources ??
+      false;
+
+  /// The newest unsent join (true) or leave (false) of [profileId], or null
+  /// when none waits.
+  Future<bool?> _householdChangeWaiting(String profileId) async {
+    bool? waiting;
+    for (final item in await database.getQueuedOperations(
+      profileId: profileId,
+      limit: null,
+      entityTypes: const {'profile'},
+    )) {
+      final payload = jsonDecode(item.payloadJson ?? '{}');
+      if (payload is Map && payload['useHouseholdSources'] is bool) {
+        waiting = payload['useHouseholdSources'] as bool;
+      }
+    }
+    return waiting;
+  }
+
+  /// Drops this device's copy of the household source list once none of
+  /// its profiles ([syncedProfileId], the one just synced, among them) uses
+  /// it and nothing for it waits to be sent, so the server has applied the
+  /// last leave. Joining again loads it afresh.
+  Future<void> _dropUnusedHouseholdList(String syncedProfileId) async {
+    if (await _usesHouseholdSources(syncedProfileId)) return;
+    final profiles = await SessionBootstrapService.addedServerProfiles(
+      database,
+    );
+    if (profiles.any((profile) => profile.useHouseholdSources)) return;
+    if (await database.countQueuedOperations(
+          profileId: householdSourceScopeId,
+        ) >
+        0) {
+      return;
+    }
+    for (final profile in profiles) {
+      if (await _householdChangeWaiting(profile.id) != null) return;
+    }
+    await database.deleteAllProfileData(householdSourceScopeId);
+  }
+
+  /// Pulls the server's changes to one log, the profile's or the household
+  /// source list's ([household]), compares this device's queued changes
   /// with the server's rows, sends those that do not collide, and
   /// refreshes from the server's rows. Collisions no rule settles are held
   /// for the user (see `sync_collisions.dart`). First it compares the sync
-  /// generations this device last synced against with the server's: a
-  /// difference means the server's data was restored or wiped since (see
+  /// generation this device last synced the log against with the server's:
+  /// a difference means the server's data was restored or wiped since (see
   /// [SyncGenerations]), and the user chooses what happens before anything
-  /// is sent or applied.
-  Future<ProfileSnapshotSeedResult> _synchronize(String profileId) async {
-    final syncClient = await _buildSyncClient(profileId: profileId);
-    final known = await _resetStore.profileGeneration(profileId);
-    // What this device last synced against goes with the read, so the
-    // server can notice a database put back from an older copy, which it
-    // answers by raising the generations compared below.
+  /// is sent or applied. A replaced household list with no changes of this
+  /// device's to lose is taken without asking.
+  Future<ProfileSnapshotSeedResult> _synchronizeLog(
+    String profileId, {
+    required bool household,
+  }) async {
+    final logId = household ? householdSourceScopeId : profileId;
+    final syncClient = await _buildSyncClient(
+      profileId: profileId,
+      household: household,
+    );
+    final known = household
+        ? await _resetStore.householdSourcesGeneration(logId)
+        : await _resetStore.profileGeneration(logId);
+    final cursorKey = await _cursorKey(logId);
+    final cursorInt = await _storedCursor(logId);
+    // What this device last synced the profile against goes with the read,
+    // so the server can notice a database put back from an older copy,
+    // which it answers by raising the generations compared below.
+    final checksRestore = !household && known != null;
     final reading = await syncClient.fetchGenerations(
-      profileGeneration: known,
-      cursor: known == null ? null : await _storedCursor(profileId),
-      start: known == null ? null : await _resetStore.serverStart(),
+      profileGeneration: checksRestore ? known : null,
+      cursor: checksRestore ? cursorInt : null,
+      start: checksRestore ? await _resetStore.serverStart() : null,
     );
     final server = reading.generations;
+    final generation = household ? server.householdSources : server.profile;
     // This device has now seen this run, whatever the answer below.
     if (reading.serverStart case final start?) {
       await _resetStore.setServerStart(start);
     }
-    if (known != null && known != server.profile) {
-      throw const SyncResetPending(SyncResetKind.profileRestored);
+    final resetKind = household
+        ? SyncResetKind.householdSourcesRestored
+        : SyncResetKind.profileRestored;
+    final hasQueued =
+        await database.countQueuedOperations(profileId: logId) > 0;
+    if (known != null && known != generation) {
+      if (household && !hasQueued) {
+        await _reloadHouseholdSources(profileId);
+        return _nothingSeeded;
+      }
+      throw SyncResetPending(resetKind);
     }
-    final knownSources = await _resetStore.householdSourcesGeneration(
-      profileId,
-    );
-    // The server replaced the source list this device syncs: restored or
-    // cleared the household list, or turned household sources on or off,
-    // which changes which list that is. Either way it is checked while
-    // sources sync here, shared or not. With no source changes of its own
-    // to lose, the device takes the server's list without asking. Otherwise
-    // the reset holds back only the sources: shows, recommendations and
-    // friends keep syncing while the user decides.
-    var syncsSources = await _shouldSyncSources();
-    var sourcesReset =
-        syncsSources &&
-        knownSources != null &&
-        knownSources != server.householdSources;
-    if (sourcesReset) {
-      // Turning household sources on or off is one cause, so whether this
-      // device syncs sources at all is read again from the server.
-      await database.setSetting(
-        key: SessionBootstrapService.serverAccountSettingsKey,
-        value: jsonEncode(
-          AccountSettingsSnapshot.fromJson(
-            await syncClient.fetchAccountSettings(),
-          ).toJson(),
-        ),
-      );
-      syncsSources = await _shouldSyncSources();
-      sourcesReset = syncsSources;
-    }
-    final shared = await _sharesHouseholdSources();
-    final cursorKey = await _cursorKey(profileId);
-    final cursorInt = await _storedCursor(profileId);
-    if (sourcesReset &&
-        await database.countQueuedOperations(
-              profileId: profileId,
-              entityTypes: LocalSyncService.sourceEntityTypes,
-            ) ==
-            0) {
-      await LocalSyncService(
-        database: database,
-        syncClient: syncClient,
-        profileId: profileId,
-        cursor: cursorInt,
-      ).reloadSourcesFromServer();
-      sourcesReset = false;
-    }
-    final syncSources = syncsSources && !sourcesReset;
 
-    // The generations read above are the ones sent, and stored afterwards,
-    // so a reset that lands during this sync shows up as a difference on
-    // the next one.
+    // The generation read above is the one sent, and stored afterwards, so
+    // a reset that lands during this sync shows up as a difference on the
+    // next one.
     final syncService = LocalSyncService(
       database: database,
       syncClient: syncClient,
-      profileId: profileId,
+      profileId: logId,
       cursor: cursorInt,
-      syncSources: syncSources,
-      profileGeneration: server.profile,
-      householdSourcesGeneration: shared && syncSources
-          ? server.householdSources
-          : null,
+      profileGeneration: household ? null : server.profile,
+      householdSourcesGeneration: household ? server.householdSources : null,
       onChangesRefused: onChangesRefused,
     );
 
     // A device that missed changes the server no longer holds cannot
     // compare: with changes of its own it asks its user before applying
     // anything, and without any it reloads the server's rows.
-    final hasQueued =
-        await database.countQueuedOperations(
-          profileId: profileId,
-          excludeEntityTypes: syncSources
-              ? const {}
-              : LocalSyncService.sourceEntityTypes,
-        ) >
-        0;
     var pull = await syncService.pullAndApply(
       since: cursorInt,
       applyAfterGap: !hasQueued,
     );
     if (pull.snapshotRequired && hasQueued) {
-      throw const SyncResetPending(SyncResetKind.deviceAway);
+      throw SyncResetPending(household ? resetKind : SyncResetKind.deviceAway);
     }
     syncService.cursor = pull.cursor;
 
@@ -332,25 +387,19 @@ class SyncOrchestrator {
       value: syncService.cursor.toString(),
     );
     await syncService.acknowledgePulledCursor(cursor: syncService.cursor);
-    await _resetStore.setProfileGeneration(profileId, server.profile);
-    if (!sourcesReset) {
-      await _resetStore.setHouseholdSourcesGeneration(
-        profileId,
-        syncsSources ? server.householdSources : null,
-      );
-    }
-    if (sourcesReset) {
-      throw const SyncResetPending(SyncResetKind.householdSourcesRestored);
+    if (household) {
+      await _resetStore.setHouseholdSourcesGeneration(logId, generation);
+    } else {
+      await _resetStore.setProfileGeneration(logId, generation);
     }
     return seedResult;
   }
 
   Future<void> _reportReset(String profileId, SyncResetKind kind) async {
     final unsynced = await database.countQueuedOperations(
-      profileId: profileId,
-      entityTypes: kind == SyncResetKind.householdSourcesRestored
-          ? LocalSyncService.sourceEntityTypes
-          : null,
+      profileId: kind == SyncResetKind.householdSourcesRestored
+          ? householdSourceScopeId
+          : profileId,
     );
     onResetPending?.call(
       PendingSyncReset(
@@ -363,8 +412,9 @@ class SyncOrchestrator {
 
   /// The user chose the server's copy of the active profile after a reset,
   /// or after keeping this device's copy apart: this device's queued
-  /// changes are dropped and its copy is replaced with the server's,
-  /// household sources included.
+  /// changes are dropped and its copy is replaced with the server's. The
+  /// household source list is its own log, which a profile reset leaves
+  /// alone.
   Future<void> reloadProfileFromServer() async {
     final profileId = await _activeProfileId();
     final syncClient = await _buildSyncClient();
@@ -376,7 +426,6 @@ class SyncOrchestrator {
       syncClient: syncClient,
       profileId: profileId,
       cursor: cursorInt,
-      syncSources: await _shouldSyncSources(),
     );
     await syncService.discardQueuedOperations(
       kind: 'reloadedFromServer',
@@ -390,10 +439,6 @@ class SyncOrchestrator {
     );
     await syncService.acknowledgePulledCursor(cursor: pullResult.cursor);
     await _resetStore.setProfileGeneration(profileId, server.profile);
-    await _resetStore.setHouseholdSourcesGeneration(
-      profileId,
-      await _shouldSyncSources() ? server.householdSources : null,
-    );
     await _resetStore.setKeptOnDevice(profileId, false);
   }
 
@@ -444,57 +489,83 @@ class SyncOrchestrator {
   }
 
   /// The user chose the server's household source list after a household
-  /// sources reset: this device's queued source changes are dropped and its
-  /// sources replaced with the server's.
+  /// sources reset: this device's queued changes to it are dropped and its
+  /// copy replaced with the server's.
   Future<void> reloadHouseholdSourcesFromServer() async {
-    final profileId = await _activeProfileId();
-    final syncClient = await _buildSyncClient();
-    final server = (await syncClient.fetchGenerations()).generations;
+    await _reloadHouseholdSources(await _activeProfileId(), discard: true);
+  }
+
+  /// Replaces this device's copy of the household source list with the
+  /// server's, acting as [profileId], which uses it. [discard] drops the
+  /// changes to it waiting here, as the user chose.
+  Future<void> _reloadHouseholdSources(
+    String profileId, {
+    bool discard = false,
+  }) async {
+    final syncClient = await _buildSyncClient(
+      profileId: profileId,
+      household: true,
+    );
     final syncService = LocalSyncService(
       database: database,
       syncClient: syncClient,
-      profileId: profileId,
-      cursor: await _storedCursor(profileId),
+      profileId: householdSourceScopeId,
+      cursor: await _storedCursor(householdSourceScopeId),
     );
-    await syncService.discardQueuedOperations(
-      entityTypes: LocalSyncService.sourceEntityTypes,
-      kind: 'householdSourcesReloadedFromServer',
-      reason: 'replaced by the server copy after a reset',
+    if (discard) {
+      await syncService.discardQueuedOperations(
+        kind: 'householdSourcesReloadedFromServer',
+        reason: 'replaced by the server copy after a reset',
+      );
+    }
+    final snapshot = await syncClient.fetchSnapshot();
+    await syncService.seedFromServerSnapshot(
+      authoritative: true,
+      snapshot: snapshot,
     );
-    await syncService.reloadSourcesFromServer();
-    await _resetStore.setHouseholdSourcesGeneration(
-      profileId,
-      server.householdSources,
-    );
-  }
-
-  /// The user chose to keep this device's sources after a household sources
-  /// reset: the device stops using household sources, which keeps its
-  /// current list as its own, as turning the setting off does.
-  Future<void> stopUsingHouseholdSources() async {
     await database.setSetting(
-      key: HomeSnapshotService.useHouseholdSourcesKey,
-      value: 'false',
+      key: await _cursorKey(householdSourceScopeId),
+      value: '${snapshot.cursor}',
     );
+    await syncService.acknowledgePulledCursor(cursor: snapshot.cursor);
     await _resetStore.setHouseholdSourcesGeneration(
-      await _activeProfileId(),
-      null,
+      householdSourceScopeId,
+      snapshot.generations.householdSources,
     );
   }
 
   /// The active profile's rows with changes held for the user to decide
-  /// (see `sync_collisions.dart`).
-  Future<List<HeldRow>> heldRows() async =>
-      (await _buildSyncService()).heldRows();
+  /// (see `sync_collisions.dart`), and the household source list's while
+  /// the profile uses it.
+  Future<List<HeldRow>> heldRows() async {
+    final profileId = await _activeProfileId();
+    return [
+      ...await (await _buildSyncService(profileId)).heldRows(),
+      if (await _usesHouseholdSources(profileId))
+        ...await (await _buildSyncService(
+          profileId,
+          household: true,
+        )).heldRows(),
+    ];
+  }
 
   /// The user kept this device's version of [row]. The caller requests a
   /// sync to send it.
   Future<void> keepThisDevicesVersion(HeldRow row) async =>
-      (await _buildSyncService()).keepThisDevicesVersion(row);
+      (await _syncServiceHolding(row)).keepThisDevicesVersion(row);
 
   /// The user chose the other version of [row] over this device's.
   Future<void> useOtherVersion(HeldRow row) async =>
-      (await _buildSyncService()).useOtherVersion(row);
+      (await _syncServiceHolding(row)).useOtherVersion(row);
+
+  /// The service for the log whose queue holds [row]'s changes.
+  Future<LocalSyncService> _syncServiceHolding(HeldRow row) async {
+    final inHousehold = (await database.getQueuedOperations(
+      profileId: householdSourceScopeId,
+      limit: null,
+    )).any((item) => item.isHeld && item.entityId == row.entityId);
+    return _buildSyncService(await _activeProfileId(), household: inHousehold);
+  }
 
   /// Whether choosing [profileId] means joining it: it is on the connected
   /// server, and this device has never synced it there and holds nothing
@@ -527,23 +598,20 @@ class SyncOrchestrator {
   Future<void> joinProfile(String profileId) async {
     final syncClient = await _buildSyncClient(profileId: profileId);
     final snapshot = await syncClient.fetchSnapshot();
-    final shared = await _sharesHouseholdSources();
     final syncService = LocalSyncService(
       database: database,
       syncClient: syncClient,
       profileId: profileId,
       cursor: snapshot.cursor,
-      syncSources: await _shouldSyncSources(),
     );
+    // The profile's own source list comes with it; the household list, if
+    // it uses that, comes with its first sync.
     await syncService.storeJoinedSnapshot(
       snapshot,
       settings: {
         await _cursorKey(profileId): '${snapshot.cursor}',
         await _resetStore.profileGenerationKey(profileId):
             '${snapshot.generations.profile}',
-        if (shared)
-          await _resetStore.householdSourcesGenerationKey(profileId):
-              '${snapshot.generations.householdSources}',
       },
     );
     // Acknowledging the cursor registers this device. The profile is
@@ -563,21 +631,15 @@ class SyncOrchestrator {
   /// profile active.
   Future<void> addProfileToServer(AppProfile profile) async {
     final syncClient = await _buildSyncClient(profileId: profile.id);
-    final shared = await _sharesHouseholdSources();
     final syncService = LocalSyncService(
       database: database,
       syncClient: syncClient,
       profileId: profile.id,
       cursor: 0,
-      syncSources: await _shouldSyncSources(),
-      householdSourcesGeneration: shared
-          ? await _resetStore.householdSourcesGeneration(profile.id)
-          : null,
     );
-    final (:response, :householdSourcesRefused) = await syncService
-        .addProfileToServer(
-          await SessionBootstrapService.serverProfileFields(database, profile),
-        );
+    final response = await syncService.addProfileToServer(
+      await SessionBootstrapService.serverProfileFields(database, profile),
+    );
     await database.setSetting(
       key: await _cursorKey(profile.id),
       value: '${response.cursor}',
@@ -586,21 +648,10 @@ class SyncOrchestrator {
       profile.id,
       response.generations.profile,
     );
-    if (!householdSourcesRefused) {
-      await _resetStore.setHouseholdSourcesGeneration(
-        profile.id,
-        await _shouldSyncSources()
-            ? response.generations.householdSources
-            : null,
-      );
-    }
     await SessionBootstrapService.recordProfileOnServer(
       database,
       AppProfile.fromJson(response.profile),
     );
-    if (householdSourcesRefused) {
-      await _reportReset(profile.id, SyncResetKind.householdSourcesRestored);
-    }
   }
 
   /// The server has no profile with this id, usually because it was
@@ -626,35 +677,21 @@ class SyncOrchestrator {
       !await _isDeviceOnly(profileId) &&
       !await _resetStore.isKeptOnDevice(profileId);
 
-  /// Whether the server shares one source list across the household and
-  /// this device has opted into it.
-  Future<bool> _sharesHouseholdSources() async {
-    final settings = _parseAccountSettings(
-      await database.getSetting(
-        SessionBootstrapService.serverAccountSettingsKey,
-      ),
-    );
-    return settings.householdSources && await _shouldSyncSources();
-  }
-
-  Future<HouseholdSourceMergeResult> mergeHouseholdSourcesOnOptIn() async {
-    final syncService = await _buildSyncService(syncSources: true);
-    return syncService.mergeHouseholdSourcesOnOptIn();
-  }
-
-  Future<LocalSyncService> _buildSyncService({
-    String? profileId,
-    bool? syncSources,
+  /// A service for [profileId]'s log, or for the household source list's
+  /// acting as [profileId].
+  Future<LocalSyncService> _buildSyncService(
+    String profileId, {
+    bool household = false,
   }) async {
-    final activeProfileId = profileId ?? await _activeProfileId();
-    final syncClient = await _buildSyncClient();
-
+    final logId = household ? householdSourceScopeId : profileId;
     return LocalSyncService(
       database: database,
-      syncClient: syncClient,
-      profileId: activeProfileId,
-      cursor: await _storedCursor(activeProfileId),
-      syncSources: syncSources ?? await _shouldSyncSources(),
+      syncClient: await _buildSyncClient(
+        profileId: profileId,
+        household: household,
+      ),
+      profileId: logId,
+      cursor: await _storedCursor(logId),
     );
   }
 
@@ -679,38 +716,14 @@ class SyncOrchestrator {
       ) ??
       0;
 
-  Future<bool> _shouldSyncSources() async {
-    final settingsRaw = await database.getSetting(
-      SessionBootstrapService.serverAccountSettingsKey,
-    );
-    final accountSettings = _parseAccountSettings(settingsRaw);
-    if (!accountSettings.householdSources) return true;
-
-    final rawOptIn = await database.getSetting(
-      HomeSnapshotService.useHouseholdSourcesKey,
-    );
-    return rawOptIn == 'true' || rawOptIn == '1';
-  }
-
-  AccountSettingsSnapshot _parseAccountSettings(String? raw) {
-    if (raw == null || raw.isEmpty) return AccountSettingsSnapshot.defaults;
-    try {
-      final decoded = jsonDecode(raw);
-      if (decoded is Map<String, dynamic>) {
-        return AccountSettingsSnapshot.fromJson(
-          decoded.cast<String, Object?>(),
-        );
-      }
-    } catch (_) {
-      return AccountSettingsSnapshot.defaults;
-    }
-    return AccountSettingsSnapshot.defaults;
-  }
-
   /// A client acting as the active profile, or as [profileId] for work on
   /// a profile that is not active yet (joining or adding it), for the
   /// settled server only (see [ServerConnectionService.settledClient]).
-  Future<SyncClient> _buildSyncClient({String? profileId}) async {
+  /// A [household] client syncs the household source list's log.
+  Future<SyncClient> _buildSyncClient({
+    String? profileId,
+    bool household = false,
+  }) async {
     final server = await serverConnectionService.settledClient();
     final deviceId = await deviceIdProvider();
     return SyncClient(
@@ -721,6 +734,7 @@ class SyncOrchestrator {
       profileIdProvider: profileId == null
           ? profileIdProvider
           : () async => profileId,
+      household: household,
     );
   }
 }

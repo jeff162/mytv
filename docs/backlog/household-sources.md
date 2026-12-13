@@ -5,7 +5,7 @@ Flutter app. The shared list is kept as its own internal profile, which the serv
 sync like any other. Search for Matches When Adding Shows becomes a profile setting too, so the
 settings box holding both switches is about the profile and can be called **Options**.
 
-Decided. Steps 1 to 3 of the [order of work](#order-of-work) are built; the rest is not.
+Decided. Steps 1 to 5 of the [order of work](#order-of-work) are built; the rest is not.
 
 ## Why
 
@@ -157,10 +157,15 @@ There is one installation today, and every profile on it uses the shared list. T
 
 ## Backups
 
-- A profile backup carries the profile's two settings and its own source list, and the shared list too
-  when the profile uses it. A profile restore keeps the target profile's current Household Sources
-  setting, as profile restores keep account settings today, and takes Search for Matches from the
-  backup.
+- A profile backup carries the profile's two settings in its profile row and its own source list, and
+  the shared list too when the profile uses it. `sources` stays the list the profile uses, so an older
+  restore reads a new backup as before, and `ownSources` is the profile's own list while that is the
+  shared one.
+- A profile restore keeps the target profile's current Household Sources setting, as profile restores
+  keep account settings today. The backup's own list goes to the profile's own list, and its shared
+  list to the shared list when the target uses it. A target using its own list takes the shared list
+  when the backup has no own list, as in a backup from before this change.
+- Replace takes Search for Matches from the backup; a Merge keeps the target's.
 - A full backup carries every profile's settings and the shared list. Older backups are read as in the
   migration above: `householdSources` on means every profile in the backup joins, and `enableAI` sets
   every profile's Search for Matches.

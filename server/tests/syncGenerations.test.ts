@@ -95,7 +95,13 @@ function nameList(table: "sources" | "contacts", profileId: string): string[] {
   ).map((row) => row.name);
 }
 
-function backup(type: "mytv-backup-all" | "mytv-backup-shows", profileId: string) {
+// With [shared], a backup taken while the profile used the household list,
+// whose `sources` are then that list.
+function backup(
+  type: "mytv-backup-all" | "mytv-backup-shows",
+  profileId: string,
+  { shared = false } = {},
+) {
   const complete = type === "mytv-backup-all";
   const payload = {
     type,
@@ -117,7 +123,7 @@ function backup(type: "mytv-backup-all" | "mytv-backup-shows", profileId: string
         ]
       : [],
     profile: null,
-    settings: { householdSources: false, enableAI: false, showRecommendations: false },
+    settings: { householdSources: shared, enableAI: false, showRecommendations: false },
   };
   return { ...payload, integrityHash: computeIntegrityHash(payload) };
 }
@@ -341,7 +347,10 @@ test("a Replace that rewrites the household list asks other profiles' devices on
     insertSource("__household__", "Old Shared Source");
     const sidBefore = await api.generations(sid);
 
-    await api.import(jo, { backup: backup("mytv-backup-all", jo), strategy: "replace" });
+    await api.import(jo, {
+      backup: backup("mytv-backup-all", jo, { shared: true }),
+      strategy: "replace",
+    });
 
     assert.deepEqual(nameList("sources", "__household__"), ["Restored Source"]);
     const sidAfter = await api.generations(sid);

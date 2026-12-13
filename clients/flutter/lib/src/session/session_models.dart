@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // SPDX-FileCopyrightText: 2026 Jeffrey Orlin
 
+/// The id the household source list is kept under, here and on the server
+/// (`HOUSEHOLD_SOURCE_SCOPE_ID` in `server/sourceScope.ts`). It is synced as
+/// its own log, as a profile is, but is no profile.
+const householdSourceScopeId = '__household__';
+
 class AppProfile {
   const AppProfile({
     required this.id,
@@ -11,6 +16,9 @@ class AppProfile {
     this.originDeviceId,
     this.originDeviceName,
     this.private = false,
+    this.useHouseholdSources = false,
+    this.householdJoinedAt,
+    this.searchForMatches = true,
   });
 
   final String id;
@@ -34,6 +42,20 @@ class AppProfile {
   /// never private.
   final bool private;
 
+  /// Whether the profile uses the household source list rather than its
+  /// own, which it keeps to go back to (docs/backlog/household-sources.md).
+  /// Never for a profile on this device alone.
+  final bool useHouseholdSources;
+
+  /// When it started using the household list, for the leave dialog.
+  final int? householdJoinedAt;
+
+  /// Search for Matches When Adding Shows.
+  final bool searchForMatches;
+
+  /// The id of the source list the profile uses here.
+  String get sourceScopeId => useHouseholdSources ? householdSourceScopeId : id;
+
   factory AppProfile.fromJson(Map<String, Object?> json) {
     return AppProfile(
       id: json['id'] as String,
@@ -44,19 +66,44 @@ class AppProfile {
       originDeviceId: json['originDeviceId'] as String?,
       originDeviceName: json['originDeviceName'] as String?,
       private: json['private'] == true,
+      // The server sends 0 and 1.
+      useHouseholdSources: _flag(json['useHouseholdSources'], false),
+      householdJoinedAt: (json['householdJoinedAt'] as num?)?.toInt(),
+      searchForMatches: _flag(json['searchForMatches'], true),
     );
   }
 
-  AppProfile withPrivate(bool private) {
+  static bool _flag(Object? value, bool fallback) => switch (value) {
+    final bool flag => flag,
+    final num number => number != 0,
+    _ => fallback,
+  };
+
+  AppProfile withPrivate(bool private) => copyWith(private: private);
+
+  AppProfile copyWith({
+    String? name,
+    String? initials,
+    String? color,
+    bool? private,
+    bool? useHouseholdSources,
+    int? Function()? householdJoinedAt,
+    bool? searchForMatches,
+  }) {
     return AppProfile(
       id: id,
-      name: name,
-      initials: initials,
-      color: color,
+      name: name ?? this.name,
+      initials: initials ?? this.initials,
+      color: color ?? this.color,
       originKind: originKind,
       originDeviceId: originDeviceId,
       originDeviceName: originDeviceName,
-      private: private,
+      private: private ?? this.private,
+      useHouseholdSources: useHouseholdSources ?? this.useHouseholdSources,
+      householdJoinedAt: householdJoinedAt != null
+          ? householdJoinedAt()
+          : this.householdJoinedAt,
+      searchForMatches: searchForMatches ?? this.searchForMatches,
     );
   }
 
@@ -70,41 +117,30 @@ class AppProfile {
       'originDeviceId': originDeviceId,
       'originDeviceName': originDeviceName,
       'private': private,
+      'useHouseholdSources': useHouseholdSources,
+      'householdJoinedAt': householdJoinedAt,
+      'searchForMatches': searchForMatches,
     };
   }
 }
 
+/// The server's account settings (`/api/account-settings`). Household
+/// Sources and Search for Matches are each profile's ([AppProfile]).
 class AccountSettingsSnapshot {
-  const AccountSettingsSnapshot({
-    required this.householdSources,
-    required this.enableAI,
-    required this.showRecommendations,
-  });
+  const AccountSettingsSnapshot({required this.showRecommendations});
 
-  static const defaults = AccountSettingsSnapshot(
-    householdSources: false,
-    enableAI: true,
-    showRecommendations: true,
-  );
+  static const defaults = AccountSettingsSnapshot(showRecommendations: true);
 
-  final bool householdSources;
-  final bool enableAI;
   final bool showRecommendations;
 
   factory AccountSettingsSnapshot.fromJson(Map<String, Object?> json) {
     return AccountSettingsSnapshot(
-      householdSources: json['householdSources'] == true,
-      enableAI: (json['enableAI'] as bool?) ?? true,
       showRecommendations: (json['showRecommendations'] as bool?) ?? true,
     );
   }
 
   Map<String, Object?> toJson() {
-    return {
-      'householdSources': householdSources,
-      'enableAI': enableAI,
-      'showRecommendations': showRecommendations,
-    };
+    return {'showRecommendations': showRecommendations};
   }
 }
 

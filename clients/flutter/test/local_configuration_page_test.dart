@@ -10,7 +10,7 @@ import 'package:mytv_flutter/src/settings/local_configuration_page.dart';
 import 'package:mytv_flutter/src/theme/web_widgets.dart';
 
 void main() {
-  testWidgets('local configuration shows household source mode from server', (
+  testWidgets('local configuration shows the household source mode', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -18,8 +18,6 @@ void main() {
         instanceId: 'server-1',
         useHouseholdSources: true,
         accountSettings: const AccountSettingsSnapshot(
-          householdSources: true,
-          enableAI: true,
           showRecommendations: true,
         ),
       ),
@@ -259,15 +257,13 @@ void main() {
     expect(fetchTapped, isTrue);
   });
 
-  testWidgets('shows per-profile source mode before this device opts in', (
+  testWidgets('shows the per-profile source mode for a profile not sharing', (
     tester,
   ) async {
     await tester.pumpWidget(
       _pageHarness(
         instanceId: 'server-1',
         accountSettings: const AccountSettingsSnapshot(
-          householdSources: true,
-          enableAI: true,
           showRecommendations: true,
         ),
       ),

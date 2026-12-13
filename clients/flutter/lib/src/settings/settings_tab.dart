@@ -11,6 +11,8 @@ import '../generated/shared_messages.dart';
 import '../home/home_snapshot.dart';
 import '../home/page_header.dart';
 import '../legal/mytv_legal.dart';
+import '../shows/show_payload_helper.dart';
+import '../sources/household_sources_service.dart';
 import '../shows/just_watch_credit.dart';
 import '../theme/mytv_theme.dart';
 import '../theme/web_widgets.dart';
@@ -22,7 +24,8 @@ class SettingsTab extends StatelessWidget {
     required this.data,
     required this.useHouseholdSources,
     required this.searchForMatchesWhenAddingShows,
-    required this.onUseHouseholdSourcesChanged,
+    required this.loadHouseholdSourcesStatus,
+    required this.onHouseholdSourcesChanged,
     required this.onSearchForMatchesWhenAddingShowsChanged,
     required this.onOpenLocalConfiguration,
     required this.onOpenManageData,
@@ -43,9 +46,15 @@ class SettingsTab extends StatelessWidget {
   final bool useHouseholdSources;
   final bool searchForMatchesWhenAddingShows;
 
-  /// Called after the user confirms; resolves to whether the change was
-  /// saved, and reports any failure itself.
-  final Future<bool> Function(bool value) onUseHouseholdSourcesChanged;
+  /// What the join and leave confirmations show.
+  final Future<HouseholdSourcesStatus> Function() loadHouseholdSourcesStatus;
+
+  /// Called after the user confirms joining ([use] true) or leaving, with
+  /// what leaving does with the profile's own list (`restore` or `copy`);
+  /// resolves to whether the change was saved, and reports any failure
+  /// itself.
+  final Future<bool> Function(bool use, String? leave)
+  onHouseholdSourcesChanged;
   final ValueChanged<bool> onSearchForMatchesWhenAddingShowsChanged;
 
   /// The utility pages are opened by the home screen, which rebuilds them
@@ -89,10 +98,18 @@ class SettingsTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final session = data.session;
-    final usingLocalProfiles = session.instanceId.isEmpty;
-    final householdSourcesAvailable =
-        !usingLocalProfiles && session.accountSettings.householdSources;
     final palette = MyTvPalette.of(context);
+    // The profile's setting, so only for a profile on the server. Offline it
+    // can switch only while this device holds the household list.
+    final deviceOnly = session.deviceOnlyProfileIds.contains(
+      session.activeProfileId,
+    );
+    final offline = session.instanceId.isEmpty;
+    final householdSourcesNote = deviceOnly
+        ? 'Available for profiles on the household server.'
+        : offline && !data.holdsHouseholdList
+        ? 'Needs a connection to the household server.'
+        : null;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
@@ -112,7 +129,7 @@ class SettingsTab extends StatelessWidget {
           _StorageRiskNote(onTap: onOpenStorageRisk),
           const SizedBox(height: 32),
         ],
-        const _SectionTitle('App Settings'),
+        const _SectionTitle('Options'),
         _SettingsGroup(
           children: [
             _ToggleRow(
@@ -128,13 +145,9 @@ class SettingsTab extends StatelessWidget {
               iconBackground: palette.surfaceMuted,
               iconColor: palette.textMedium,
               label: 'Household Sources',
-              // The web always has a server; Flutter offers the switch only
-              // while connected to one with household sources turned on.
-              note: householdSourcesAvailable
-                  ? null
-                  : 'Available when connected to a household server.',
-              value: householdSourcesAvailable && useHouseholdSources,
-              onChanged: householdSourcesAvailable
+              note: householdSourcesNote,
+              value: useHouseholdSources,
+              onChanged: householdSourcesNote == null
                   ? (value) => _confirmHouseholdSources(context, value)
                   : null,
             ),
@@ -143,7 +156,7 @@ class SettingsTab extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.fromLTRB(4, 12, 4, 0),
           child: Text(
-            'Disabling show search will use manual entry by default. Household Sources shares one source list across the household when both the server and this device opt in.',
+            'Turning off show search adds shows by manual entry. Household Sources shares one source list among the profiles that turn it on; your own list is kept and can be restored when you turn it off.',
             style: TextStyle(
               fontSize: 10,
               height: 1.625,
@@ -192,16 +205,17 @@ class SettingsTab extends StatelessWidget {
     );
   }
 
-  /// Asks before switching, as the web does, because turning household
-  /// sources on merges this device's sources into the shared list.
-  Future<void> _confirmHouseholdSources(BuildContext context, bool enable) {
+  /// Asks before switching, as the web does: joining merges the profile's
+  /// sources into the household list, and leaving chooses which list to
+  /// keep.
+  Future<void> _confirmHouseholdSources(BuildContext context, bool join) {
     return showDialog<void>(
       context: context,
       barrierColor: Colors.black54,
-      builder: (context) => _HouseholdSourcesConfirmDialog(
-        enable: enable,
-        profileName: profileName,
-        onConfirm: () => onUseHouseholdSourcesChanged(enable),
+      builder: (context) => HouseholdSourcesDialog(
+        joining: join,
+        loadStatus: loadHouseholdSourcesStatus,
+        onConfirm: (leave) => onHouseholdSourcesChanged(join, leave),
       ),
     );
   }
@@ -221,121 +235,196 @@ class SettingsTab extends StatelessWidget {
   }
 }
 
-class _HouseholdSourcesConfirmDialog extends StatefulWidget {
-  const _HouseholdSourcesConfirmDialog({
-    required this.enable,
-    required this.profileName,
+/// The confirmation for joining or leaving the household source list, as
+/// the web's (`src/components/HouseholdSourcesDialog.tsx`).
+@visibleForTesting
+class HouseholdSourcesDialog extends StatefulWidget {
+  const HouseholdSourcesDialog({
+    super.key,
+    required this.joining,
+    required this.loadStatus,
     required this.onConfirm,
   });
 
-  final bool enable;
-  final String profileName;
-  final Future<bool> Function() onConfirm;
+  final bool joining;
+  final Future<HouseholdSourcesStatus> Function() loadStatus;
+
+  /// Called with null to join, or `restore` or `copy` to leave; resolves to
+  /// whether it was saved.
+  final Future<bool> Function(String? leave) onConfirm;
 
   @override
-  State<_HouseholdSourcesConfirmDialog> createState() =>
-      _HouseholdSourcesConfirmDialogState();
+  State<HouseholdSourcesDialog> createState() => _HouseholdSourcesDialogState();
 }
 
-class _HouseholdSourcesConfirmDialogState
-    extends State<_HouseholdSourcesConfirmDialog> {
-  bool _saving = false;
+class _HouseholdSourcesDialogState extends State<HouseholdSourcesDialog> {
+  late final Future<HouseholdSourcesStatus> _status = widget.loadStatus();
 
-  Future<void> _confirm() async {
-    setState(() => _saving = true);
-    final saved = await widget.onConfirm();
+  /// The button saving: `join`, `restore` or `copy`.
+  String? _saving;
+
+  Future<void> _confirm(String? leave) async {
+    setState(() => _saving = leave ?? 'join');
+    final saved = await widget.onConfirm(leave);
     if (!mounted) return;
     // On failure the dialog stays open to try again, as on the web.
     if (saved) {
       Navigator.of(context).pop();
     } else {
-      setState(() => _saving = false);
+      setState(() => _saving = null);
     }
+  }
+
+  static String _sources(int count) =>
+      count == 1 ? '1 source' : '$count sources';
+
+  // How the profile's list from before it joined compares with the
+  // household's.
+  static String _comparison(HouseholdSourcesStatus status) {
+    if (status.ownSourceCount == 0) {
+      return 'Your prior list of sources was empty.';
+    }
+    final extra =
+        'has ${_sources(status.ownOnlyCount)} missing from the household list';
+    if (status.ownOnlyCount > 0 && status.householdOnlyCount > 0) {
+      return 'Your old list $extra, and lacks ${status.householdOnlyCount} '
+          'that it has.';
+    }
+    if (status.ownOnlyCount > 0) return 'Your old list $extra.';
+    if (status.householdOnlyCount > 0) {
+      return 'Your old list is missing ${_sources(status.householdOnlyCount)} '
+          'compared to the household list.';
+    }
+    return 'Your old list has the same sources as the household list.';
   }
 
   @override
   Widget build(BuildContext context) {
-    final enable = widget.enable;
-    // Flutter's switch is per device (see docs/architecture.md), so the
-    // copy describes what happens to this device's sources rather than the
-    // web's account-wide switch.
-    final title = enable
-        ? 'Switch to Household Sources?'
-        : 'Switch back to device sources?';
-    final body = enable
-        ? '${widget.profileName}\'s sources on this device will be merged '
-              'with the list shared by every profile on this server. A source '
-              'with the same name takes the household version, household '
-              'sources missing here are added, and sources only on this '
-              'device are added to the shared list for everyone.'
-        : 'This device keeps the sources it has now, but changes to them '
-              'stay on this device and are no longer shared with the '
-              'household. Sources already added to the shared list stay '
-              'there.';
-
     final palette = MyTvPalette.of(context);
+    final busy = _saving != null;
+    final cancel = DialogButton(
+      label: 'Cancel',
+      onPressed: busy ? null : () => Navigator.of(context).pop(),
+    );
     return PopScope(
-      canPop: !_saving,
+      canPop: !busy,
       child: WebDialogCard(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 48,
-              height: 48,
-              margin: const EdgeInsets.only(bottom: 16),
-              decoration: BoxDecoration(
-                color: palette.accentTint,
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Icon(
-                Icons.home_outlined,
-                size: 22,
-                color: palette.onAccentTint,
-              ),
-            ),
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w900,
-                color: palette.text,
-              ),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              body,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 14,
-                height: 1.625,
-                color: palette.textSecondary,
-              ),
-            ),
-            const SizedBox(height: 24),
-            Row(
-              spacing: 8,
+        child: FutureBuilder<HouseholdSourcesStatus>(
+          future: _status,
+          builder: (context, snapshot) {
+            final status = snapshot.data;
+            final String title;
+            String? body;
+            Widget? buttons;
+            if (widget.joining) {
+              title = status == null
+                  ? 'Turn On Household Sources?'
+                  : status.householdInUse
+                  ? 'Join Household Sources?'
+                  : 'Start Household Sources?';
+              if (status != null) {
+                body = status.householdInUse
+                    ? "Your sources are added to the household list. Where both have a source with the same name, the household's is kept. Your own list is kept in case you turn this off."
+                    : 'Your ${_sources(status.ownSourceCount)} become the household list. Other profiles can turn on Household Sources to share it. Your own list is kept in case you turn this off.';
+                buttons = Row(
+                  spacing: 8,
+                  children: [
+                    Expanded(child: cancel),
+                    Expanded(
+                      child: DialogButton(
+                        label: status.householdInUse ? 'Join' : 'Turn On',
+                        primary: true,
+                        busy: _saving == 'join',
+                        onPressed: busy ? null : () => _confirm(null),
+                      ),
+                    ),
+                  ],
+                );
+              }
+            } else {
+              title = 'Stop using Household Sources?';
+              if (status != null) {
+                final joined = ShowPayloadHelper.formatDate(
+                  status.householdJoinedAt,
+                );
+                body = [
+                  if (joined != null)
+                    'You joined Household Sources on $joined.',
+                  _comparison(status),
+                  if (!status.householdInUse)
+                    'No other profile uses the household list, so it will be deleted.',
+                ].join(' ');
+                buttons = Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 8,
+                  children: [
+                    DialogButton(
+                      label: status.ownSourceCount > 0
+                          ? 'Restore my old sources'
+                          : 'Start with no sources',
+                      primary: true,
+                      busy: _saving == 'restore',
+                      onPressed: busy ? null : () => _confirm('restore'),
+                    ),
+                    DialogButton(
+                      label: 'Copy the household sources',
+                      busy: _saving == 'copy',
+                      onPressed: busy ? null : () => _confirm('copy'),
+                    ),
+                    cancel,
+                  ],
+                );
+              }
+            }
+            return Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Expanded(
-                  child: DialogButton(
-                    label: 'Cancel',
-                    onPressed: _saving
-                        ? null
-                        : () => Navigator.of(context).pop(),
+                Container(
+                  width: 48,
+                  height: 48,
+                  margin: const EdgeInsets.only(bottom: 16),
+                  decoration: BoxDecoration(
+                    color: palette.accentTint,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Icon(
+                    Icons.home_outlined,
+                    size: 22,
+                    color: palette.onAccentTint,
                   ),
                 ),
-                Expanded(
-                  child: DialogButton(
-                    label: enable ? 'Enable' : 'Disable',
-                    primary: true,
-                    busy: _saving,
-                    onPressed: _saving ? null : _confirm,
+                Text(
+                  title,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w900,
+                    color: palette.text,
                   ),
                 ),
+                if (body != null) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    body,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 14,
+                      height: 1.625,
+                      color: palette.textSecondary,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 24),
+                buttons ??
+                    (snapshot.hasError
+                        ? cancel
+                        : const Padding(
+                            padding: EdgeInsets.only(bottom: 8),
+                            child: CircularProgressIndicator(),
+                          )),
               ],
-            ),
-          ],
+            );
+          },
         ),
       ),
     );

@@ -16,6 +16,8 @@ const { db } = await import("../db");
 const profilesRoutes = (await import("../routes/profiles")).default;
 const sourcesRoutes = (await import("../routes/sources")).default;
 const syncRoutes = (await import("../routes/sync")).default;
+const dataIORoutes = (await import("../routes/dataIO")).default;
+const { computeIntegrityHash } = await import("../integrityHash");
 const { applyMigrations, buildBaseSchema } = await import("../../database-migrations");
 
 const HOUSEHOLD = "__household__";
@@ -115,7 +117,7 @@ function setting(profileId: string) {
 async function withApp(run: (api: Api) => Promise<void>) {
   const app = express();
   app.use(express.json());
-  [profilesRoutes, sourcesRoutes, syncRoutes].forEach((route) => app.use(route));
+  [profilesRoutes, sourcesRoutes, syncRoutes, dataIORoutes].forEach((route) => app.use(route));
   const server = await new Promise<import("node:http").Server>((resolve) => {
     const listener = app.listen(0, "127.0.0.1", () => resolve(listener));
   });
@@ -208,7 +210,10 @@ class Api {
     return this.send("GET", `/api/sync/pull?${query}`, profileId);
   }
 
-  /** What [deviceId] pulls: each operation as "action name" (or id for a delete). */
+  /**
+   * What [deviceId] pulls: each operation as "action name" (or id for a
+   * delete), and a join or leave as "join" or "leave".
+   */
   async pulled(profileId: string, deviceId: string, scope?: "household") {
     const response = await this.pull(profileId, deviceId, scope);
     assert.equal(response.status, 200);
@@ -216,9 +221,19 @@ class Api {
     return {
       cursor: body.cursor as number,
       snapshotRequired: body.snapshotRequired as boolean,
-      changes: (body.operations as Array<{ action: string; entityId: string; payload: any }>).map(
-        (operation) =>
-          `${operation.action} ${operation.action === "delete" ? operation.entityId : operation.payload.name}`,
+      changes: (
+        body.operations as Array<{
+          entityType: string;
+          action: string;
+          entityId: string;
+          payload: any;
+        }>
+      ).map((operation) =>
+        operation.entityType === "profile"
+          ? operation.payload.useHouseholdSources
+            ? "join"
+            : "leave"
+          : `${operation.action} ${operation.action === "delete" ? operation.entityId : operation.payload.name}`,
       ),
     };
   }
@@ -533,9 +548,10 @@ test("changes to the household list are logged under it, for every profile using
       "create Peacock",
     ]);
 
-    // None of it is in either profile's own log.
-    assert.deepEqual((await api.pulled(jo, "jo-phone")).changes, []);
-    assert.deepEqual((await api.pulled(sid, "sid-phone")).changes, []);
+    // None of it is in either profile's own log, which has only the join,
+    // for the profile's devices to switch lists.
+    assert.deepEqual((await api.pulled(jo, "jo-phone")).changes, ["join"]);
+    assert.deepEqual((await api.pulled(sid, "sid-phone")).changes, ["join"]);
   });
 });
 
@@ -553,7 +569,7 @@ test("a profile that doesn't use the household list cannot sync it", async () =>
     assert.equal(pushed.applied, 0);
     assert.equal(pushed.errors.length, 1);
     assert.deepEqual(Object.keys(list(HOUSEHOLD)), ["Netflix"]);
-    assert.equal(count("SELECT COUNT(*) AS n FROM sync_operations"), 0);
+    assert.equal(count("SELECT COUNT(*) AS n FROM sync_operations WHERE entityType = 'source'"), 0);
 
     assert.equal((await api.pull(pat, "pat-phone", "household")).status, 409);
     assert.equal((await api.snapshot(pat, "household")).status, 409);
@@ -589,7 +605,7 @@ test("the household log takes only household source changes", async () => {
     });
     assert.equal((await own.json()).errors.length, 1);
     assert.deepEqual(list(HOUSEHOLD), {});
-    assert.equal(count("SELECT COUNT(*) AS n FROM sync_operations"), 0);
+    assert.equal(count("SELECT COUNT(*) AS n FROM sync_operations WHERE entityType = 'source'"), 0);
   });
 });
 
@@ -698,6 +714,15 @@ test("Search for Matches is the profile's, from the web app or a device", async 
     assert.equal(patched.status, 200);
     assert.equal((await patched.json()).searchForMatches, 0);
     assert.equal(setting(sid).searchForMatches, 1);
+    // Logged, so Jo's devices pull it.
+    const logged = await (await api.pull(jo, "jo-phone")).json();
+    assert.deepEqual(
+      logged.operations.map(
+        (operation: { payload: { searchForMatches?: boolean } }) =>
+          operation.payload.searchForMatches,
+      ),
+      [false],
+    );
 
     const pushed = await api.pushProfileChange(jo, {
       searchForMatches: true,
@@ -772,4 +797,222 @@ test("the migration gives every profile the account's settings", () => {
   );
   // The household list exists only while a profile uses it.
   assert.deepEqual(own.prepare("SELECT id FROM sources").all(), [{ id: "o" }]);
+});
+
+// Backups (the "Backups" section of docs/backlog/household-sources.md).
+
+async function exportProfile(api: Api, profileId: string): Promise<Record<string, any>> {
+  const response = await api.send("GET", "/api/export?type=all", profileId);
+  assert.equal(response.status, 200);
+  return response.json();
+}
+
+/** [backup] with [changes], hashed again as an export would be. */
+function edited(backup: Record<string, any>, changes: Record<string, unknown>) {
+  const { integrityHash: _old, ...rest } = { ...backup, ...changes };
+  void _old;
+  return { ...rest, integrityHash: computeIntegrityHash(rest) };
+}
+
+async function restore(
+  api: Api,
+  profileId: string,
+  backup: Record<string, any>,
+  strategy: "replace" | "additive",
+) {
+  const response = await api.send("POST", "/api/import", profileId, { backup, strategy });
+  assert.equal(response.status, 200, await response.clone().text());
+}
+
+test("a profile backup carries the household list it uses and its own", async () => {
+  await withApp(async (api) => {
+    const jo = await api.createProfile("Jo");
+    seedSources(jo, [{ name: "Netflix" }]);
+    await api.join(jo);
+    seedSources(jo, [{ name: "Old" }]);
+
+    const backup = await exportProfile(api, jo);
+
+    assert.equal(backup.profile.useHouseholdSources, 1);
+    assert.equal(backup.profile.searchForMatches, 1);
+    assert.deepEqual(
+      backup.sources.map((s: { name: string }) => s.name),
+      ["Netflix"],
+    );
+    assert.deepEqual(backup.ownSources.map((s: { name: string }) => s.name).sort(), [
+      "Netflix",
+      "Old",
+    ]);
+    assert.deepEqual(backup.settings, { showRecommendations: true });
+
+    await api.leave(jo, "restore");
+    const own = await exportProfile(api, jo);
+    assert.equal(own.profile.useHouseholdSources, 0);
+    assert.equal(own.ownSources, undefined);
+  });
+});
+
+test("a Replace keeps the target's list and restores each list the backup has", async () => {
+  await withApp(async (api) => {
+    const jo = await api.createProfile("Jo");
+    seedSources(jo, [{ name: "Max" }, { name: "HBO", alias: "Max" }]);
+    await api.join(jo);
+    seedSources(jo, [{ name: "Old" }]);
+    const backup = await exportProfile(api, jo);
+
+    // Into a profile using the household list: both lists.
+    seedSources(HOUSEHOLD, [{ name: "Later" }]);
+    db.prepare("DELETE FROM sources WHERE profileId = ? AND name = 'Old'").run(jo);
+    const before = householdGeneration();
+    await restore(api, jo, backup, "replace");
+    assert.deepEqual(Object.keys(list(HOUSEHOLD)), ["HBO", "Max"]);
+    assert.deepEqual(list(HOUSEHOLD).HBO, { alias: "Max", providedBy: null });
+    assert.deepEqual(Object.keys(list(jo)), ["HBO", "Max", "Old"]);
+    assert.equal(householdGeneration(), before + 1);
+    assert.equal(setting(jo).useHouseholdSources, 1);
+
+    // Into a profile using its own list: its own list only.
+    const pat = await api.createProfile("Pat");
+    await api.leave(pat, "restore");
+    seedSources(pat, [{ name: "Pat's" }]);
+    await restore(api, pat, backup, "replace");
+    assert.deepEqual(Object.keys(list(pat)), ["HBO", "Max", "Old"]);
+    assert.deepEqual(Object.keys(list(HOUSEHOLD)), ["HBO", "Max"]);
+    assert.equal(setting(pat).useHouseholdSources, 0);
+  });
+});
+
+test("a backup from before profiles chose restores its list into a profile's own", async () => {
+  await withApp(async (api) => {
+    const jo = await api.createProfile("Jo");
+    seedSources(jo, [{ name: "Netflix" }]);
+    await api.join(jo);
+    const exported = await exportProfile(api, jo);
+    const { ownSources: _own, ...rest } = exported;
+    void _own;
+    const old = edited(
+      { ...rest, profile: { ...exported.profile, useHouseholdSources: undefined } },
+      { settings: { householdSources: true, enableAI: false, showRecommendations: true } },
+    );
+
+    const pat = await api.createProfile("Pat");
+    await api.leave(pat, "restore");
+    await restore(api, pat, old, "replace");
+    assert.deepEqual(Object.keys(list(pat)), ["Netflix"]);
+
+    // A profile using the household list keeps its own as it was.
+    seedSources(jo, [{ name: "Kept" }]);
+    await restore(api, jo, old, "replace");
+    assert.deepEqual(Object.keys(list(HOUSEHOLD)), ["Netflix"]);
+    assert.ok("Kept" in list(jo));
+  });
+});
+
+test("a Merge adds to each list the target uses", async () => {
+  await withApp(async (api) => {
+    const jo = await api.createProfile("Jo");
+    seedSources(jo, [{ name: "Netflix" }]);
+    await api.join(jo);
+    seedSources(jo, [{ name: "Old" }]);
+    const backup = await exportProfile(api, jo);
+    db.prepare("DELETE FROM sources").run();
+    seedSources(HOUSEHOLD, [{ name: "netflix" }, { name: "Hulu" }]);
+
+    await restore(api, jo, backup, "additive");
+
+    assert.deepEqual(Object.keys(list(HOUSEHOLD)), ["Hulu", "netflix"]);
+    assert.deepEqual(Object.keys(list(jo)), ["Netflix", "Old"]);
+  });
+});
+
+test("Search for Matches comes from the backup on Replace, and stays on a Merge", async () => {
+  await withApp(async (api) => {
+    const jo = await api.createProfile("Jo");
+    await api.send("PATCH", `/api/profiles/${jo}`, jo, { searchForMatches: false });
+    const off = await exportProfile(api, jo);
+    await api.send("PATCH", `/api/profiles/${jo}`, jo, { searchForMatches: true });
+
+    await restore(api, jo, off, "additive");
+    assert.equal(setting(jo).searchForMatches, 1);
+
+    await restore(api, jo, off, "replace");
+    assert.equal(setting(jo).searchForMatches, 0);
+    // Logged, so the profile's devices pull it.
+    const pulled = await (await api.pull(jo, "jo-phone")).json();
+    assert.deepEqual(
+      pulled.operations.map(
+        (operation: { payload: { searchForMatches?: boolean } }) =>
+          operation.payload.searchForMatches,
+      ),
+      [false, true, false],
+    );
+
+    // From before profiles had it: the account's setting.
+    const old = edited(off, {
+      profile: { ...off.profile, searchForMatches: undefined },
+      settings: { enableAI: true, showRecommendations: true },
+    });
+    await restore(api, jo, old, "replace");
+    assert.equal(setting(jo).searchForMatches, 1);
+  });
+});
+
+test("a full backup restores each profile's settings, and an older one the account's", async () => {
+  await withApp(async (api) => {
+    const jo = await api.createProfile("Jo");
+    const sid = await api.createProfile("Sid");
+    seedSources(jo, [{ name: "Netflix" }]);
+    await api.join(jo);
+    await api.send("PATCH", `/api/profiles/${sid}`, sid, { searchForMatches: false });
+    const response = await api.send("GET", "/api/export?type=full", jo);
+    const full = await response.json();
+    const joinedAt = setting(jo).householdJoinedAt;
+
+    await restore(api, jo, full, "replace");
+    assert.deepEqual(setting(jo), {
+      useHouseholdSources: 1,
+      householdJoinedAt: joinedAt,
+      searchForMatches: 1,
+    });
+    assert.deepEqual(setting(sid), {
+      useHouseholdSources: 0,
+      householdJoinedAt: null,
+      searchForMatches: 0,
+    });
+    assert.deepEqual(Object.keys(list(HOUSEHOLD)), ["Netflix"]);
+
+    // From before profiles chose: every profile shares, and none searches.
+    const strip = ({
+      useHouseholdSources: _u,
+      householdJoinedAt: _j,
+      searchForMatches: _s,
+      ...p
+    }: any) => p;
+    const old = edited(full, {
+      profiles: full.profiles.map(strip),
+      accountSettings: [
+        { accountId: "local", key: "householdSources", value: "true", updatedAt: 1 },
+        { accountId: "local", key: "enableAI", value: "false", updatedAt: 1 },
+      ],
+    });
+    await restore(api, jo, old, "replace");
+    for (const id of [jo, sid]) {
+      assert.equal(setting(id).useHouseholdSources, 1);
+      assert.equal(setting(id).householdJoinedAt, full.exportedAt);
+      assert.equal(setting(id).searchForMatches, 0);
+    }
+    assert.equal(
+      count(
+        "SELECT COUNT(*) AS n FROM account_settings WHERE key IN ('householdSources', 'enableAI')",
+      ),
+      0,
+    );
+
+    // A household list nobody uses is not kept.
+    const unused = edited(full, {
+      profiles: full.profiles.map((p: any) => ({ ...p, useHouseholdSources: 0 })),
+    });
+    await restore(api, jo, unused, "replace");
+    assert.deepEqual(list(HOUSEHOLD), {});
+  });
 });

@@ -19,6 +19,7 @@ class SyncClient {
     required this.authTokenProvider,
     required this.accountIdProvider,
     required this.profileIdProvider,
+    this.household = false,
   });
 
   /// A client for a test's fake server at [baseUrl].
@@ -30,6 +31,7 @@ class SyncClient {
     required Future<String?> Function() authTokenProvider,
     required Future<String> Function() accountIdProvider,
     required Future<String?> Function() profileIdProvider,
+    bool household = false,
   }) : this(
          // A test-only constructor building on another.
          // ignore: invalid_use_of_visible_for_testing_member
@@ -38,6 +40,7 @@ class SyncClient {
          authTokenProvider: authTokenProvider,
          accountIdProvider: accountIdProvider,
          profileIdProvider: profileIdProvider,
+         household: household,
        );
 
   final ServerClient _server;
@@ -45,6 +48,12 @@ class SyncClient {
   final Future<String?> Function() authTokenProvider;
   final Future<String> Function() accountIdProvider;
   final Future<String?> Function() profileIdProvider;
+
+  /// Whether the sync requests ([registerDevice], [updateCursor],
+  /// [fetchSnapshot], [pushOperations] and [pullOperations]) are for the
+  /// household source list's log rather than the profile's. They still act
+  /// as the profile, which must use the household list.
+  final bool household;
 
   http.Client get _httpClient => _server.httpClient;
 
@@ -66,9 +75,13 @@ class SyncClient {
     return _server.uri(path).replace(queryParameters: query);
   }
 
+  /// A sync request's address, naming the household log when it is for it.
+  Uri _syncUri(String path, [Map<String, String>? query]) =>
+      _uri(path, {...?query, if (household) 'scope': 'household'});
+
   Future<void> registerDevice({required String name}) async {
     final response = await _httpClient.post(
-      _uri('/api/sync/devices'),
+      _syncUri('/api/sync/devices'),
       headers: await _headers(),
       body: jsonEncode({'deviceId': deviceId, 'name': name}),
     );
@@ -132,17 +145,18 @@ class SyncClient {
 
   Future<void> updateCursor({required int cursor}) async {
     final response = await _httpClient.patch(
-      _uri('/api/sync/devices/$deviceId/cursor'),
+      _syncUri('/api/sync/devices/$deviceId/cursor'),
       headers: await _headers(),
       body: jsonEncode({'cursor': cursor}),
     );
     _expectSuccess(response);
   }
 
-  /// The profile's current rows, cursor and generations, read together.
+  /// The log's current rows, cursor and generations, read together. The
+  /// household log's rows are its sources alone.
   Future<ProfileSnapshot> fetchSnapshot() async {
     final response = await _httpClient.get(
-      _uri('/api/sync/snapshot'),
+      _syncUri('/api/sync/snapshot'),
       headers: await _headers(),
     );
     final snapshot = ProfileSnapshot.fromJson(_expectSuccess(response));
@@ -158,13 +172,10 @@ class SyncClient {
   /// Adds the profile this client acts as to the server, with [operations]
   /// (everything queued for it) and this device's record, in one step.
   /// [profile] is the profile's id, name, picture and origin.
-  /// [householdSourcesGeneration] is the household list's generation this
-  /// device last synced against, checked as for a push.
   Future<AddProfileResponse> addProfile({
     required Map<String, Object?> profile,
     required List<SyncOperation> operations,
     String? deviceName,
-    int? householdSourcesGeneration,
   }) async {
     final response = await _httpClient.post(
       _uri('/api/sync/profiles'),
@@ -173,7 +184,6 @@ class SyncClient {
         'deviceId': deviceId,
         'deviceName': ?deviceName,
         'profile': profile,
-        'generations': {'householdSources': ?householdSourcesGeneration},
         'operations': operations
             .map((operation) => operation.toJson())
             .toList(),
@@ -230,8 +240,8 @@ class SyncClient {
 
   /// [profileGeneration] and [householdSourcesGeneration] are the
   /// generations this device last synced against; the server refuses the
-  /// changes for a scope whose generation differs. Left out, that scope is
-  /// not checked.
+  /// changes if the log's (the profile's, or the household list's for a
+  /// household client) differs. Left out, it is not checked.
   Future<SyncPushResponse> pushOperations({
     required List<SyncOperation> operations,
     required int cursor,
@@ -240,7 +250,7 @@ class SyncClient {
     int? householdSourcesGeneration,
   }) async {
     final response = await _httpClient.post(
-      _uri('/api/sync/push'),
+      _syncUri('/api/sync/push'),
       headers: await _headers(),
       body: jsonEncode({
         'deviceId': deviceId,
@@ -273,7 +283,7 @@ class SyncClient {
     if (limit != null) query['limit'] = '$limit';
 
     final response = await _httpClient.get(
-      _uri('/api/sync/pull', query),
+      _syncUri('/api/sync/pull', query),
       headers: await _headers(),
     );
     final payload = _expectSuccess(response);
@@ -287,42 +297,6 @@ class SyncClient {
     );
     final payload = _expectSuccess(response);
     return payload['updatedCount'] as int? ?? 0;
-  }
-
-  /// The server's account-level settings, such as whether it shares one
-  /// household source list.
-  Future<Map<String, Object?>> fetchAccountSettings() async {
-    final response = await _httpClient.get(
-      _uri('/api/account-settings'),
-      headers: await _headers(),
-    );
-    return _expectSuccess(response);
-  }
-
-  Future<List<Map<String, Object?>>> fetchSources() async {
-    final response = await _httpClient.get(
-      _uri('/api/sources'),
-      headers: await _headers(),
-    );
-    final decoded = _decodeJsonResponse(response, expectedPath: '/api/sources');
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      final message = decoded is Map<String, Object?>
-          ? decoded['error'] as String? ??
-                response.reasonPhrase ??
-                'Request failed'
-          : response.reasonPhrase ?? 'Request failed';
-      throw SyncClientException(message, response.statusCode);
-    }
-    if (decoded is! List<dynamic>) {
-      throw SyncClientException(
-        'Invalid JSON list returned from /api/sources',
-        response.statusCode,
-      );
-    }
-    return decoded
-        .whereType<Map<String, dynamic>>()
-        .map((row) => row.cast<String, Object?>())
-        .toList();
   }
 
   /// Sends shows to household members. The send carries [shows] as they
@@ -497,6 +471,7 @@ class SyncClient {
         message,
         response.statusCode,
         profileNotFound: payload['profileNotFound'] == true,
+        householdSourcesNotUsed: payload['householdSourcesNotUsed'] == true,
       );
     }
     return payload;
@@ -525,6 +500,7 @@ class SyncClientException implements Exception {
     this.message,
     this.statusCode, {
     this.profileNotFound = false,
+    this.householdSourcesNotUsed = false,
   });
 
   final String message;
@@ -533,6 +509,10 @@ class SyncClientException implements Exception {
   /// The server has no profile with the id this device synced as, for
   /// example because it was deleted there.
   final bool profileNotFound;
+
+  /// The server refused the household log because the profile does not
+  /// use the household source list there.
+  final bool householdSourcesNotUsed;
 
   @override
   String toString() => 'SyncClientException($statusCode): $message';

@@ -20,6 +20,7 @@ class HomeSnapshot {
     required this.session,
     required this.useHouseholdSources,
     required this.searchForMatchesWhenAddingShows,
+    this.holdsHouseholdList = false,
     this.rejectedSyncReport,
     this.keptOnDevice = false,
     this.collisionsToDecide = 0,
@@ -41,6 +42,10 @@ class HomeSnapshot {
   final SessionBootstrapResult session;
   final bool useHouseholdSources;
   final bool searchForMatchesWhenAddingShows;
+
+  /// This device holds the household source list, so the active profile
+  /// can join or leave it offline.
+  final bool holdsHouseholdList;
   final RejectedSyncReport? rejectedSyncReport;
 
   /// The web build in a browser tab was told to stay there (Use MyTV in this

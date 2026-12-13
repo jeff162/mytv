@@ -7,9 +7,6 @@
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:mytv_flutter/src/shows/show_status.dart';
-import 'package:mytv_flutter/src/shows/title_identity.dart';
-
 import 'support.dart';
 
 void main() {
@@ -173,14 +170,15 @@ void main() {
 
     // Scenario 12 in docs/sync-scenarios.md.
     test(
-      'household sources stay apart until the device opts in, then are shared',
+      'a profile keeps its own sources until it joins the household list',
       () async {
         final otherId = await web.createProfile('Household other');
         final profileId = await web.createProfile('Household device');
         await web.setHouseholdSources(otherId, false);
+        await web.setHouseholdSources(profileId, false);
         await web.addSource(otherId, name: 'Netflix');
         await web.addSource(otherId, name: 'Max');
-        // From the other profile's list.
+        // The household list starts from the other profile's.
         await web.setHouseholdSources(otherId, true);
         final household = <String, Map<String, Object?>>{
           'Netflix': expectedSource(),
@@ -202,34 +200,22 @@ void main() {
             suspendedAt: null,
           );
         }
-        await device.showEdits.createShow(
-          title: 'Severance',
-          service: null,
-          status: ShowStatus.watching,
-          mediaType: MediaType.tv,
-          payloadUpdates: const {'currentSeason': 1, 'currentEpisode': 0},
-        );
         await device.sync();
-
-        // Shows sync, but the device's sources are its own.
-        expect((await web.shows(profileId)).keys, ['Severance']);
-        expect(await device.sources(), {
+        final own = {
           'Netflix': expectedSource(),
           'Antenna': expectedSource(type: 'ota'),
-        }, reason: 'Flutter sources before opting in');
-        expect(
-          await web.sources(profileId),
-          household,
-          reason: 'household sources before the device opts in',
-        );
+        };
+        expect(await device.sources(), own, reason: 'Flutter, own list');
+        expect(await web.sources(profileId), own, reason: 'web, own list');
+        expect(await web.sources(otherId), household, reason: 'household');
 
-        // Same-name sources become the household's, the household's others
-        // come down, and the device's own go up.
-        await device.useHouseholdSources();
-        await device.sync();
+        // Same-name sources become the household's and the others are
+        // added to it.
+        await device.setHouseholdSources(true);
         household['Antenna'] = expectedSource(type: 'ota');
         expect(await device.sources(), household, reason: 'Flutter sources');
-        expect(await web.sources(otherId), household, reason: 'web sources');
+        expect(await web.sources(profileId), household, reason: 'web sources');
+        expect(await web.sources(otherId), household, reason: 'other profile');
         expect(
           (await device.source('Netflix')).id,
           await web.sourceId(otherId, 'Netflix'),
@@ -256,6 +242,17 @@ void main() {
         await device.sync();
         expect(await web.sources(otherId), household, reason: 'web sources');
         expect(await device.sources(), household, reason: 'Flutter sources');
+
+        // Leaving brings back the profile's old list, and the household
+        // list stays with the other profile.
+        await device.setHouseholdSources(false);
+        expect(await device.sources(), own, reason: 'Flutter, own list again');
+        expect(
+          await web.sources(profileId),
+          own,
+          reason: 'web, own list again',
+        );
+        expect(await web.sources(otherId), household, reason: 'household kept');
       },
     );
 

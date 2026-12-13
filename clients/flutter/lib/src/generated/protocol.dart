@@ -6,7 +6,7 @@
 /// The API protocol this build speaks, sent on every request
 /// (src/lib/protocol.ts says when the version goes up).
 abstract final class ApiProtocol {
-  static const version = 1;
+  static const version = 2;
   static const header = "x-mytv-protocol";
 
   /// As shared/protocol.json holds it, for the test that checks this file

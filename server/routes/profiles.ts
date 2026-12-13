@@ -17,6 +17,7 @@ import {
 import { buildUpdateClause, PROFILE_UPDATABLE_COLUMNS } from "../updateClause";
 import type { ProfileRow, RecommendationRow, ShowRow } from "../db/types";
 import { deleteProfileRows } from "../services/profileDeletion";
+import { recordServerSyncOperation } from "../services/syncLog";
 import {
   insertProfile,
   PUBLIC_PROFILE_COLUMNS,
@@ -33,6 +34,17 @@ import {
 } from "../services/householdSources";
 
 const router = apiRouter();
+
+// A profile row's changed columns as a sync operation carries them: the
+// settings as true or false, as a device sends them.
+function syncPayload(changes: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(changes).map(([key, value]) => [
+      key,
+      key === "searchForMatches" ? value === 1 : value,
+    ]),
+  );
+}
 
 router.get("/api/profiles", authMiddleware, (req: AuthedRequest, res) => {
   const profiles = db
@@ -96,6 +108,16 @@ router.patch("/api/profiles/:id", authMiddleware, (req: AuthedRequest, res) => {
   if (built) {
     db.prepare(`UPDATE profiles SET ${built.setClause} WHERE id = ?`).run(...built.values, id);
     recordFieldEdits(id, "profile", id, Object.keys(kept), editedAt);
+    // Logged as a device's edit would be, so the profile's devices pull it.
+    recordServerSyncOperation({
+      accountId: req.accountId!,
+      profileId: id,
+      entityType: "profile",
+      entityId: id,
+      action: "update",
+      payload: { id, ...syncPayload(kept), updatedAt: editedAt },
+      createdAt: editedAt,
+    });
   }
 
   const updated = db.prepare(`SELECT ${PUBLIC_PROFILE_COLUMNS} FROM profiles WHERE id = ?`).get(id);
@@ -136,9 +158,29 @@ router.put("/api/profiles/:id/household-sources", authMiddleware, (req: AuthedRe
   if (!change) return res.status(400).json({ error: "useHouseholdSources is required." });
   if ("error" in change) return res.status(400).json({ error: change.error });
 
-  const result = db.transaction(() =>
-    applyHouseholdSourcesChange(accountId, id, change, Date.now()),
-  )();
+  const editedAt = Date.now();
+  const result = db.transaction(() => {
+    const applied = applyHouseholdSourcesChange(accountId, id, change, editedAt);
+    // Logged as a device's join or leave would be, so the profile's devices
+    // pull it and switch lists.
+    if (applied.ok && !applied.stale) {
+      recordServerSyncOperation({
+        accountId,
+        profileId: id,
+        entityType: "profile",
+        entityId: id,
+        action: "update",
+        payload: {
+          id,
+          useHouseholdSources: change.useHouseholdSources,
+          householdLeave: change.householdLeave,
+          updatedAt: editedAt,
+        },
+        createdAt: editedAt,
+      });
+    }
+    return applied;
+  })();
   if (!result.ok) return res.status(400).json({ error: result.error });
   res.json(db.prepare(`SELECT ${PUBLIC_PROFILE_COLUMNS} FROM profiles WHERE id = ?`).get(id));
 });

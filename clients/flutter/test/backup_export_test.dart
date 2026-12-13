@@ -26,8 +26,6 @@ void main() {
         profiles: const [],
         activeProfileId: profile['id'] as String,
         accountSettings: AccountSettingsSnapshot(
-          householdSources: settings['householdSources'] as bool,
-          enableAI: settings['enableAI'] as bool,
           showRecommendations: settings['showRecommendations'] as bool,
         ),
       ),
@@ -37,6 +35,9 @@ void main() {
         initials: profile['initials'] as String?,
         color: profile['color'] as String?,
         originKind: profile['originKind'] as String,
+        useHouseholdSources: profile['useHouseholdSources'] as bool,
+        householdJoinedAt: profile['householdJoinedAt'] as int?,
+        searchForMatches: profile['searchForMatches'] as bool,
       ),
       schemaVersion: device['schemaVersion'] as int,
       exportedAt: fixture['exportedAt'] as int,
@@ -137,6 +138,56 @@ void main() {
       canonicalJson({'a': 4, 'b': 0}),
     );
     expect(canonicalJson({'a': 4.5}), '{"a":4.5}');
+  });
+
+  test('a profile using the household list carries its own list too', () async {
+    final base = input();
+    DeviceBackupInput sharing(List<LocalSource> own) => DeviceBackupInput(
+      session: base.session,
+      profile: base.profile.copyWith(
+        useHouseholdSources: true,
+        householdJoinedAt: () => 1700000000000,
+      ),
+      shows: base.shows,
+      sources: base.sources,
+      ownSources: own,
+      recommendations: base.recommendations,
+      contacts: base.contacts,
+      recommenders: base.recommenders,
+      schemaVersion: base.schemaVersion,
+      exportedAt: base.exportedAt,
+    );
+    final own = [
+      const LocalSource(
+        id: 'own-1',
+        profileId: 'profile-1',
+        name: 'Old',
+        type: 'streaming',
+        isActive: true,
+        updatedAt: 1000,
+      ),
+    ];
+
+    final backup = await buildDeviceBackup(
+      DeviceBackupKind.profile,
+      sharing(own),
+    );
+    expect((backup['profile'] as Map)['useHouseholdSources'], 1);
+    expect((backup['profile'] as Map)['householdJoinedAt'], 1700000000000);
+    expect(backup['sources'], expected['profile']['sources']);
+    expect(
+      [
+        for (final row in (backup['ownSources'] as List).cast<Map>())
+          row['name'],
+      ],
+      ['Old'],
+    );
+
+    final showsOnly = await buildDeviceBackup(
+      DeviceBackupKind.showsOnly,
+      sharing(own),
+    );
+    expect(showsOnly.containsKey('ownSources'), isFalse);
   });
 
   test('a profile only on this device carries no server identity', () async {

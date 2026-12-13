@@ -10,6 +10,8 @@ import '../local/local_database.dart';
 import '../local/local_models.dart';
 import '../recommendations/recommender_rows.dart';
 import '../recommendations/share_bundle.dart';
+import '../session/session_bootstrap.dart';
+import '../session/session_models.dart';
 import '../shows/episode_marks.dart';
 import '../shows/show_payload_helper.dart';
 import '../shows/title_identity.dart';
@@ -157,6 +159,61 @@ Map<String, Object?>? _withMediaTypes(Map<String, Object?> backup) {
   };
 }
 
+/// A profile backup's source lists, as the server reads them
+/// (`backupSourceLists` in server/routes/dataIO.ts): `sources` is the list
+/// the profile used, the household's while it used that (its row's
+/// `useHouseholdSources`, or in a backup from before profiles chose, the
+/// account's `householdSources` setting), and `ownSources` is then its own.
+({List<Map<String, Object?>>? own, List<Map<String, Object?>>? household})
+backupSourceLists(Map<String, Object?> backup) {
+  final sources = _list(backup['sources']);
+  final profile = backup['profile'];
+  final flag = profile is Map ? profile['useHouseholdSources'] : null;
+  final settings = backup['settings'];
+  final shared = flag == null
+      ? settings is Map && settings['householdSources'] == true
+      : flag == true || flag == 1;
+  if (!shared) return (own: sources, household: null);
+  return (
+    own: backup['ownSources'] is List ? _list(backup['ownSources']) : null,
+    household: sources,
+  );
+}
+
+/// Where a restore writes each of the backup's lists, keeping the target's
+/// choice of list, as the server's `restoreSourceLists`: the own list into
+/// the profile's, the household list into the household's when the target
+/// uses it. A target using its own list takes the household list when the
+/// backup has no own list.
+List<(String, List<Map<String, Object?>>)> restoreSourceLists(
+  ({List<Map<String, Object?>>? own, List<Map<String, Object?>>? household})
+  lists, {
+  required bool targetUsesHousehold,
+  required String profileId,
+}) {
+  if (!targetUsesHousehold) {
+    final own = lists.own ?? lists.household;
+    return [if (own != null) (profileId, own)];
+  }
+  return [
+    if (lists.own case final own?) (profileId, own),
+    if (lists.household case final household?)
+      (householdSourceScopeId, household),
+  ];
+}
+
+/// A backup's Search for Matches, as the server's `backupSearchForMatches`:
+/// the profile row's, or in a backup from before profiles had it, the
+/// account's `enableAI` setting.
+bool? backupSearchForMatches(Map<String, Object?> backup) {
+  final profile = backup['profile'];
+  final flag = profile is Map ? profile['searchForMatches'] : null;
+  if (flag != null) return flag == true || flag == 1;
+  final settings = backup['settings'];
+  final enableAI = settings is Map ? settings['enableAI'] : null;
+  return enableAI is bool ? enableAI : null;
+}
+
 /// What a merge added or changed, for the message afterwards.
 class BackupMergeResult {
   const BackupMergeResult({
@@ -183,6 +240,8 @@ class BackupMergeResult {
 ///   by row id, then by title (`_matchHandEnteredShows`).
 /// - Sources match by name, ignoring case, and the profile's own wins.
 ///   "Same as" / "Provided by" links follow their source to its id here.
+///   Each of the backup's lists goes to the list here that
+///   [restoreSourceLists] picks.
 /// - Recommendations match by TMDB id, friends by name ignoring case;
 ///   matches are skipped.
 /// - Recommender rows follow their show, recommendation and friend to the
@@ -205,7 +264,20 @@ Future<BackupMergeResult> mergeBackupIntoProfile({
   final (showsAdded, showsUpdated) = await writer.mergeShows(
     _list(backup['shows']),
   );
-  final sourcesAdded = await writer.mergeSources(_list(backup['sources']));
+  final profile = await SessionBootstrapService.storedProfile(
+    database,
+    profileId,
+  );
+  var sourcesAdded = 0;
+  if (backup['type'] != DeviceBackupKind.showsOnly.type) {
+    for (final (scopeId, rows) in restoreSourceLists(
+      backupSourceLists(backup),
+      targetUsesHousehold: profile?.useHouseholdSources ?? false,
+      profileId: profileId,
+    )) {
+      sourcesAdded += await writer.mergeSources(rows, scopeId);
+    }
+  }
   final recommendationsAdded = await writer.mergeRecommendations(
     _list(backup['recommendations']),
   );
@@ -275,7 +347,8 @@ Future<RecommendationImportResult> importBackupAsRecommendations({
 /// same result by `expectedReplace` in `test/fixtures/backup-merge.json`:
 /// a shows-only backup replaces the shows, a complete one also the
 /// sources, recommendations and friends. Received records and the
-/// profile's name and picture are left alone.
+/// profile's name and picture are left alone. The caller sets Search for
+/// Matches from [backupSearchForMatches], as the server's Replace does.
 ///
 /// The profile has never synced, or has stopped, so nothing needs
 /// deleting elsewhere: the removed rows' queued changes are dropped, and
@@ -581,9 +654,14 @@ class _MergeWriter {
     await _enqueue('show', show.id, 'update', operation);
   }
 
-  Future<int> mergeSources(List<Map<String, Object?>> rows) async {
+  /// Merges [rows] into the list kept under [scopeId]: the profile's own,
+  /// or the household's.
+  Future<int> mergeSources(
+    List<Map<String, Object?>> rows,
+    String scopeId,
+  ) async {
     final idByName = <String, String>{
-      for (final source in await database.getSources(profileId: profileId))
+      for (final source in await database.getSources(profileId: scopeId))
         _nameKey(source.name): source.id,
     };
     final known = idByName.values.toSet();
@@ -636,7 +714,7 @@ class _MergeWriter {
           ? ready
           : [for (final p in pending) (p.$1, p.$2, null, null)];
       for (final (row, id, sameAs, providedBy) in batch) {
-        await _addSource(row, id, sameAs, providedBy);
+        await _addSource(row, scopeId, id, sameAs, providedBy);
         known.add(id);
       }
       pending.removeWhere((p) => batch.any((b) => b.$2 == p.$2));
@@ -646,6 +724,7 @@ class _MergeWriter {
 
   Future<void> _addSource(
     Map<String, Object?> row,
+    String scopeId,
     String id,
     String? sameAs,
     String? providedBy,
@@ -659,7 +738,7 @@ class _MergeWriter {
     final updatedAt = ShowPayloadHelper.asIntValue(row['updatedAt']) ?? now;
     final payload = <String, Object?>{
       'id': id,
-      'profileId': profileId,
+      'profileId': scopeId,
       'name': name,
       'type': type,
       'isActive': isActive,
@@ -675,7 +754,7 @@ class _MergeWriter {
     await database.upsertSource(
       LocalSource(
         id: id,
-        profileId: profileId,
+        profileId: scopeId,
         name: name,
         type: type,
         isActive: isActive,
@@ -690,7 +769,7 @@ class _MergeWriter {
         rawJson: jsonEncode(payload),
       ),
     );
-    await _enqueue('source', id, 'create', payload);
+    await _enqueue('source', id, 'create', payload, queueId: scopeId);
   }
 
   /// The first recommendation with each TMDB title (`tmdbTitleKey`), as
@@ -961,12 +1040,13 @@ class _MergeWriter {
     String entityType,
     String entityId,
     String action,
-    Map<String, Object?> payload,
-  ) {
+    Map<String, Object?> payload, {
+    String? queueId,
+  }) {
     return database.enqueueOperation(
       LocalSyncQueueItem(
         operationId: uuid.v4(),
-        profileId: profileId,
+        profileId: queueId ?? profileId,
         entityType: entityType,
         entityId: entityId,
         action: action,

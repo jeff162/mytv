@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 
 import '../local/local_database.dart';
 import '../local/local_models.dart';
+import '../session/session_bootstrap.dart';
 import 'source_helper.dart';
 
 class SourceMutationService {
@@ -28,7 +29,12 @@ class SourceMutationService {
     required String? providedBySourceId,
     required int? suspendedAt,
   }) async {
-    final profileId = await profileIdProvider() ?? 'flutter-demo-profile';
+    // The list the profile uses: its own or the household's, under whose
+    // id the source is kept and its change is queued.
+    final profileId = await SessionBootstrapService.sourceScopeId(
+      database,
+      await profileIdProvider() ?? 'flutter-demo-profile',
+    );
     final now = DateTime.now().millisecondsSinceEpoch;
     final sourceId = _uuid.v4();
     final operationId = _uuid.v4();

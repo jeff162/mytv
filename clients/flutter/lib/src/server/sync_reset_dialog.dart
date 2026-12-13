@@ -94,6 +94,7 @@ class _SyncResetDialogState extends State<_SyncResetDialog> {
     final server = widget.serverName.isEmpty ? 'the server' : widget.serverName;
     final changes = widget.unsyncedChanges;
     final changesText = '$changes ${changes == 1 ? 'change' : 'changes'}';
+    // A null deviceLabel offers only the server's copy.
     final (title, body, deviceLabel, serverLabel) = switch (widget.prompt) {
       SyncResetPrompt.profileRestored => (
         'This profile was replaced on $server',
@@ -112,13 +113,14 @@ class _SyncResetDialogState extends State<_SyncResetDialog> {
         "Keep this device's copy",
         'Reload from server',
       ),
+      // The household list is shared, so this device's copy cannot be kept
+      // apart from it: leaving Household Sources keeps the profile's own.
       SyncResetPrompt.householdSourcesRestored => (
         'Household sources were replaced on $server',
-        'The source list shared by every profile on $server was replaced: '
-            'household sources were turned on or off, restored from a backup, '
-            'or cleared. Reload it from $server, or stop using household '
-            "sources on this device and keep this device's list as its own.",
-        "Keep this device's list",
+        'The household source list on $server was restored from a backup or '
+            'deleted, so this device\'s copy no longer matches. Reload it '
+            'from $server to keep syncing it.',
+        null,
         'Reload shared list',
       ),
       SyncResetPrompt.serverChanged => (
@@ -200,15 +202,16 @@ class _SyncResetDialogState extends State<_SyncResetDialog> {
             Row(
               spacing: 8,
               children: [
-                Expanded(
-                  child: DialogButton(
-                    label: deviceLabel,
-                    busy: _busy == SyncResetChoice.device,
-                    onPressed: busy
-                        ? null
-                        : () => _choose(SyncResetChoice.device),
+                if (deviceLabel != null)
+                  Expanded(
+                    child: DialogButton(
+                      label: deviceLabel,
+                      busy: _busy == SyncResetChoice.device,
+                      onPressed: busy
+                          ? null
+                          : () => _choose(SyncResetChoice.device),
+                    ),
                   ),
-                ),
                 Expanded(
                   child: DialogButton(
                     label: serverLabel,

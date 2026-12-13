@@ -7,13 +7,10 @@ import 'package:http/testing.dart';
 import 'package:mytv_flutter/src/generated/protocol.dart';
 import 'package:mytv_flutter/src/auth/auth_service.dart';
 import 'package:mytv_flutter/src/config/client_config.dart';
-import 'package:mytv_flutter/src/home/home_snapshot_service.dart';
 import 'package:mytv_flutter/src/local/local_database.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
 import 'package:mytv_flutter/src/server/server_connection_service.dart';
-import 'package:mytv_flutter/src/session/session_bootstrap.dart';
-import 'package:mytv_flutter/src/sync/local_sync_service.dart';
-import 'package:mytv_flutter/src/sync/sync_client.dart';
+import 'package:mytv_flutter/src/session/session_models.dart';
 import 'package:mytv_flutter/src/sync/sync_orchestrator.dart';
 import 'package:mytv_flutter/src/sync/sync_reset_store.dart';
 import 'package:mytv_flutter/src/sync/sync_types.dart';
@@ -31,7 +28,10 @@ const _profileId = 'jo';
 class _FakeServer {
   int profileGeneration = 0;
   int householdSourcesGeneration = 0;
-  bool householdMode = false;
+
+  /// Whether the profile uses the household source list, whose log the
+  /// server refuses to it otherwise.
+  bool profileUsesHousehold = false;
 
   /// How far the server has purged its log. A device whose cursor is older
   /// missed changes that are gone.
@@ -55,7 +55,10 @@ class _FakeServer {
   int dataDeletes = 0;
 
   final shows = <Map<String, Object?>>[];
+
+  /// The profile's own source list, and the household list.
   final sources = <Map<String, Object?>>[];
+  final householdSources = <Map<String, Object?>>[];
   final pushedOperations = <Map<String, Object?>>[];
   final requests = <String>[];
 
@@ -68,18 +71,7 @@ class _FakeServer {
 
   void replaceHouseholdSources(List<Map<String, Object?>> sources) {
     householdSourcesGeneration++;
-    this.sources
-      ..clear()
-      ..addAll(sources);
-  }
-
-  /// Turning household sources on or off: the sources this profile syncs
-  /// become [sources], the shared list or its own, and the generation goes
-  /// up, as `server/routes/accountSettings.ts` does.
-  void toggleHouseholdSources(bool on, List<Map<String, Object?>> sources) {
-    householdMode = on;
-    householdSourcesGeneration++;
-    this.sources
+    householdSources
       ..clear()
       ..addAll(sources);
   }
@@ -90,8 +82,20 @@ class _FakeServer {
   };
 
   late final client = MockClient((request) async {
-    requests.add('${request.method} ${request.url.path}');
+    final household = request.url.queryParameters['scope'] == 'household';
+    requests.add(
+      '${request.method} ${request.url.path}${household ? ' (household)' : ''}',
+    );
     http.Response json(Object body) => http.Response(jsonEncode(body), 200);
+    if (household && !profileUsesHousehold) {
+      return http.Response(
+        jsonEncode({
+          'error': "this profile doesn't use household sources",
+          'householdSourcesNotUsed': true,
+        }),
+        409,
+      );
+    }
     switch (request.url.path) {
       case '/api/config':
         return json({
@@ -115,7 +119,12 @@ class _FakeServer {
           'serverStart': run,
         });
       case '/api/sync/push':
-        return json(_push(jsonDecode(request.body) as Map<String, Object?>));
+        return json(
+          _push(
+            jsonDecode(request.body) as Map<String, Object?>,
+            household: household,
+          ),
+        );
       case '/api/sync/pull':
         final since = int.parse(request.url.queryParameters['since'] ?? '0');
         final latest = purgedThrough > 10 ? purgedThrough : 10;
@@ -128,6 +137,13 @@ class _FakeServer {
           'generations': _generations,
           'operations': const [],
         });
+      case '/api/sync/snapshot' when household:
+        return json({
+          'success': true,
+          'sources': householdSources,
+          'cursor': 10,
+          'generations': _generations,
+        });
       case '/api/sync/snapshot':
         return json({
           'success': true,
@@ -138,14 +154,6 @@ class _FakeServer {
           'received': const [],
           'cursor': purgedThrough > 10 ? purgedThrough : 10,
           'generations': _generations,
-        });
-      case '/api/sources':
-        return json(sources);
-      case '/api/account-settings':
-        return json({
-          'householdSources': householdMode,
-          'enableAI': true,
-          'showRecommendations': true,
         });
       case '/api/import':
         final body = jsonDecode(request.body) as Map<String, Object?>;
@@ -167,7 +175,10 @@ class _FakeServer {
     }
   });
 
-  Map<String, Object?> _push(Map<String, Object?> body) {
+  Map<String, Object?> _push(
+    Map<String, Object?> body, {
+    required bool household,
+  }) {
     if (resetDuringNextPush) {
       resetDuringNextPush = false;
       profileGeneration++;
@@ -186,18 +197,15 @@ class _FakeServer {
     final known = (body['generations'] as Map?) ?? const {};
     bool differs(String scope, int current) =>
         known[scope] != null && known[scope] != current;
+    // Only the log pushed to is checked, as on the real server.
     final resetRequired = {
-      'profile': differs('profile', profileGeneration),
-      'householdSources': differs(
-        'householdSources',
-        householdSourcesGeneration,
-      ),
+      'profile': !household && differs('profile', profileGeneration),
+      'householdSources':
+          household && differs('householdSources', householdSourcesGeneration),
     };
+    final scope = household ? 'householdSources' : 'profile';
     final errors = <Map<String, Object?>>[];
     for (final op in operations) {
-      final scope = op['entityType'] == 'source' && householdMode
-          ? 'householdSources'
-          : 'profile';
       if (resetRequired[scope]!) {
         errors.add({'operationId': op['operationId'], 'error': 'reset'});
       } else {
@@ -278,14 +286,17 @@ void main() {
   );
 
   Future<void> useHouseholdSources() async {
-    server.householdMode = true;
+    server.profileUsesHousehold = true;
     await database.setSetting(
-      key: SessionBootstrapService.serverAccountSettingsKey,
-      value: jsonEncode({'householdSources': true}),
-    );
-    await database.setSetting(
-      key: HomeSnapshotService.useHouseholdSourcesKey,
-      value: 'true',
+      key: 'session.serverProfilesJson',
+      value: jsonEncode([
+        {
+          'id': _profileId,
+          'name': 'Jo',
+          'originKind': 'server',
+          'useHouseholdSources': 1,
+        },
+      ]),
     );
   }
 
@@ -303,31 +314,35 @@ void main() {
     if (queued) await _queue(database, 'show', id);
   }
 
-  Future<void> addLocalSource(String id, {bool queued = true}) async {
+  Future<void> addLocalSource(
+    String id, {
+    bool queued = true,
+    String scopeId = _profileId,
+  }) async {
     await database.upsertSource(
       LocalSource(
         id: id,
-        profileId: _profileId,
+        profileId: scopeId,
         name: id,
         type: 'streaming',
         isActive: true,
         updatedAt: 1000,
       ),
     );
-    if (queued) await _queue(database, 'source', id);
+    if (queued) await _queue(database, 'source', id, scopeId: scopeId);
   }
 
   Future<List<String>> localShowIds() async => [
     for (final show in await database.getShows(profileId: _profileId)) show.id,
   ]..sort();
 
-  Future<List<String>> localSourceIds() async => [
-    for (final source in await database.getSources(profileId: _profileId))
+  Future<List<String>> localSourceIds({String scopeId = _profileId}) async => [
+    for (final source in await database.getSources(profileId: scopeId))
       source.id,
   ]..sort();
 
-  Future<int> queued({Set<String>? entityTypes}) => database
-      .countQueuedOperations(profileId: _profileId, entityTypes: entityTypes);
+  Future<int> queued({String scopeId = _profileId}) =>
+      database.countQueuedOperations(profileId: scopeId);
 
   SyncResetStore store() => SyncResetStore(database);
 
@@ -446,11 +461,11 @@ void main() {
       await useHouseholdSources();
       await orchestrator().synchronizeNow();
       await addLocalShow('offline-show');
-      await addLocalSource('offline-source');
+      await addLocalSource('offline-source', scopeId: householdSourceScopeId);
       server.replaceHouseholdSources([_serverSource('shared', 'Shared')]);
     });
 
-    test('holds back only the sources and asks about them', () async {
+    test('holds back only the household list and asks about it', () async {
       await orchestrator().synchronizeNow();
 
       expect(prompts.single.kind, SyncResetKind.householdSourcesRestored);
@@ -459,44 +474,61 @@ void main() {
         [for (final op in server.pushedOperations) op['entityId']],
         ['offline-show'],
       );
-      expect(await localSourceIds(), ['offline-source']);
-      expect(await queued(entityTypes: {'source'}), 1);
+      expect(await localSourceIds(scopeId: householdSourceScopeId), [
+        'offline-source',
+      ]);
+      expect(await queued(scopeId: householdSourceScopeId), 1);
 
       // Still waiting for an answer, so the next sync asks again.
       await orchestrator().synchronizeNow();
       expect(prompts, hasLength(2));
     });
 
-    test('reloading replaces only the sources', () async {
+    test('reloading replaces only the household list', () async {
       await orchestrator().synchronizeNow();
 
       await orchestrator().reloadHouseholdSourcesFromServer();
 
-      expect(await localSourceIds(), ['shared']);
-      expect(await queued(), 0);
+      expect(await localSourceIds(scopeId: householdSourceScopeId), ['shared']);
+      expect(await queued(scopeId: householdSourceScopeId), 0);
       expect(await localShowIds(), ['offline-show']);
       await orchestrator().synchronizeNow();
       expect(prompts, hasLength(1));
     });
+  });
 
-    test('keeping this device\'s list stops using household sources', () async {
-      await orchestrator().stopUsingHouseholdSources();
-      server.pushedOperations.clear();
+  test(
+    'a replaced household list with nothing to lose is taken without asking',
+    () async {
+      await useHouseholdSources();
+      server.householdSources.add(_serverSource('shared-old', 'Netflix'));
+      await orchestrator().synchronizeNow();
+      expect(await localSourceIds(scopeId: householdSourceScopeId), [
+        'shared-old',
+      ]);
 
+      server.replaceHouseholdSources([_serverSource('shared-new', 'Netflix')]);
       await orchestrator().synchronizeNow();
 
       expect(prompts, isEmpty);
-      expect(
-        await database.getSetting(HomeSnapshotService.useHouseholdSourcesKey),
-        'false',
-      );
-      // Its own list is left alone, and its source changes stay here.
-      expect(await localSourceIds(), ['offline-source']);
-      expect(
-        [for (final op in server.pushedOperations) op['entityType']],
-        ['show'],
-      );
+      expect(await localSourceIds(scopeId: householdSourceScopeId), [
+        'shared-new',
+      ]);
+    },
+  );
+
+  test('a profile using its own list syncs only its own log', () async {
+    server.sources.add({
+      ..._serverSource('mine', 'Mine'),
+      'profileId': _profileId,
     });
+    server.householdSources.add(_serverSource('shared', 'Shared'));
+
+    await orchestrator().synchronizeNow();
+
+    expect(await localSourceIds(), ['mine']);
+    expect(await localSourceIds(scopeId: householdSourceScopeId), isEmpty);
+    expect(server.requests.where((r) => r.contains('household')), isEmpty);
   });
 
   group('a device away too long', () {
@@ -526,78 +558,6 @@ void main() {
       expect(prompts, isEmpty);
       expect(await localShowIds(), ['server-show']);
     });
-  });
-
-  group('turning household sources on or off', () {
-    test(
-      'a device using them takes the server\'s list without asking',
-      () async {
-        await useHouseholdSources();
-        server.sources.add(_serverSource('shared-old', 'Netflix'));
-        await orchestrator().synchronizeNow();
-        expect(await localSourceIds(), ['shared-old']);
-
-        // Off: the profile's own list is back. This device still has the
-        // setting it last read, saying household sources are on.
-        server.toggleHouseholdSources(false, [
-          {..._serverSource('jo-netflix', 'Netflix'), 'profileId': _profileId},
-        ]);
-        await orchestrator().synchronizeNow();
-        expect(prompts, isEmpty);
-        expect(await localSourceIds(), ['jo-netflix']);
-
-        // On again: a new copy of the shared list, with new ids.
-        server.toggleHouseholdSources(true, [
-          _serverSource('shared-new', 'Netflix'),
-        ]);
-        await orchestrator().synchronizeNow();
-        expect(prompts, isEmpty);
-        expect(await localSourceIds(), ['shared-new']);
-      },
-    );
-
-    test('a device with unsent source changes asks first', () async {
-      await useHouseholdSources();
-      server.sources.add(_serverSource('shared-old', 'Netflix'));
-      await orchestrator().synchronizeNow();
-      await addLocalSource('offline-source');
-
-      server.toggleHouseholdSources(false, const []);
-      await orchestrator().synchronizeNow();
-
-      expect(prompts.single.kind, SyncResetKind.householdSourcesRestored);
-      expect(await queued(entityTypes: {'source'}), 1);
-    });
-
-    test('a device that never chose them keeps its own list', () async {
-      server.sources.add({
-        ..._serverSource('mine', 'Mine'),
-        'profileId': _profileId,
-      });
-      await orchestrator().synchronizeNow();
-      expect(await localSourceIds(), ['mine']);
-
-      server.toggleHouseholdSources(true, [_serverSource('shared', 'Shared')]);
-      await orchestrator().synchronizeNow();
-      await orchestrator().synchronizeNow();
-
-      expect(prompts, isEmpty);
-      expect(await localSourceIds(), ['mine']);
-    });
-  });
-
-  test('a device not using household sources keeps its own list', () async {
-    await useHouseholdSources();
-    await database.setSetting(
-      key: HomeSnapshotService.useHouseholdSourcesKey,
-      value: 'false',
-    );
-    await addLocalSource('mine', queued: false);
-    server.sources.add(_serverSource('shared', 'Shared'));
-
-    await orchestrator().synchronizeNow();
-
-    expect(await localSourceIds(), ['mine']);
   });
 
   group('Replace through the server', () {
@@ -665,52 +625,24 @@ void main() {
       expect(await localShowIds(), ['offline-edit']);
     });
   });
-
-  test(
-    'source changes that cannot be sent do not hold back the rest',
-    () async {
-      for (var i = 0; i < 3; i++) {
-        await addLocalSource('source-$i');
-      }
-      await addLocalShow('show-after-sources');
-      final service = LocalSyncService(
-        database: database,
-        cursor: 0,
-        profileId: _profileId,
-        syncSources: false,
-        batchSize: 2,
-        syncClient: SyncClient.forTesting(
-          baseUrl: 'http://mytv.local:3000',
-          deviceId: 'device-1',
-          authTokenProvider: () async => null,
-          accountIdProvider: () async => 'local',
-          profileIdProvider: () async => _profileId,
-          httpClient: server.client,
-        ),
-      );
-
-      await service.pushQueuedOperations();
-
-      expect(
-        [for (final op in server.pushedOperations) op['entityId']],
-        ['show-after-sources'],
-      );
-      expect(await queued(entityTypes: {'source'}), 3);
-    },
-  );
 }
 
-Future<void> _queue(LocalDatabase database, String entityType, String id) {
+Future<void> _queue(
+  LocalDatabase database,
+  String entityType,
+  String id, {
+  String scopeId = _profileId,
+}) {
   return database.enqueueOperation(
     LocalSyncQueueItem(
       operationId: 'op-$id',
-      profileId: _profileId,
+      profileId: scopeId,
       entityType: entityType,
       entityId: id,
       action: 'create',
       payloadJson: jsonEncode({
         'id': id,
-        'profileId': _profileId,
+        'profileId': scopeId,
         'title': id,
         'name': id,
         'updatedAt': 1000,

@@ -3,6 +3,7 @@
 
 import '../device/device_identity_service.dart';
 import '../local/local_database.dart';
+import '../local/local_models.dart';
 import '../security/secure_settings_service.dart';
 import '../session/session_bootstrap.dart';
 import '../session/session_models.dart';
@@ -19,9 +20,6 @@ class HomeSnapshotService {
   final LocalDatabase database;
   final SessionBootstrapService bootstrapService;
   final SecureSettingsService secureSettingsService;
-  static const String useHouseholdSourcesKey = 'sources.useHouseholdSources';
-  static const String searchForMatchesWhenAddingShowsKey =
-      'shows.searchForMatchesWhenAddingShows';
   static const String usingBrowserTabKey = 'web.usingBrowserTab';
 
   /// Loads without contacting the server; see
@@ -35,9 +33,22 @@ class HomeSnapshotService {
     final session = sessionOverride ?? await bootstrapService.bootstrap();
     final effectiveProfileId =
         session.activeProfileId ?? 'flutter-demo-profile';
-    final counts = await database.getCounts(profileId: effectiveProfileId);
+    final profile = session.profiles
+        .where((candidate) => candidate.id == effectiveProfileId)
+        .firstOrNull;
     final shows = await database.getShows(profileId: effectiveProfileId);
-    final sources = await database.getSources(profileId: effectiveProfileId);
+    final sources = await database.getSources(
+      profileId: profile?.sourceScopeId ?? effectiveProfileId,
+    );
+    final ownCounts = await database.getCounts(profileId: effectiveProfileId);
+    // The list in use, which may be the household's.
+    final counts = LocalEntityCounts(
+      shows: ownCounts.shows,
+      sources: sources.length,
+      recommendations: ownCounts.recommendations,
+      contacts: ownCounts.contacts,
+      queuedOperations: ownCounts.queuedOperations,
+    );
     final recommendations = await database.getRecommendations(
       profileId: effectiveProfileId,
     );
@@ -52,23 +63,26 @@ class HomeSnapshotService {
     final deviceName = await DeviceIdentityService(
       database: database,
     ).getDeviceName();
-    final useHouseholdSources =
-        session.instanceId.isNotEmpty &&
-        session.accountSettings.householdSources &&
-        await _readBoolSetting(useHouseholdSourcesKey);
-    final searchForMatchesWhenAddingShows = await _readBoolSetting(
-      searchForMatchesWhenAddingShowsKey,
-      defaultValue: true,
-    );
+    final useHouseholdSources = profile?.useHouseholdSources ?? false;
+    final searchForMatchesWhenAddingShows = profile?.searchForMatches ?? true;
     final rejectedSyncReport = await _loadRejectedSyncReport(
       effectiveProfileId,
     );
     final keptOnDevice = await SyncResetStore(
       database,
     ).isKeptOnDevice(effectiveProfileId);
-    final collisionsToDecide = await database.countHeldRows(
-      profileId: effectiveProfileId,
-    );
+    // The household list's held changes are decided here too while the
+    // profile uses it.
+    final collisionsToDecide =
+        await database.countHeldRows(profileId: effectiveProfileId) +
+        (useHouseholdSources
+            ? await database.countHeldRows(profileId: householdSourceScopeId)
+            : 0);
+    final holdsHouseholdList =
+        await SyncResetStore(
+          database,
+        ).householdSourcesGeneration(householdSourceScopeId) !=
+        null;
     final usingBrowserTab = await _readBoolSetting(usingBrowserTabKey);
 
     return HomeSnapshot(
@@ -85,6 +99,7 @@ class HomeSnapshotService {
       session: session,
       useHouseholdSources: useHouseholdSources,
       searchForMatchesWhenAddingShows: searchForMatchesWhenAddingShows,
+      holdsHouseholdList: holdsHouseholdList,
       rejectedSyncReport: rejectedSyncReport,
       keptOnDevice: keptOnDevice,
       collisionsToDecide: collisionsToDecide,

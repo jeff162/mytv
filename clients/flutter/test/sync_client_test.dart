@@ -107,22 +107,52 @@ void main() {
       expect(response.snapshotRequired, isTrue);
     });
 
-    test('fetches source rows as JSON maps', () async {
-      final client = buildClient(
-        (_) => http.Response(
-          jsonEncode([
-            {'id': 'source-1', 'name': 'Netflix', 'type': 'streaming'},
-          ]),
-          200,
-        ),
-      );
+    test(
+      'a household client names the household log on sync requests',
+      () async {
+        final requests = <Uri>[];
+        final client = SyncClient.forTesting(
+          baseUrl: 'http://localhost:3000',
+          deviceId: 'test-device',
+          authTokenProvider: () async => null,
+          accountIdProvider: () async => 'local',
+          profileIdProvider: () async => 'profile-1',
+          household: true,
+          httpClient: MockClient((request) async {
+            requests.add(request.url);
+            return http.Response(
+              jsonEncode({
+                'success': true,
+                'cursor': 0,
+                'latestSequence': 0,
+                'generations': {'profile': 0, 'householdSources': 0},
+              }),
+              200,
+            );
+          }),
+        );
 
-      final sources = await client.fetchSources();
+        await client.registerDevice(name: 'Phone');
+        await client.updateCursor(cursor: 3);
+        await client.fetchSnapshot();
+        await client.pushOperations(operations: const [], cursor: 3);
+        await client.pullOperations(since: 3);
+        await client.fetchGenerations();
 
-      expect(sources, hasLength(1));
-      expect(sources.single['id'], 'source-1');
-      expect(sources.single['name'], 'Netflix');
-    });
+        expect(
+          [for (final url in requests) url.queryParameters['scope']],
+          [
+            'household',
+            'household',
+            'household',
+            'household',
+            'household',
+            null,
+          ],
+        );
+        expect(requests[4].queryParameters['since'], '3');
+      },
+    );
 
     test('reads a profile snapshot with its cursor and generations', () async {
       final client = buildClient((request) {
