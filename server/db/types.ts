@@ -23,7 +23,6 @@ import type { MediaType } from "../../src/lib/titleIdentity";
 
 export interface ProfileRow {
   id: string;
-  accountId: string;
   name: string;
   // The profile picture's fields (src/lib/profileAvatar.ts).
   initials: string | null;
@@ -40,7 +39,6 @@ export interface ProfileRow {
 
 export interface ShowRow {
   id: string;
-  userId: string;
   profileId: string;
   title: string;
   service: string | null;
@@ -70,7 +68,6 @@ export interface ShowRow {
 
 export interface SourceRow {
   id: string;
-  userId: string;
   profileId: string;
   name: string;
   type: "streaming" | "ota";
@@ -87,7 +84,6 @@ export interface SourceRow {
 
 export interface RecommendationRow {
   id: string;
-  userId: string;
   profileId: string;
   title: string;
   notes: string | null;
@@ -103,25 +99,13 @@ export interface RecommendationRow {
 
 export interface ContactRow {
   id: string;
-  userId: string;
   // profileId is the *owning* profile (the local user who added
   // this friend). Nullable on the column because of the v12
-  // migration window — orphan rows from accounts with no profile
-  // get NULL — but every code path that inserts a new row sets it.
+  // migration window, which left rows with no profile NULL, but
+  // every code path that inserts a new row sets it.
   profileId: string | null;
   name: string;
   friendProfileId: string | null;
-  updatedAt: number;
-}
-
-// account_settings is a generic account-scoped key/value store.
-// `value` is JSON-encoded text so booleans, numbers, and small
-// structured values can coexist; consumers should JSON.parse before
-// use. The one key today is 'showRecommendations'.
-export interface AccountSettingRow {
-  accountId: string;
-  key: string;
-  value: string | null;
   updatedAt: number;
 }
 
@@ -141,7 +125,6 @@ export interface InstanceRow {
 export interface SyncOperationRow {
   sequence: number;
   operationId: string;
-  accountId: string;
   profileId: string;
   deviceId: string;
   entityType: string;
@@ -157,7 +140,6 @@ export interface SyncOperationRow {
 
 export interface SyncDeviceRow {
   deviceId: string;
-  accountId: string;
   profileId: string;
   name: string | null;
   lastPulledSequence: number;
@@ -180,7 +162,6 @@ export interface PendingRecommendationRow {
 // can send to it and it can send (server/services/householdShare.ts).
 export interface PrivateProfileRow {
   id: string;
-  accountId: string;
   name: string;
   initials: string | null;
   color: string | null;
@@ -195,7 +176,6 @@ export interface PendingRecommendationWithSenderRow extends PendingRecommendatio
 
 export interface ReceivedRecommendationRow {
   id: string;
-  userId: string;
   profileId: string;
   mediaType: MediaType;
   tmdbId: number | null;
@@ -212,7 +192,6 @@ export interface ReceivedRecommendationRow {
  * and title, which outlive the contact row and the library show. */
 export interface SentRecommendationRow {
   id: string;
-  userId: string;
   profileId: string;
   friendProfileId: string;
   mediaType: MediaType;

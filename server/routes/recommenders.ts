@@ -58,7 +58,6 @@ router.put("/api/recommenders/:parentKind/:parentId", authMiddleware, (req: Auth
   const rows = db.transaction(() =>
     setRecommenders(
       {
-        accountId: req.accountId || "local",
         profileId,
         requestMethod: req.method,
         requestUrl: req.originalUrl,
@@ -91,7 +90,6 @@ router.post("/api/recommenders/relink", authMiddleware, (req: AuthedRequest, res
   const rows = db.transaction(() =>
     relinkRecommenders(
       {
-        accountId: req.accountId || "local",
         profileId,
         requestMethod: req.method,
         requestUrl: req.originalUrl,

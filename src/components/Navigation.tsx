@@ -9,14 +9,12 @@ import { cn } from "../lib/utils";
 interface NavProps {
   activeTab: string;
   onTabChange: (tab: string) => void;
-  showRecommendations?: boolean;
   pendingRecommendationsCount?: number;
 }
 
 export default function Navigation({
   activeTab,
   onTabChange,
-  showRecommendations = true,
   pendingRecommendationsCount = 0,
 }: NavProps) {
   const tabs = [
@@ -24,7 +22,7 @@ export default function Navigation({
     { id: "library", label: "Library", icon: Library },
     { id: "recommendations", label: "Recs", icon: Lightbulb },
     { id: "settings", label: "Settings", icon: SettingsIcon },
-  ].filter((tab) => tab.id !== "recommendations" || showRecommendations);
+  ];
 
   return (
     <nav className="fixed bottom-0 left-0 right-0 bg-white dark:bg-zinc-900 border-t border-zinc-200 dark:border-zinc-800 pb-safe z-50">

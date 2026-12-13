@@ -35,9 +35,12 @@ test("a sweep removes old orphans, and keeps posters rows refer to and ones just
   const oldOrphan = cachedPoster("old-orphan", 2 * HOUR);
   const newOrphan = cachedPoster("new-orphan", 0);
   const referenced = cachedPoster("referenced", 48 * HOUR);
-  db.prepare(
-    "INSERT INTO shows (id, userId, profileId, title, posterUrl) VALUES (?, ?, ?, ?, ?)",
-  ).run("show-1", "local", "profile-1", "Example", referenced.posterUrl);
+  db.prepare("INSERT INTO shows (id, profileId, title, posterUrl) VALUES (?, ?, ?, ?)").run(
+    "show-1",
+    "profile-1",
+    "Example",
+    referenced.posterUrl,
+  );
 
   runCacheSweep();
 

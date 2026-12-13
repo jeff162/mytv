@@ -23,7 +23,7 @@ import { SHARED_MESSAGES } from "../src/lib/sharedMessages";
 
 // Format 11 is where MyTV went public. Older formats came from test
 // installs before then and are refused rather than upgraded.
-export const BACKUP_FORMAT_VERSION = 11;
+export const BACKUP_FORMAT_VERSION = 12;
 
 // Backups older than this are refused. Backups without `backupFormat`
 // predate format versioning and are treated as too old.
@@ -32,7 +32,66 @@ const OLDEST_RESTORABLE_BACKUP_FORMAT = 11;
 type Backup = Record<string, unknown>;
 
 // Step N turns a format N-1 backup into format N.
-const BACKUP_FORMAT_UPGRADES: Record<number, (backup: Backup) => Backup> = {};
+const BACKUP_FORMAT_UPGRADES: Record<number, (backup: Backup) => Backup> = {
+  // Format 12 has no account (ADR-013): no `accountId` or `userId` on the
+  // backup or its rows, and no account settings (a profile backup's
+  // `settings`, a full backup's `accountSettings`). A backup from before
+  // profiles chose their source list and Search for Matches has those only
+  // as account settings, so they move onto its profiles here, as the schema
+  // migration that made them the profile's moved them.
+  12: (backup) => {
+    const { userId: _userId, accountId: _accountId, settings, accountSettings, ...rest } = backup;
+    const result: Backup = { ...rest };
+    for (const [key, value] of Object.entries(result)) {
+      if (Array.isArray(value)) result[key] = value.map(withoutAccount);
+    }
+    if (result.profile && typeof result.profile === "object") {
+      const legacy = (settings ?? {}) as Backup;
+      result.profile = withLegacyProfileSettings(
+        withoutAccount(result.profile) as Backup,
+        legacy.householdSources === true,
+        typeof legacy.enableAI === "boolean" ? legacy.enableAI : undefined,
+      );
+    }
+    if (Array.isArray(result.profiles)) {
+      const legacy = (key: string) =>
+        Array.isArray(accountSettings)
+          ? (accountSettings as Backup[]).find((row) => row?.key === key)?.value
+          : undefined;
+      const enableAI = legacy("enableAI");
+      result.profiles = (result.profiles as unknown[]).map((profile) =>
+        profile && typeof profile === "object"
+          ? withLegacyProfileSettings(
+              profile as Backup,
+              legacy("householdSources") === "true",
+              enableAI === "false" ? false : undefined,
+            )
+          : profile,
+      );
+    }
+    return result;
+  },
+};
+
+function withoutAccount(row: unknown): unknown {
+  if (!row || typeof row !== "object" || Array.isArray(row)) return row;
+  const { userId: _userId, accountId: _accountId, ...rest } = row as Backup;
+  return rest;
+}
+
+// The profile's own settings where it has them, otherwise the account's.
+function withLegacyProfileSettings(
+  profile: Backup,
+  householdSources: boolean,
+  enableAI: boolean | undefined,
+): Backup {
+  return {
+    ...profile,
+    useHouseholdSources: profile.useHouseholdSources ?? (householdSources ? 1 : 0),
+    searchForMatches:
+      profile.searchForMatches ?? (enableAI === undefined ? null : enableAI ? 1 : 0),
+  };
+}
 
 // The lists of a backup whose rows are titles, each with a media type.
 const TITLE_LISTS = [

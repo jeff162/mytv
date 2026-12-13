@@ -26,7 +26,6 @@ export interface SentPayload {
 }
 
 export interface RecordSentSharesInput {
-  accountId: string;
   profileId: string;
   shows: Array<{ title: string; mediaType: MediaType; tmdbId: number | null }>;
   friendProfileIds: string[];
@@ -40,8 +39,8 @@ export interface RecordSentSharesInput {
  */
 export function recordSentShares(input: RecordSentSharesInput): SentPayload[] {
   const insert = db.prepare(`
-    INSERT INTO sent_recommendations (id, userId, profileId, friendProfileId, mediaType, tmdbId, title, sentAt)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO sent_recommendations (id, profileId, friendProfileId, mediaType, tmdbId, title, sentAt)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
   `);
   const sentAt = Date.now();
   const rows: SentPayload[] = [];
@@ -58,7 +57,6 @@ export function recordSentShares(input: RecordSentSharesInput): SentPayload[] {
       };
       insert.run(
         row.id,
-        input.accountId,
         row.profileId,
         row.friendProfileId,
         row.mediaType,
@@ -67,7 +65,6 @@ export function recordSentShares(input: RecordSentSharesInput): SentPayload[] {
         row.sentAt,
       );
       recordServerSyncOperation({
-        accountId: input.accountId,
         profileId: input.profileId,
         entityType: "sent",
         entityId: row.id,

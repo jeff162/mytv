@@ -27,23 +27,17 @@ type Row = Record<string, unknown>;
 const rows = (sql: string, ...params: unknown[]) => db.prepare(sql).all(...params) as Row[];
 
 function insertShow(id: string, title = id) {
-  db.prepare("INSERT INTO shows (id, userId, profileId, title) VALUES (?, 'local', ?, ?)").run(
+  db.prepare("INSERT INTO shows (id, profileId, title) VALUES (?, ?, ?)").run(id, PROFILE, title);
+}
+function insertRecommendation(id: string, title = id) {
+  db.prepare("INSERT INTO recommendations (id, profileId, title) VALUES (?, ?, ?)").run(
     id,
     PROFILE,
     title,
   );
 }
-function insertRecommendation(id: string, title = id) {
-  db.prepare(
-    "INSERT INTO recommendations (id, userId, profileId, title) VALUES (?, 'local', ?, ?)",
-  ).run(id, PROFILE, title);
-}
 function insertContact(id: string, name: string) {
-  db.prepare("INSERT INTO contacts (id, userId, profileId, name) VALUES (?, 'local', ?, ?)").run(
-    id,
-    PROFILE,
-    name,
-  );
+  db.prepare("INSERT INTO contacts (id, profileId, name) VALUES (?, ?, ?)").run(id, PROFILE, name);
 }
 function insertRecommenderRow(
   parentKind: "show" | "recommendation",
@@ -52,8 +46,8 @@ function insertRecommenderRow(
   name: string,
 ) {
   db.prepare(
-    `INSERT INTO recommenders (id, userId, profileId, parentKind, parentId, contactId, name, createdAt)
-     VALUES (?, 'local', ?, ?, ?, ?, ?, 1)`,
+    `INSERT INTO recommenders (id, profileId, parentKind, parentId, contactId, name, createdAt)
+     VALUES (?, ?, ?, ?, ?, ?, 1)`,
   ).run(
     recommenderId(parentKind, parentId, contactId, name),
     PROFILE,
@@ -301,7 +295,7 @@ test("Accept gives the show the service the client picked and adds no source", a
   try {
     const accept = async (id: string, mediaType: string, service: string | null) => {
       db.prepare(
-        "INSERT INTO recommendations (id, userId, profileId, title, service, mediaType) VALUES (?, 'local', ?, ?, 'Netflix', ?)",
+        "INSERT INTO recommendations (id, profileId, title, service, mediaType) VALUES (?, ?, ?, 'Netflix', ?)",
       ).run(id, PROFILE, id, mediaType);
       const response = await fetch(`${baseUrl}/api/recommendations/${id}/accept`, {
         method: "POST",
@@ -452,7 +446,7 @@ test("Accept puts the recommendation's notes in the show's notes as they are", a
   const { server, baseUrl } = await startApp([recommendationsRoutes]);
   try {
     db.prepare(
-      "INSERT INTO recommendations (id, userId, profileId, title, notes) VALUES ('notes-rec', 'local', ?, 'Dark', 'Watch it with subtitles')",
+      "INSERT INTO recommendations (id, profileId, title, notes) VALUES ('notes-rec', ?, 'Dark', 'Watch it with subtitles')",
     ).run(PROFILE);
     const response = await fetch(`${baseUrl}/api/recommendations/notes-rec/accept`, {
       method: "POST",

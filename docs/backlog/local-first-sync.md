@@ -107,8 +107,7 @@ frontend, but it should not be required for the installed app to open or manage 
    client stubs (`/api/sync/*`), SQLite local-store tables + queue (`lib/src/local/local_database.dart`),
    pull/apply + push queue sync service (`lib/src/sync/local_sync_service.dart`), app-managed client
    config persistence with defaults, session bootstrap against `/api/config` + `/api/profiles` with
-   active-profile persistence (`lib/src/session/session_bootstrap.dart`), auth service with account
-   identity + token persistence (`lib/src/auth/auth_service.dart`), persisted per-device sync identity
+   active-profile persistence (`lib/src/session/session_bootstrap.dart`), persisted per-device sync identity
    (`lib/src/device/device_identity_service.dart`), lightweight on-focus scheduler for
    sync/date-rollover/TMDB-refresh (`lib/src/scheduler/scheduler_service.dart`), TMDB metadata refresh on the
    device with its own key plus local show rehydration, initial timestamp-based last-write-wins

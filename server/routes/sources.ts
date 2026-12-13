@@ -4,7 +4,7 @@
  */
 
 // CRUD for the sources table. Every read/write here is scoped by
-// `getSourceScopeId(accountId, profileId)` rather than the raw
+// `getSourceScopeId(profileId)` rather than the raw
 // profileId on the request — see `server/sourceScope.ts`. While the
 // profile uses the household list the scope id resolves to the
 // `__household__` sentinel, otherwise it's the active profile id.
@@ -41,7 +41,7 @@ const router = apiRouter();
 
 router.get("/api/sources", authMiddleware, (req: AuthedRequest, res) => {
   try {
-    res.json(listSources(req.accountId, req.profileId));
+    res.json(listSources(req.profileId));
   } catch (e) {
     res.status(500).json({ error: e instanceof Error ? e.message : String(e) });
   }
@@ -60,8 +60,7 @@ router.post("/api/sources", authMiddleware, (req: AuthedRequest, res) => {
   } = incoming;
 
   try {
-    const accountId = req.accountId || "local";
-    const scopeId = getSourceScopeId(accountId, req.profileId);
+    const scopeId = getSourceScopeId(req.profileId);
     const trimmedName = String(name || "").trim();
     if (!trimmedName) return res.status(400).json({ error: "Source name is required." });
 
@@ -70,7 +69,7 @@ router.post("/api/sources", authMiddleware, (req: AuthedRequest, res) => {
     const id = typeof requestedId === "string" && requestedId ? requestedId : crypto.randomUUID();
     const created = selectSourceForSync(id, scopeId);
     if (created) {
-      const { userId: _userId, profileId: _profileId, updatedAt: _updatedAt, ...source } = created;
+      const { profileId: _profileId, updatedAt: _updatedAt, ...source } = created;
       return res.json(source);
     }
 
@@ -90,7 +89,6 @@ router.post("/api/sources", authMiddleware, (req: AuthedRequest, res) => {
         ...allSources,
         {
           id,
-          userId: accountId,
           profileId: scopeId,
           name: trimmedName,
           type,
@@ -110,10 +108,9 @@ router.post("/api/sources", authMiddleware, (req: AuthedRequest, res) => {
     if (validationError) return res.status(400).json({ error: validationError });
 
     db.prepare(
-      "INSERT INTO sources (id, userId, profileId, name, type, isActive, networkName, aliasForSourceId, providedBySourceId, suspendedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO sources (id, profileId, name, type, isActive, networkName, aliasForSourceId, providedBySourceId, suspendedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     ).run(
       id,
-      accountId,
       scopeId,
       trimmedName,
       type,
@@ -126,7 +123,6 @@ router.post("/api/sources", authMiddleware, (req: AuthedRequest, res) => {
     const row = selectSourceForSync(id, scopeId);
     if (row) {
       recordServerSyncOperation({
-        accountId,
         profileId: scopeId,
         entityType: "source",
         entityId: id,
@@ -174,7 +170,7 @@ router.patch("/api/sources/:id", authMiddleware, (req: AuthedRequest, res) => {
   const keys = Object.keys(updates);
   if (keys.length === 0) return res.json({ status: "no updates" });
 
-  const scopeId = getSourceScopeId(req.accountId, req.profileId);
+  const scopeId = getSourceScopeId(req.profileId);
 
   if (updates.name !== undefined) {
     const name = typeof updates.name === "string" ? updates.name.trim() : "";
@@ -223,7 +219,6 @@ router.patch("/api/sources/:id", authMiddleware, (req: AuthedRequest, res) => {
     if (result.changes > 0) {
       if (row) {
         recordServerSyncOperation({
-          accountId: req.accountId || "local",
           profileId: scopeId,
           entityType: "source",
           entityId: id,
@@ -244,7 +239,7 @@ router.patch("/api/sources/:id", authMiddleware, (req: AuthedRequest, res) => {
 router.delete("/api/sources/:id", authMiddleware, (req: AuthedRequest, res) => {
   const { id } = req.params;
   try {
-    const scopeId = getSourceScopeId(req.accountId, req.profileId);
+    const scopeId = getSourceScopeId(req.profileId);
     const row = selectSourceForSync(id, scopeId);
     const result = db.transaction(() => {
       db.prepare(
@@ -259,7 +254,6 @@ router.delete("/api/sources/:id", authMiddleware, (req: AuthedRequest, res) => {
 
     if (row && result.changes > 0) {
       recordServerSyncOperation({
-        accountId: req.accountId || "local",
         profileId: scopeId,
         entityType: "source",
         entityId: id,

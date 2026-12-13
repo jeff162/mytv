@@ -396,7 +396,7 @@ test("tombstones are pruned with the log they belong to", async () => {
   seedSyncOperation("op-delete-new", "show-deleted-new");
   const newSequence = latestSequence();
   const insertTombstone = db.prepare(
-    "INSERT INTO sync_tombstones (accountId, profileId, entityType, entityId, deletedAt, operationId) VALUES ('local', ?, ?, ?, 1782046800000, ?)",
+    "INSERT INTO sync_tombstones (profileId, entityType, entityId, deletedAt, operationId) VALUES (?, ?, ?, 1782046800000, ?)",
   );
   insertTombstone.run("primary-user", "show", "show-deleted-old", "op-delete-old");
   insertTombstone.run("primary-user", "show", "show-deleted-new", "op-delete-new");
@@ -722,14 +722,14 @@ test("a refused profile add leaves nothing behind", async () => {
 
 test("edits to deleted rows and deletes of edited rows are conflicts; stale progress is not", async () => {
   const insertShow = db.prepare(
-    `INSERT INTO shows (id, userId, profileId, title, currentSeason, currentEpisode,
+    `INSERT INTO shows (id, profileId, title, currentSeason, currentEpisode,
        progressVersion, status, createdAt, updatedAt)
-     VALUES (?, 'local', 'primary-user', ?, 1, 5, 3, 'watching', 1000, ?)`,
+     VALUES (?, 'primary-user', ?, 1, 5, 3, 'watching', 1000, ?)`,
   );
   insertShow.run("show-edited", "Edited elsewhere", 5000);
   insertShow.run("show-progressed", "Progressed elsewhere", 1000);
   db.prepare(
-    "INSERT INTO sync_tombstones (accountId, profileId, entityType, entityId, deletedAt) VALUES ('local', 'primary-user', 'show', 'show-deleted', 4000)",
+    "INSERT INTO sync_tombstones (profileId, entityType, entityId, deletedAt) VALUES ('primary-user', 'show', 'show-deleted', 4000)",
   ).run();
   const op = (id: string, entityId: string, action: string, payload: Record<string, unknown>) => ({
     operationId: id,
@@ -838,14 +838,14 @@ test("a refusal comes back as an error; only an operation the server does not un
 test("a web source edit from a version changed since is refused; the changes elsewhere stand", async () => {
   db.exec("DELETE FROM sources");
   db.prepare(
-    `INSERT INTO sources (id, userId, profileId, name, type, isActive, aliasForSourceId,
+    `INSERT INTO sources (id, profileId, name, type, isActive, aliasForSourceId,
        detailsVersion, availabilityVersion, relationshipVersion, updatedAt)
-     VALUES (?, 'local', 'primary-user', ?, 'streaming', 1, ?, 1, 1, ?, 1000)`,
+     VALUES (?, 'primary-user', ?, 'streaming', 1, ?, 1, 1, ?, 1000)`,
   ).run("src-max", "Max", null, 1);
   db.prepare(
-    `INSERT INTO sources (id, userId, profileId, name, type, isActive, aliasForSourceId,
+    `INSERT INTO sources (id, profileId, name, type, isActive, aliasForSourceId,
        detailsVersion, availabilityVersion, relationshipVersion, updatedAt)
-     VALUES (?, 'local', 'primary-user', ?, 'streaming', 1, ?, 1, 1, ?, 1000)`,
+     VALUES (?, 'primary-user', ?, 'streaming', 1, ?, 1, 1, ?, 1000)`,
   ).run("src-hbo", "HBO Max", "src-max", 2);
 
   const { server, baseUrl } = await startApp([sourcesRoutes]);
@@ -889,9 +889,9 @@ test("a web source edit from a version changed since is refused; the changes els
 test("a source suspended elsewhere since is no conflict for another suspend", async () => {
   db.exec("DELETE FROM sources");
   db.prepare(
-    `INSERT INTO sources (id, userId, profileId, name, type, isActive, suspendedAt,
+    `INSERT INTO sources (id, profileId, name, type, isActive, suspendedAt,
        detailsVersion, availabilityVersion, relationshipVersion, updatedAt)
-     VALUES ('src-max', 'local', 'primary-user', 'Max', 'streaming', 0, 2000, 1, 2, 1, 2000)`,
+     VALUES ('src-max', 'primary-user', 'Max', 'streaming', 0, 2000, 1, 2, 1, 2000)`,
   ).run();
   seedSyncDevice("phone-1", 0);
 
@@ -963,13 +963,12 @@ test("a stale source availability change is refused as a conflict and not broadc
   db.prepare(
     `
     INSERT INTO sources (
-      id, userId, profileId, name, type, isActive, availabilityVersion, updatedAt
+      id, profileId, name, type, isActive, availabilityVersion, updatedAt
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
   `,
   ).run(
     "source-stale-broadcast",
-    "local",
     "primary-user",
     "Shared source",
     "streaming",
@@ -1030,13 +1029,12 @@ test("invalid source relationship sync operations are not broadcast", async () =
   db.prepare(
     `
     INSERT INTO sources (
-      id, userId, profileId, name, type, relationshipVersion, updatedAt
+      id, profileId, name, type, relationshipVersion, updatedAt
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?)
   `,
   ).run(
     "source-invalid-broadcast",
-    "local",
     "primary-user",
     "Invalid relationship source",
     "streaming",
@@ -1090,18 +1088,11 @@ test("duplicate source name sync operations are not broadcast", async () => {
   db.prepare(
     `
     INSERT INTO sources (
-      id, userId, profileId, name, type, updatedAt
+      id, profileId, name, type, updatedAt
     )
-    VALUES (?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?)
   `,
-  ).run(
-    "source-duplicate-existing",
-    "local",
-    "primary-user",
-    "Netflix",
-    "streaming",
-    1782043200000,
-  );
+  ).run("source-duplicate-existing", "primary-user", "Netflix", "streaming", 1782043200000);
 
   const { server, baseUrl } = await startApp([syncRoutes]);
   try {
@@ -1253,7 +1244,6 @@ function seedSyncOperation(operationId: string, entityId: string) {
     `
     INSERT INTO sync_operations (
       operationId,
-      accountId,
       profileId,
       deviceId,
       entityType,
@@ -1263,11 +1253,10 @@ function seedSyncOperation(operationId: string, entityId: string) {
       createdAt,
       appliedAt
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `,
   ).run(
     operationId,
-    "local",
     "primary-user",
     "__server__",
     "show",
@@ -1379,7 +1368,6 @@ function seedSyncDevice(deviceId: string, lastPulledSequence: number, lastSeenAg
     `
     INSERT INTO sync_devices (
       deviceId,
-      accountId,
       profileId,
       name,
       lastPulledSequence,
@@ -1387,11 +1375,10 @@ function seedSyncDevice(deviceId: string, lastPulledSequence: number, lastSeenAg
       updatedAt,
       lastSeenAt
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
   `,
   ).run(
     deviceId,
-    "local",
     "primary-user",
     deviceId,
     lastPulledSequence,
@@ -1589,7 +1576,7 @@ test("share codes are readable and import only from friends", async () => {
     const bobId = await createProfile("Bob");
     const carolId = await createProfile("Carol");
     db.prepare(
-      "INSERT INTO shows (id, userId, profileId, title, service, tmdbId) VALUES ('show-1', 'local', ?, 'Severance', 'Apple TV+', 95396)",
+      "INSERT INTO shows (id, profileId, title, service, tmdbId) VALUES ('show-1', ?, 'Severance', 'Apple TV+', 95396)",
     ).run(aliceId);
     await fetch(`${baseUrl}/api/contacts`, {
       method: "POST",
@@ -1657,7 +1644,7 @@ test("a share code changed on the way is refused", async () => {
   const { server, baseUrl } = await startApp([shareRoutes]);
   try {
     db.prepare(
-      "INSERT INTO contacts (id, userId, profileId, name, friendProfileId) VALUES ('contact-alice', 'local', 'primary-user', 'Alice', 'alice-profile')",
+      "INSERT INTO contacts (id, profileId, name, friendProfileId) VALUES ('contact-alice', 'primary-user', 'Alice', 'alice-profile')",
     ).run();
     const code = buildShareCode("alice-profile", {
       senderName: "Alice",
@@ -1702,7 +1689,7 @@ test("a profile's own share code is refused", async () => {
   const { server, baseUrl } = await startApp([shareRoutes]);
   try {
     db.prepare(
-      "INSERT INTO contacts (id, userId, profileId, name, friendProfileId) VALUES ('contact-me', 'local', 'primary-user', 'Colin', 'primary-user')",
+      "INSERT INTO contacts (id, profileId, name, friendProfileId) VALUES ('contact-me', 'primary-user', 'Colin', 'primary-user')",
     ).run();
     const code = buildShareCode("primary-user", {
       senderName: "Jamie",
@@ -1733,15 +1720,15 @@ test("share import preview and import agree on duplicates and re-sends", async (
   const { server, baseUrl } = await startApp([shareRoutes]);
   try {
     db.prepare(
-      "INSERT INTO contacts (id, userId, profileId, name, friendProfileId) VALUES ('contact-alice', 'local', 'primary-user', 'Alice', 'alice-profile')",
+      "INSERT INTO contacts (id, profileId, name, friendProfileId) VALUES ('contact-alice', 'primary-user', 'Alice', 'alice-profile')",
     ).run();
     db.prepare(
-      "INSERT INTO recommendations (id, userId, profileId, title, tmdbId) VALUES ('rec-bear', 'local', 'primary-user', 'The Bear', 136315)",
+      "INSERT INTO recommendations (id, profileId, title, tmdbId) VALUES ('rec-bear', 'primary-user', 'The Bear', 136315)",
     ).run();
     // Alice sent Shogun before; that recommendation has since been deleted.
     // The row predates schema 22's title, so it matches by TMDB id.
     db.prepare(
-      "INSERT INTO received_recommendations (id, userId, profileId, tmdbId, contactId, friendProfileId) VALUES ('old-receipt', 'local', 'primary-user', 126308, 'contact-alice', 'alice-profile')",
+      "INSERT INTO received_recommendations (id, profileId, tmdbId, contactId, friendProfileId) VALUES ('old-receipt', 'primary-user', 126308, 'contact-alice', 'alice-profile')",
     ).run();
 
     const payload = shareMessage(
@@ -1824,12 +1811,12 @@ test("a shared movie is not the TV show with its TMDB id or title", async () => 
   const { server, baseUrl } = await startApp([shareRoutes]);
   try {
     db.exec(`
-      INSERT INTO contacts (id, userId, profileId, name, friendProfileId)
-        VALUES ('contact-alice', 'local', 'primary-user', 'Alice', 'alice-profile');
-      INSERT INTO shows (id, userId, profileId, title, tmdbId)
-        VALUES ('show-severance', 'local', 'primary-user', 'Severance', 95396);
-      INSERT INTO recommendations (id, userId, profileId, title, tmdbId)
-        VALUES ('rec-fargo', 'local', 'primary-user', 'Fargo', 60622);
+      INSERT INTO contacts (id, profileId, name, friendProfileId)
+        VALUES ('contact-alice', 'primary-user', 'Alice', 'alice-profile');
+      INSERT INTO shows (id, profileId, title, tmdbId)
+        VALUES ('show-severance', 'primary-user', 'Severance', 95396);
+      INSERT INTO recommendations (id, profileId, title, tmdbId)
+        VALUES ('rec-fargo', 'primary-user', 'Fargo', 60622);
     `);
     const code = (shows: ShareBundleData["shows"]) =>
       shareMessage(buildShareCode("alice-profile", { senderName: "Alice", shows, timestamp: 0 }));
@@ -1926,15 +1913,15 @@ test("household inbox accept follows the share import rules", async () => {
       "INSERT INTO profiles (id, name) VALUES ('alice', 'Alice'), ('bob', 'Bob'), ('carol', 'Carol')",
     ).run();
     db.prepare(
-      `INSERT INTO shows (id, userId, profileId, title, service, tmdbId) VALUES
-        ('a-severance', 'local', 'alice', 'Severance', 'Apple TV+', 95396),
-        ('a-bear', 'local', 'alice', 'The Bear', 'Hulu', 136315),
-        ('a-shogun', 'local', 'alice', 'Shogun', 'Hulu', 126308),
-        ('a-andor', 'local', 'alice', 'Andor', 'Disney+', 83867)`,
+      `INSERT INTO shows (id, profileId, title, service, tmdbId) VALUES
+        ('a-severance', 'alice', 'Severance', 'Apple TV+', 95396),
+        ('a-bear', 'alice', 'The Bear', 'Hulu', 136315),
+        ('a-shogun', 'alice', 'Shogun', 'Hulu', 126308),
+        ('a-andor', 'alice', 'Andor', 'Disney+', 83867)`,
     ).run();
     // Carol has Alice as a friend under her own name for her.
     db.prepare(
-      "INSERT INTO contacts (id, userId, profileId, name, friendProfileId) VALUES ('c-alice', 'local', 'carol', 'Mom', 'alice')",
+      "INSERT INTO contacts (id, profileId, name, friendProfileId) VALUES ('c-alice', 'carol', 'Mom', 'alice')",
     ).run();
 
     const asProfile = (profileId: string) => ({
@@ -1960,10 +1947,10 @@ test("household inbox accept follows the share import rules", async () => {
     // Bob adds two of the shows himself after the send. A send leaves out
     // what the recipient already has, so only later additions reach accept.
     db.prepare(
-      "INSERT INTO shows (id, userId, profileId, title, service, tmdbId) VALUES ('b-bear', 'local', 'bob', 'The Bear', 'Hulu', 136315)",
+      "INSERT INTO shows (id, profileId, title, service, tmdbId) VALUES ('b-bear', 'bob', 'The Bear', 'Hulu', 136315)",
     ).run();
     db.prepare(
-      "INSERT INTO recommendations (id, userId, profileId, title, tmdbId) VALUES ('b-rec-shogun', 'local', 'bob', 'Shogun', 126308)",
+      "INSERT INTO recommendations (id, profileId, title, tmdbId) VALUES ('b-rec-shogun', 'bob', 'Shogun', 126308)",
     ).run();
 
     const inboxOf = async (profileId: string) => {
@@ -2237,7 +2224,7 @@ test("accepting a TV recommendation stores its providers, and a refresh takes TM
   }) as typeof fetch;
   try {
     db.prepare(
-      "INSERT INTO recommendations (id, userId, profileId, title, tmdbId, updatedAt) VALUES ('rec-providers', 'local', 'primary-user', 'Slow Horses', 95480, 1000)",
+      "INSERT INTO recommendations (id, profileId, title, tmdbId, updatedAt) VALUES ('rec-providers', 'primary-user', 'Slow Horses', 95480, 1000)",
     ).run();
     const accepted = await fetch(`${baseUrl}/api/recommendations/rec-providers/accept`, {
       method: "POST",
@@ -2300,10 +2287,10 @@ test("a refresh records when a movie becomes available on a source, and clears i
     ).availableSince;
   try {
     db.prepare(
-      "INSERT INTO sources (id, userId, profileId, name, type) VALUES ('src-avail-netflix', 'local', 'primary-user', 'Netflix', 'streaming')",
+      "INSERT INTO sources (id, profileId, name, type) VALUES ('src-avail-netflix', 'primary-user', 'Netflix', 'streaming')",
     ).run();
     const insertMovie = db.prepare(
-      "INSERT INTO shows (id, userId, profileId, title, mediaType, tmdbId, tmdbData) VALUES (?, 'local', 'primary-user', ?, 'movie', ?, ?)",
+      "INSERT INTO shows (id, profileId, title, mediaType, tmdbId, tmdbData) VALUES (?, 'primary-user', ?, 'movie', ?, ?)",
     );
     insertMovie.run(
       "movie-arriving",
@@ -2363,7 +2350,7 @@ test("recommendation TMDB details are stored and refreshed without touching upda
   }) as typeof fetch;
   try {
     db.prepare(
-      "INSERT INTO recommendations (id, userId, profileId, title, tmdbId, updatedAt) VALUES ('rec-1', 'local', 'primary-user', 'Severance', 95396, 1000)",
+      "INSERT INTO recommendations (id, profileId, title, tmdbId, updatedAt) VALUES ('rec-1', 'primary-user', 'Severance', 95396, 1000)",
     ).run();
     const stored = () =>
       db.prepare("SELECT tmdbData, updatedAt FROM recommendations WHERE id = 'rec-1'").get() as {

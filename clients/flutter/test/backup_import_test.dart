@@ -154,7 +154,7 @@ void main() {
   Future<Map<String, Object?>> fixtureRows(String profileId) async {
     final shows = [
       for (final show in await database.getShows(profileId: profileId))
-        serverShowRow(show, 'local'),
+        serverShowRow(show),
     ]..sort(byTitle);
     final sources = await database.getSources(profileId: profileId);
     String? nameOf(String? id) => id == null
@@ -166,7 +166,7 @@ void main() {
               'missing $id';
     final recommendations = [
       for (final rec in await database.getRecommendations(profileId: profileId))
-        serverRecommendationRow(rec, 'local'),
+        serverRecommendationRow(rec),
     ]..sort(byTitle);
     final contacts = await database.getContacts(profileId: profileId)
       ..sort((a, b) => byName(a.name, b.name));
@@ -526,7 +526,7 @@ void main() {
       String profileId,
     ) async => [
       for (final rec in await database.getRecommendations(profileId: profileId))
-        serverRecommendationRow(rec, 'local'),
+        serverRecommendationRow(rec),
     ]..sort((a, b) => byName(a['title'] as String, b['title'] as String));
 
     test('follows the shared fixture', () async {
@@ -625,20 +625,25 @@ void main() {
       expect(names(shared.household), ['Shared']);
       expect(names(shared.own), ['Own']);
 
-      // From before profiles chose: the account's setting, and no own list.
-      final old = backupSourceLists({
-        'profile': {'id': 'p'},
-        'settings': {'householdSources': true},
-        'sources': [source('h', 'Shared')],
-      });
+      // From before profiles chose: the account's setting, moved onto the
+      // profile by the format upgrade, and no own list.
+      final old = backupSourceLists(
+        upgradeBackupFormat({
+          'profile': {'id': 'p'},
+          'settings': {'householdSources': true},
+          'sources': [source('h', 'Shared')],
+        }, 11),
+      );
       expect(names(old.household), ['Shared']);
       expect(old.own, isNull);
 
-      final own = backupSourceLists({
-        'profile': {'useHouseholdSources': 0},
-        'settings': {'householdSources': true},
-        'sources': [source('o', 'Own')],
-      });
+      final own = backupSourceLists(
+        upgradeBackupFormat({
+          'profile': {'useHouseholdSources': 0},
+          'settings': {'householdSources': true},
+          'sources': [source('o', 'Own')],
+        }, 11),
+      );
       expect(names(own.own), ['Own']);
       expect(own.household, isNull);
     });
@@ -678,17 +683,21 @@ void main() {
 
     test('Search for Matches is the profile row\'s, or the account\'s', () {
       expect(
-        backupSearchForMatches({
-          'profile': {'searchForMatches': 0},
-          'settings': {'enableAI': true},
-        }),
+        backupSearchForMatches(
+          upgradeBackupFormat({
+            'profile': {'searchForMatches': 0},
+            'settings': {'enableAI': true},
+          }, 11),
+        ),
         isFalse,
       );
       expect(
-        backupSearchForMatches({
-          'profile': {'id': 'p'},
-          'settings': {'enableAI': false},
-        }),
+        backupSearchForMatches(
+          upgradeBackupFormat({
+            'profile': {'id': 'p'},
+            'settings': {'enableAI': false},
+          }, 11),
+        ),
         isFalse,
       );
       expect(backupSearchForMatches({'profile': null}), isNull);
@@ -831,6 +840,37 @@ void main() {
       ...payload,
       'integrityHash': await backupIntegrityHash(payload),
     };
+
+    test('reads a backup from before the account went without it', () async {
+      final file = await readImportFile(
+        jsonEncode(
+          await signed({
+            'type': 'mytv-backup-all',
+            'backupFormat': 11,
+            'userId': 'p',
+            'accountId': 'local',
+            'profileId': 'p',
+            'shows': [
+              {'title': 'A', 'userId': 'local', 'profileId': 'p'},
+            ],
+            'profile': {'id': 'p', 'accountId': 'local'},
+            'settings': {'householdSources': true, 'showRecommendations': true},
+          }),
+        ),
+      );
+      final backup = (file as BackupImportFile).backup;
+      expect(
+        backup.keys,
+        isNot(anyOf(contains('userId'), contains('accountId'))),
+      );
+      expect(backup.containsKey('settings'), isFalse);
+      expect((backup['shows'] as List).single, isNot(contains('userId')));
+      expect(backup['profile'], {
+        'id': 'p',
+        'useHouseholdSources': 1,
+        'searchForMatches': null,
+      });
+    });
 
     test('refuses a rating outside 0 to 3', () async {
       final payload = {

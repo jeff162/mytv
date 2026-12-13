@@ -4,8 +4,7 @@
  */
 
 // --- Profile Session Model ---
-// There is no login: every request belongs to the server's single
-// `local` account, and this context tracks which SQLite-backed
+// There is no login: this context tracks which SQLite-backed
 // profile the user has picked (persisted as `mytv_profile_id`) plus
 // the server's `/api/config`.
 //

@@ -51,7 +51,6 @@ router.post("/api/recommendations/:id/details", authMiddleware, async (req: Auth
 });
 
 router.post("/api/recommendations", authMiddleware, (req: AuthedRequest, res) => {
-  const accountId = req.accountId || "local";
   const activeProfileId = req.profileId || "default";
   // Who recommended it is saved through PUT /api/recommenders.
   const { id: requestedId, title, notes, service, tmdbId, posterUrl } = req.body;
@@ -63,12 +62,11 @@ router.post("/api/recommendations", authMiddleware, (req: AuthedRequest, res) =>
     return res.json({ id, ...req.body, mediaType });
   }
   const stmt = db.prepare(`
-    INSERT INTO recommendations (id, userId, profileId, title, notes, service, mediaType, tmdbId, posterUrl)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO recommendations (id, profileId, title, notes, service, mediaType, tmdbId, posterUrl)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `);
   stmt.run(
     id,
-    accountId,
     activeProfileId,
     title,
     notes,
@@ -80,7 +78,6 @@ router.post("/api/recommendations", authMiddleware, (req: AuthedRequest, res) =>
   const row = selectRecommendationForSync(id, activeProfileId);
   if (row) {
     recordServerSyncOperation({
-      accountId,
       profileId: activeProfileId,
       entityType: "recommendation",
       entityId: id,
@@ -95,7 +92,6 @@ router.post("/api/recommendations", authMiddleware, (req: AuthedRequest, res) =>
 });
 
 router.patch("/api/recommendations/:id", authMiddleware, (req: AuthedRequest, res) => {
-  const accountId = req.accountId || "local";
   const activeProfileId = req.profileId || "default";
   const payload = req.body as Record<string, unknown>;
   if (payload.title !== undefined && (typeof payload.title !== "string" || !payload.title.trim())) {
@@ -141,7 +137,6 @@ router.patch("/api/recommendations/:id", authMiddleware, (req: AuthedRequest, re
   const row = selectRecommendationForSync(req.params.id, activeProfileId);
   if (row) {
     recordServerSyncOperation({
-      accountId,
       profileId: activeProfileId,
       entityType: "recommendation",
       entityId: req.params.id,
@@ -156,7 +151,6 @@ router.patch("/api/recommendations/:id", authMiddleware, (req: AuthedRequest, re
 });
 
 router.delete("/api/recommendations/:id", authMiddleware, (req: AuthedRequest, res) => {
-  const accountId = req.accountId || "local";
   const activeProfileId = req.profileId || "default";
   const rec = selectRecommendationForSync(req.params.id, activeProfileId);
   const result = db
@@ -167,7 +161,6 @@ router.delete("/api/recommendations/:id", authMiddleware, (req: AuthedRequest, r
   }
   if (rec && result.changes > 0) {
     recordServerSyncOperation({
-      accountId,
       profileId: activeProfileId,
       entityType: "recommendation",
       entityId: req.params.id,
@@ -195,7 +188,6 @@ router.delete("/api/recommendations/:id", authMiddleware, (req: AuthedRequest, r
 // it, so it is never copied, and nothing is added to Sources. A movie has
 // no service (architecture.md → Titles: TV and movies).
 router.post("/api/recommendations/:id/accept", authMiddleware, async (req: AuthedRequest, res) => {
-  const accountId = req.accountId || "local";
   const activeProfileId = req.profileId || "default";
   const recId = req.params.id;
   const rec = db
@@ -229,12 +221,11 @@ router.post("/api/recommendations/:id/accept", authMiddleware, async (req: Authe
   const newShowId = crypto.randomUUID();
   db.prepare(
     `
-    INSERT INTO shows (id, userId, profileId, title, service, mediaType, tmdbId, currentSeason, currentEpisode, status, posterUrl, tmdbData, nextEpisodeReleaseDate, lastAiredDate, totalSeasons, totalEpisodes, comments)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO shows (id, profileId, title, service, mediaType, tmdbId, currentSeason, currentEpisode, status, posterUrl, tmdbData, nextEpisodeReleaseDate, lastAiredDate, totalSeasons, totalEpisodes, comments)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `,
   ).run(
     newShowId,
-    accountId,
     activeProfileId,
     rec.title,
     service,
@@ -263,7 +254,6 @@ router.post("/api/recommendations/:id/accept", authMiddleware, async (req: Authe
     .get(newShowId, activeProfileId) as ShowRow | undefined;
   if (show) {
     recordServerSyncOperation({
-      accountId,
       profileId: activeProfileId,
       entityType: "show",
       entityId: newShowId,
@@ -282,7 +272,6 @@ router.post("/api/recommendations/:id/accept", authMiddleware, async (req: Authe
   // a device pulls the show first.
   for (const recommender of recommenders) {
     recordRecommender({
-      accountId,
       profileId: activeProfileId,
       parentKind: "show",
       parentId: newShowId,
@@ -293,7 +282,6 @@ router.post("/api/recommendations/:id/accept", authMiddleware, async (req: Authe
     });
   }
   recordServerSyncOperation({
-    accountId,
     profileId: activeProfileId,
     entityType: "recommendation",
     entityId: recId,

@@ -77,8 +77,6 @@ void main() {
     syncClient: SyncClient.forTesting(
       baseUrl: 'http://localhost:3000',
       deviceId: 'device',
-      authTokenProvider: () async => null,
-      accountIdProvider: () async => 'local',
       profileIdProvider: () async => _profileId,
       httpClient: MockClient((request) async {
         final body = switch (request.url.path) {

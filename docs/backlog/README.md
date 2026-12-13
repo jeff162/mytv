@@ -23,7 +23,6 @@ Each of these has its own file because it carries a plan, a design or open quest
 | [flutter-web.md](flutter-web.md) | The Flutter app's web build, the installed client on phones: the smaller gap left (first open of each screen). |
 | [laptop-provisioning.md](laptop-provisioning.md) | A household with no always-on server sets up its devices from a laptop running the desktop package, which bundles Caddy for HTTPS. Open questions: what replacing the laptop means, and a device's first save. |
 | [web-freshness.md](web-freshness.md) | Keep an open web page current with edits from other devices: conditional list loads (ETag), fetch a show when its dialog opens, and send only the fields a dialog changed, since today a stale review save overwrites text edited elsewhere. |
-| [remove-account.md](remove-account.md) | Remove the `local` account left over from the old login mode: the `accountId` and `userId` columns, the header both clients send, the fields in backups, and Flutter's unused auth layer. Closes the backup `accountId` bug. Open questions: what to call the settings table, older apps reading newer backups. |
 | [code-review-2026-12.md](code-review-2026-12.md) | Findings from six whole-codebase reviews before going public: security first, then the web offline queue, server write paths, Flutter writes, missing guards, web UI consistency, comments and stale docs. |
 
 ## Smaller items

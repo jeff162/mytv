@@ -13,7 +13,7 @@ import '../shows/show_payload_helper.dart';
 /// `BACKUP_FORMAT_VERSION` (server/backupFormat.ts) so a device backup
 /// restores wherever a server backup does. The shared fixture
 /// test/fixtures/backup-export.json holds both sides to it.
-const backupFormatVersion = 11;
+const backupFormatVersion = 12;
 
 /// The oldest format a device restores, as on the server
 /// (`OLDEST_RESTORABLE_BACKUP_FORMAT`). Older formats came from test
@@ -24,11 +24,10 @@ const oldestRestorableBackupFormat = 11;
 /// server's `mytv-backup-all` / `mytv-backup-shows` format. A server-wide
 /// `mytv-backup-full` needs every profile, which only the server has.
 enum DeviceBackupKind {
-  /// Shows, sources, recommendations, friends, recommenders, profile and
-  /// settings.
+  /// Shows, sources, recommendations, friends, recommenders and profile.
   profile('mytv-backup-all'),
 
-  /// Shows, their recommenders, and settings.
+  /// Shows and their recommenders.
   showsOnly('mytv-backup-shows');
 
   const DeviceBackupKind(this.type);
@@ -82,11 +81,9 @@ Future<Map<String, Object?>> buildDeviceBackup(
   DeviceBackupInput input,
 ) async {
   final session = input.session;
-  final accountId = session.accountId;
   final profileId = input.profile.id;
   final connected = session.instanceId.isNotEmpty;
   final full = kind == DeviceBackupKind.profile;
-  final settings = session.accountSettings;
 
   final payload = <String, Object?>{
     'type': kind.type,
@@ -98,47 +95,33 @@ Future<Map<String, Object?>> buildDeviceBackup(
     'instanceId': connected ? session.instanceId : null,
     'serverName': connected ? session.serverName : null,
     'mdnsName': connected ? session.mdnsName : null,
-    'userId': profileId,
-    'accountId': accountId,
     'profileId': profileId,
-    'shows': [for (final show in input.shows) serverShowRow(show, accountId)],
+    'shows': [for (final show in input.shows) serverShowRow(show)],
     'sources': full
-        ? [
-            for (final source in input.sources)
-              serverSourceRow(source, accountId),
-          ]
+        ? [for (final source in input.sources) serverSourceRow(source)]
         : const <Object?>[],
     if (full && input.ownSources != null)
       'ownSources': [
-        for (final source in input.ownSources!)
-          serverSourceRow(source, accountId),
+        for (final source in input.ownSources!) serverSourceRow(source),
       ],
     'recommendations': full
         ? [
             for (final rec in input.recommendations)
-              serverRecommendationRow(rec, accountId),
+              serverRecommendationRow(rec),
           ]
         : const <Object?>[],
     'contacts': full
-        ? [
-            for (final contact in input.contacts)
-              serverContactRow(contact, accountId),
-          ]
+        ? [for (final contact in input.contacts) serverContactRow(contact)]
         : const <Object?>[],
     // A shows-only backup carries the shows' own, as the server's does.
     'recommenders': [
       for (final row in input.recommenders)
-        if (full || row.parentKind == 'show')
-          serverRecommenderRow(row, accountId),
+        if (full || row.parentKind == 'show') serverRecommenderRow(row),
     ],
-    'episodeMarks': [
-      for (final mark in input.episodeMarks)
-        {...mark.toRow(), 'userId': accountId},
-    ],
+    'episodeMarks': [for (final mark in input.episodeMarks) mark.toRow()],
     'profile': full
         ? {
             'id': profileId,
-            'accountId': accountId,
             'name': input.profile.name,
             'initials': input.profile.initials,
             'color': input.profile.color,
@@ -151,7 +134,6 @@ Future<Map<String, Object?>> buildDeviceBackup(
             'searchForMatches': input.profile.searchForMatches ? 1 : 0,
           }
         : null,
-    'settings': {'showRecommendations': settings.showRecommendations},
   };
   return {...payload, 'integrityHash': await backupIntegrityHash(payload)};
 }
@@ -186,11 +168,10 @@ String _calendarDate(DateTime now) {
 }
 
 /// A show as the server's `shows` table holds it.
-Map<String, Object?> serverShowRow(LocalShow show, String accountId) {
+Map<String, Object?> serverShowRow(LocalShow show) {
   final p = ShowPayloadHelper.decodeObjectMap(show.rawJson);
   return {
     'id': show.id,
-    'userId': accountId,
     'profileId': show.profileId,
     'title': show.title,
     'service': show.service,
@@ -228,10 +209,9 @@ Map<String, Object?> serverShowRow(LocalShow show, String accountId) {
 }
 
 /// A source as the server's `sources` table holds it.
-Map<String, Object?> serverSourceRow(LocalSource source, String accountId) {
+Map<String, Object?> serverSourceRow(LocalSource source) {
   return {
     'id': source.id,
-    'userId': accountId,
     'profileId': source.profileId,
     'name': source.name,
     'type': source.type,
@@ -248,14 +228,10 @@ Map<String, Object?> serverSourceRow(LocalSource source, String accountId) {
 }
 
 /// A recommendation as the server's `recommendations` table holds it.
-Map<String, Object?> serverRecommendationRow(
-  LocalRecommendation rec,
-  String accountId,
-) {
+Map<String, Object?> serverRecommendationRow(LocalRecommendation rec) {
   final p = ShowPayloadHelper.decodeObjectMap(rec.rawJson);
   return {
     'id': rec.id,
-    'userId': accountId,
     'profileId': rec.profileId,
     'title': rec.title,
     'notes': rec.notes,
@@ -270,10 +246,9 @@ Map<String, Object?> serverRecommendationRow(
 }
 
 /// A friend as the server's `contacts` table holds it.
-Map<String, Object?> serverContactRow(LocalContact contact, String accountId) {
+Map<String, Object?> serverContactRow(LocalContact contact) {
   return {
     'id': contact.id,
-    'userId': accountId,
     'profileId': contact.profileId,
     'name': contact.name,
     'friendProfileId': contact.friendProfileId,
@@ -282,11 +257,8 @@ Map<String, Object?> serverContactRow(LocalContact contact, String accountId) {
 }
 
 /// A recommender row as the server's `recommenders` table holds it.
-Map<String, Object?> serverRecommenderRow(
-  LocalRecommender row,
-  String accountId,
-) {
-  return {...row.toRow(), 'userId': accountId};
+Map<String, Object?> serverRecommenderRow(LocalRecommender row) {
+  return row.toRow();
 }
 
 /// The server keeps TMDB data as JSON text; the device may hold it decoded.

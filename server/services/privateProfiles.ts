@@ -23,7 +23,6 @@ export type RegistrationResult =
  * household profile's id, which would otherwise be listed twice.
  */
 export function registerPrivateProfile(
-  accountId: string,
   profileId: string,
   body: Record<string, unknown>,
 ): RegistrationResult {
@@ -48,15 +47,14 @@ export function registerPrivateProfile(
     }
     db.prepare(
       `
-      INSERT INTO private_profiles (id, accountId, name, initials, color, originDeviceName)
-      VALUES (?, ?, ?, ?, ?, ?)
+      INSERT INTO private_profiles (id, name, initials, color, originDeviceName)
+      VALUES (?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         name = excluded.name, initials = excluded.initials, color = excluded.color,
         originDeviceName = excluded.originDeviceName
     `,
     ).run(
       profileId,
-      accountId,
       name.trim(),
       picture.initials ?? null,
       // Null draws the default color, as on the device.
@@ -75,11 +73,9 @@ export function registerPrivateProfile(
  * a profile does. Returns whether there was one. A device that still has
  * the profile registers it again when it next connects.
  */
-export function unregisterPrivateProfile(accountId: string, profileId: string): boolean {
+export function unregisterPrivateProfile(profileId: string): boolean {
   return db.transaction(() => {
-    const removed = db
-      .prepare("DELETE FROM private_profiles WHERE id = ? AND accountId = ?")
-      .run(profileId, accountId);
+    const removed = db.prepare("DELETE FROM private_profiles WHERE id = ?").run(profileId);
     if (removed.changes === 0) return false;
     db.prepare(
       "DELETE FROM pending_recommendations WHERE senderProfileId = ? OR recipientProfileId = ?",

@@ -4,8 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
-import 'package:mytv_flutter/src/auth/auth_models.dart';
-import 'package:mytv_flutter/src/auth/auth_service.dart';
 import 'package:mytv_flutter/src/config/client_config.dart';
 import 'package:mytv_flutter/src/generated/protocol.dart';
 import 'package:mytv_flutter/src/local/local_database.dart';
@@ -146,7 +144,6 @@ void main() {
 
   SyncOrchestrator orchestrator() => SyncOrchestrator(
     database: database,
-    authService: AuthService(database: database),
     deviceIdProvider: () async => 'device-1',
     profileIdProvider: () async => _jo,
     httpClient: server.client,
@@ -156,7 +153,6 @@ void main() {
     database: database,
     bootstrapService: SessionBootstrapService(
       database: database,
-      authState: AuthState.localUnauthenticated,
       httpClient: server.client,
     ),
   );

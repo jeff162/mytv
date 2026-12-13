@@ -117,10 +117,11 @@ Future<ImportFile> readImportFile(String text) async {
       'A Full Server Backup restores on the server. Use Import Data in the web app.',
     );
   }
-  if (_list(backup['shows']).any((show) => !isValidRating(show['rating']))) {
+  final current = upgradeBackupFormat(backup, format);
+  if (_list(current['shows']).any((show) => !isValidRating(show['rating']))) {
     return RefusedImportFile(SharedMessages.backupRatingInvalid(maxRating));
   }
-  if (_list(backup['shows']).any(
+  if (_list(current['shows']).any(
     (show) => show['status'] != null && !ShowStatus.isValid(show['status']),
   )) {
     return RefusedImportFile(
@@ -129,12 +130,66 @@ Future<ImportFile> readImportFile(String text) async {
   }
   // A title without a media type reads as TV. One that is not a media type
   // is refused, as the server's `readBackupMediaTypes` refuses it.
-  final titles = _withMediaTypes(backup);
+  final titles = _withMediaTypes(current);
   if (titles == null) {
     return const RefusedImportFile(SharedMessages.backupUnreadableTitle);
   }
   return BackupImportFile(titles);
 }
+
+/// Brings a profile backup of [format] up to [backupFormatVersion], as the
+/// server's `BACKUP_FORMAT_UPGRADES` (server/backupFormat.ts) does, so the
+/// rest of the import reads only the current shape. Run after the integrity
+/// check, which is over the file as written.
+Map<String, Object?> upgradeBackupFormat(
+  Map<String, Object?> backup,
+  int format,
+) {
+  var result = backup;
+  for (var step = format + 1; step <= backupFormatVersion; step++) {
+    result = _backupFormatUpgrades[step]!(result);
+  }
+  return result;
+}
+
+/// Step N turns a format N-1 backup into format N. Full backups restore
+/// only on the server, so these cover profile backups.
+final Map<int, Map<String, Object?> Function(Map<String, Object?>)>
+_backupFormatUpgrades = {
+  // Format 12 has no account (ADR-013): no `accountId` or `userId` on the
+  // backup or its rows, and no `settings`. A backup from before profiles
+  // chose their source list and Search for Matches has those only as
+  // account settings, so they move onto its profile here.
+  12: (backup) {
+    final settings = backup['settings'];
+    final result = <String, Object?>{
+      for (final MapEntry(:key, :value) in backup.entries)
+        if (key != 'userId' && key != 'accountId' && key != 'settings')
+          key: value is List ? value.map(_withoutAccount).toList() : value,
+    };
+    final profile = result['profile'];
+    if (profile is Map) {
+      final legacy = settings is Map ? settings : const {};
+      final enableAI = legacy['enableAI'];
+      result['profile'] = {
+        ..._withoutAccount(profile) as Map,
+        'useHouseholdSources':
+            profile['useHouseholdSources'] ??
+            (legacy['householdSources'] == true ? 1 : 0),
+        'searchForMatches':
+            profile['searchForMatches'] ??
+            (enableAI is bool ? (enableAI ? 1 : 0) : null),
+      };
+    }
+    return result;
+  },
+};
+
+Object? _withoutAccount(Object? row) => row is Map
+    ? ({...row}
+        ..remove('userId')
+        ..remove('accountId'))
+    : row;
 
 /// The backup with every show's and recommendation's media type read, or
 /// null when one is not a media type.
@@ -162,17 +217,13 @@ Map<String, Object?>? _withMediaTypes(Map<String, Object?> backup) {
 /// A profile backup's source lists, as the server reads them
 /// (`backupSourceLists` in server/routes/dataIO.ts): `sources` is the list
 /// the profile used, the household's while it used that (its row's
-/// `useHouseholdSources`, or in a backup from before profiles chose, the
-/// account's `householdSources` setting), and `ownSources` is then its own.
+/// `useHouseholdSources`), and `ownSources` is then its own.
 ({List<Map<String, Object?>>? own, List<Map<String, Object?>>? household})
 backupSourceLists(Map<String, Object?> backup) {
   final sources = _list(backup['sources']);
   final profile = backup['profile'];
   final flag = profile is Map ? profile['useHouseholdSources'] : null;
-  final settings = backup['settings'];
-  final shared = flag == null
-      ? settings is Map && settings['householdSources'] == true
-      : flag == true || flag == 1;
+  final shared = flag == true || flag == 1;
   if (!shared) return (own: sources, household: null);
   return (
     own: backup['ownSources'] is List ? _list(backup['ownSources']) : null,
@@ -203,15 +254,11 @@ List<(String, List<Map<String, Object?>>)> restoreSourceLists(
 }
 
 /// A backup's Search for Matches, as the server's `backupSearchForMatches`:
-/// the profile row's, or in a backup from before profiles had it, the
-/// account's `enableAI` setting.
+/// the profile row's.
 bool? backupSearchForMatches(Map<String, Object?> backup) {
   final profile = backup['profile'];
   final flag = profile is Map ? profile['searchForMatches'] : null;
-  if (flag != null) return flag == true || flag == 1;
-  final settings = backup['settings'];
-  final enableAI = settings is Map ? settings['enableAI'] : null;
-  return enableAI is bool ? enableAI : null;
+  return flag == null ? null : flag == true || flag == 1;
 }
 
 /// What a merge added or changed, for the message afterwards.
@@ -557,7 +604,6 @@ class _MergeWriter {
         ShowPayloadHelper.asBoolValue(row['isArchived']) ?? false;
     final service = ShowPayloadHelper.asStringValue(row['service']);
     final fields = {...row}
-      ..remove('userId')
       ..['tmdbData'] = _decodedJson(row['tmdbData'])
       ..['progressVersion'] = 1;
     final payload = ShowPayloadHelper.buildShowPayload(

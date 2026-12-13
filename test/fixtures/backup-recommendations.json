@@ -5,7 +5,6 @@
     "shows": [
       {
         "id": "t-severance",
-        "userId": "local",
         "profileId": "backup-profile",
         "title": "Severance",
         "service": "Apple TV+",
@@ -32,7 +31,6 @@
     "recommendations": [
       {
         "id": "t-shogun",
-        "userId": "local",
         "profileId": "backup-profile",
         "title": "Shogun",
         "notes": "From Sid",
@@ -45,7 +43,6 @@
       },
       {
         "id": "t-slow",
-        "userId": "local",
         "profileId": "backup-profile",
         "title": "Slow Horses",
         "notes": null,
@@ -58,7 +55,6 @@
       },
       {
         "id": "t-silo",
-        "userId": "local",
         "profileId": "backup-profile",
         "title": "Silo",
         "notes": null,
@@ -71,7 +67,6 @@
       },
       {
         "id": "t-tlou",
-        "userId": "local",
         "profileId": "backup-profile",
         "title": "The Last of Us",
         "notes": null,
@@ -84,7 +79,6 @@
       },
       {
         "id": "t-fallout",
-        "userId": "local",
         "profileId": "backup-profile",
         "title": "Fallout",
         "notes": null,
@@ -99,7 +93,6 @@
     "contacts": [
       {
         "id": "t-jo",
-        "userId": "local",
         "profileId": "backup-profile",
         "name": "Jo",
         "friendProfileId": null,
@@ -109,7 +102,6 @@
     "recommenders": [
       {
         "id": "recommendation:t-shogun:name:sid",
-        "userId": "local",
         "profileId": "backup-profile",
         "parentKind": "recommendation",
         "parentId": "t-shogun",
@@ -119,7 +111,6 @@
       },
       {
         "id": "recommendation:t-silo:name:sid",
-        "userId": "local",
         "profileId": "backup-profile",
         "parentKind": "recommendation",
         "parentId": "t-silo",
@@ -129,7 +120,6 @@
       },
       {
         "id": "recommendation:t-silo:contact:t-jo",
-        "userId": "local",
         "profileId": "backup-profile",
         "parentKind": "recommendation",
         "parentId": "t-silo",
@@ -139,7 +129,6 @@
       },
       {
         "id": "recommendation:t-tlou:name:joanna",
-        "userId": "local",
         "profileId": "backup-profile",
         "parentKind": "recommendation",
         "parentId": "t-tlou",
@@ -149,7 +138,6 @@
       },
       {
         "id": "recommendation:t-fallout:name:pat",
-        "userId": "local",
         "profileId": "backup-profile",
         "parentKind": "recommendation",
         "parentId": "t-fallout",
@@ -161,25 +149,17 @@
   },
   "backup": {
     "type": "mytv-backup-all",
-    "backupFormat": 11,
+    "backupFormat": 12,
     "schemaVersion": 23,
     "exportedAt": 6000,
     "instanceId": "other-install",
     "serverName": "Other",
     "mdnsName": "other",
-    "userId": "backup-profile",
-    "accountId": "local",
     "profileId": "backup-profile",
     "profile": null,
-    "settings": {
-      "householdSources": false,
-      "enableAI": true,
-      "showRecommendations": true
-    },
     "shows": [
       {
         "id": "b-severance",
-        "userId": "local",
         "profileId": "backup-profile",
         "title": "Severance",
         "service": "Apple TV+",
@@ -204,7 +184,6 @@
       },
       {
         "id": "b-shogun",
-        "userId": "local",
         "profileId": "backup-profile",
         "title": "Shogun",
         "service": "Hulu",
@@ -229,7 +208,6 @@
       },
       {
         "id": "b-slow",
-        "userId": "local",
         "profileId": "backup-profile",
         "title": "Slow Horses",
         "service": "Apple TV+",
@@ -254,7 +232,6 @@
       },
       {
         "id": "b-silo",
-        "userId": "local",
         "profileId": "backup-profile",
         "title": "Silo",
         "service": "Apple TV+",
@@ -279,7 +256,6 @@
       },
       {
         "id": "b-tlou",
-        "userId": "local",
         "profileId": "backup-profile",
         "title": "The Last of Us",
         "service": "Max",
@@ -304,7 +280,6 @@
       },
       {
         "id": "b-andor",
-        "userId": "local",
         "profileId": "backup-profile",
         "title": "Andor",
         "service": "Disney+",
@@ -329,7 +304,6 @@
       },
       {
         "id": "b-andor-again",
-        "userId": "local",
         "profileId": "backup-profile",
         "title": "Andor",
         "service": "Disney+",
@@ -354,7 +328,6 @@
       },
       {
         "id": "b-pachinko",
-        "userId": "local",
         "profileId": "backup-profile",
         "title": "Pachinko",
         "service": "Apple TV+",
@@ -379,7 +352,6 @@
       },
       {
         "id": "b-manual",
-        "userId": "local",
         "profileId": "backup-profile",
         "title": "Home Movies Club",
         "service": "Netflix",
@@ -406,7 +378,7 @@
     "sources": [],
     "recommendations": [],
     "contacts": [],
-    "integrityHash": "497bcfb26c32ffdc80b5b4f15442abf91bbe51782422873435211ebf636020f6"
+    "integrityHash": "177328c8d11ddb91074bbbb639cfb2e91fd793787164970f0a4218b6d20cc5c4"
   },
   "expected": {
     "recommendations": [

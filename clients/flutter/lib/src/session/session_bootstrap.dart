@@ -7,7 +7,6 @@ import 'dart:async';
 import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
 
-import '../auth/auth_models.dart';
 import '../config/client_config.dart';
 import '../device/device_identity_service.dart';
 import '../discovery/server_discovery_service.dart';
@@ -25,7 +24,6 @@ export '../server/server_connection_service.dart'
 class SessionBootstrapService {
   SessionBootstrapService({
     required this.database,
-    required this.authState,
     this.discoveryService = const ServerDiscoveryService(),
     ServerConnectionService? serverConnectionService,
     http.Client? httpClient,
@@ -34,12 +32,10 @@ class SessionBootstrapService {
            ServerConnectionService(
              database: database,
              discoveryService: discoveryService,
-             authState: () => authState,
              httpClient: httpClient,
            );
 
   final LocalDatabase database;
-  final AuthState authState;
   final ServerDiscoveryService discoveryService;
   final ServerConnectionService serverConnectionService;
   static const _uuid = Uuid();
@@ -51,8 +47,6 @@ class SessionBootstrapService {
   /// only on this device, which is harmless: only server profiles are
   /// filtered by it.
   static const String _addedProfileIdsKey = 'session.addedProfileIdsJson';
-  static const String serverAccountSettingsKey =
-      'session.serverAccountSettingsJson';
   static const String serverInstanceIdKey =
       ServerConnectionService.serverInstanceIdKey;
   static const String serverNameKey = ServerConnectionService.serverNameKey;
@@ -67,23 +61,19 @@ class SessionBootstrapService {
   Future<SessionBootstrapResult> bootstrap() async {
     final clientConfig = await serverConnectionService.stableConfig();
     final startupConfig = await serverConnectionService.requestConfig();
-    final accountId = await _resolveAccountId();
-    final fallback = await _fallbackSession(accountId: accountId);
+    final fallback = await _fallbackSession();
 
     try {
       return await _bootstrapFromServer(
         clientConfig: startupConfig,
-        accountId: accountId,
       ).timeout(_startupNetworkBudget);
     } on Object catch (error) {
       final rediscovered = await _bootstrapFromRediscoveredServer(
         clientConfig: clientConfig,
-        accountId: accountId,
       );
       if (rediscovered != null) return rediscovered;
       if (error is! ServerIdentityMismatchException) return fallback;
       return await _fallbackSession(
-        accountId: accountId,
         serverIdentityChange: ServerIdentityChange(
           instanceId: error.actualInstanceId,
           serverName: error.serverName,
@@ -100,10 +90,8 @@ class SessionBootstrapService {
     final connectConfig = await serverConnectionService.requestConfig(
       transientBaseUrl: transientBaseUrl,
     );
-    final accountId = await _resolveAccountId();
     final result = await _bootstrapFromServer(
       clientConfig: connectConfig,
-      accountId: accountId,
       allowServerIdentityChange: allowServerIdentityChange,
     ).timeout(timeout);
     if (transientBaseUrl != null && transientBaseUrl.isNotEmpty) {
@@ -114,7 +102,6 @@ class SessionBootstrapService {
 
   Future<SessionBootstrapResult?> _bootstrapFromRediscoveredServer({
     required ClientAppConfig clientConfig,
-    required String accountId,
   }) async {
     try {
       final server = await serverConnectionService.rediscoverExpectedServer(
@@ -129,7 +116,6 @@ class SessionBootstrapService {
         );
         final result = await _bootstrapFromServer(
           clientConfig: connectConfig,
-          accountId: accountId,
         ).timeout(_startupNetworkBudget);
         await serverConnectionService.saveStableConfig(stableConfig);
         await serverConnectionService.rememberResolvedBaseUrl(
@@ -146,7 +132,6 @@ class SessionBootstrapService {
 
   Future<SessionBootstrapResult> _bootstrapFromServer({
     required ClientAppConfig clientConfig,
-    required String accountId,
     bool allowServerIdentityChange = false,
   }) async {
     // The negotiation refuses a different server before anything is
@@ -178,19 +163,6 @@ class SessionBootstrapService {
     final profilesJson = await _getJsonList(
       server: server,
       path: '/api/profiles',
-      accountId: accountId,
-    );
-    final accountSettingsJson = await _getJson(
-      server: server,
-      path: '/api/account-settings',
-      accountId: accountId,
-    );
-    final accountSettings = AccountSettingsSnapshot.fromJson(
-      accountSettingsJson,
-    );
-    await database.setSetting(
-      key: serverAccountSettingsKey,
-      value: jsonEncode(accountSettings.toJson()),
     );
 
     final serverProfiles = (await _withPendingProfileEdits(
@@ -251,7 +223,6 @@ class SessionBootstrapService {
     }
 
     return SessionBootstrapResult(
-      accountId: accountId,
       instanceId: instanceId,
       mdnsName: configJson['mdnsName'] as String?,
       serverName: serverName,
@@ -259,7 +230,6 @@ class SessionBootstrapService {
       profiles: profiles,
       serverProfiles: serverProfiles,
       activeProfileId: activeProfileId,
-      accountSettings: accountSettings,
       deviceOnlyProfileIds: deviceOnlyProfileIds,
       waitingToJoinProfileIds: waitingToJoinProfileIds,
       profilesRemovedFromServer: removedFromServer,
@@ -331,11 +301,10 @@ class SessionBootstrapService {
   /// server. For use right after the server proved unreachable, when
   /// probing it again would only add a wait.
   Future<SessionBootstrapResult> offlineSession() async {
-    return _fallbackSession(accountId: await _resolveAccountId());
+    return _fallbackSession();
   }
 
   Future<SessionBootstrapResult> _fallbackSession({
-    required String accountId,
     ServerIdentityChange? serverIdentityChange,
   }) async {
     var activeProfileId = await database.getSetting('session.activeProfileId');
@@ -366,7 +335,6 @@ class SessionBootstrapService {
     );
 
     return SessionBootstrapResult(
-      accountId: accountId,
       instanceId: '',
       mdnsName: null,
       serverName: 'MyTV',
@@ -707,12 +675,10 @@ class SessionBootstrapService {
     String? color,
   }) async {
     final server = await serverConnectionService.settledClient();
-    final accountId = await _resolveAccountId();
     final deviceId = await database.getSetting(_deviceIdKey);
     final profileJson = await _postJson(
       server: server,
       path: '/api/profiles',
-      accountId: accountId,
       body: {
         'name': name,
         'initials': initials,
@@ -1047,41 +1013,17 @@ class SessionBootstrapService {
     );
   }
 
-  Future<String> _resolveAccountId() async {
-    return authState.accountId;
-  }
-
-  Future<Map<String, Object?>> _getJson({
-    required ServerClient server,
-    required String path,
-    required String accountId,
-  }) async {
-    final headers = _headers(accountId);
-    final response = await server.httpClient
-        .get(server.uri(path), headers: headers)
-        .timeout(_requestTimeout);
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw SessionBootstrapException(
-        'Request failed for $path: ${response.statusCode} ${response.reasonPhrase}',
-      );
-    }
-    final decoded = jsonDecode(response.body);
-    if (decoded is! Map<String, dynamic>) {
-      throw SessionBootstrapException('Invalid JSON shape from $path');
-    }
-    return decoded.cast<String, Object?>();
-  }
-
   Future<Map<String, Object?>> _postJson({
     required ServerClient server,
     required String path,
-    required String accountId,
     required Map<String, Object?> body,
   }) async {
-    final headers = _headers(accountId);
-    headers['content-type'] = 'application/json';
     final response = await server.httpClient
-        .post(server.uri(path), headers: headers, body: jsonEncode(body))
+        .post(
+          server.uri(path),
+          headers: const {'content-type': 'application/json'},
+          body: jsonEncode(body),
+        )
         .timeout(_requestTimeout);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw SessionBootstrapException(
@@ -1098,11 +1040,9 @@ class SessionBootstrapService {
   Future<List<Map<String, Object?>>> _getJsonList({
     required ServerClient server,
     required String path,
-    required String accountId,
   }) async {
-    final headers = _headers(accountId);
     final response = await server.httpClient
-        .get(server.uri(path), headers: headers)
+        .get(server.uri(path))
         .timeout(_requestTimeout);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw SessionBootstrapException(
@@ -1118,11 +1058,6 @@ class SessionBootstrapService {
         .map((row) => row.cast<String, Object?>())
         .toList();
   }
-
-  Map<String, String> _headers(String accountId) => {
-    ...authState.requestHeaders,
-    'x-account-id': accountId,
-  };
 
   Future<String> _originDeviceName() async {
     return DeviceIdentityService(database: database).getDeviceName();

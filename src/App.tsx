@@ -3,7 +3,7 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import { AuthProvider, useAuth } from "./lib/AuthContext";
 import { LibraryProvider, useLibrary } from "./lib/LibraryContext";
 import { RecsProvider, useRecs } from "./lib/RecsContext";
@@ -25,7 +25,6 @@ import CertificateChangedNotice from "./components/CertificateChangedNotice";
 import DeviceSetupPanel from "./components/DeviceSetupPanel";
 import HouseholdSourcesDialog from "./components/HouseholdSourcesDialog";
 import { api, type ReplayRefusal, type ReplayRefusals } from "./lib/api";
-import { useAccountSettings } from "./lib/useAccountSettings";
 import { SHARED_MESSAGES } from "./lib/sharedMessages";
 import type { HttpsInfo, ServerCertificate } from "./lib/types";
 import {
@@ -559,6 +558,9 @@ function Settings() {
   );
 }
 
+// The tabs in the order a swipe moves through them.
+const TABS = ["watch-now", "library", "recommendations", "settings"];
+
 // Handles the top-level tab switching model and global pull-to-refresh.
 // Re-mounting the layout component utilizing refreshKey supports the
 // pull-to-refresh interaction without doing a hard browser reload.
@@ -566,7 +568,6 @@ function Main() {
   const { activeProfile, loading, serverConfig } = useAuth();
   const { refetch, refreshIfDue } = useLibrary();
   const { pendingDotCount, markPendingSeen } = useRecs();
-  const { settings } = useAccountSettings();
 
   // Put the server name in the browser tab so tabs open on different
   // servers can be told apart. The default name adds nothing, so keep the
@@ -578,15 +579,6 @@ function Main() {
   const [activeTab, setActiveTab] = useState("watch-now");
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
-
-  const availableTabs = useMemo(() => {
-    return [
-      "watch-now",
-      "library",
-      settings.showRecommendations ? "recommendations" : null,
-      "settings",
-    ].filter(Boolean) as string[];
-  }, [settings.showRecommendations]);
 
   const handleTabChange = (tabId: string) => {
     setActiveTab(tabId);
@@ -600,16 +592,16 @@ function Main() {
   };
 
   const handleSwipeLeft = () => {
-    const currentIndex = availableTabs.indexOf(activeTab);
-    if (currentIndex < availableTabs.length - 1) {
-      handleTabChange(availableTabs[currentIndex + 1]);
+    const currentIndex = TABS.indexOf(activeTab);
+    if (currentIndex < TABS.length - 1) {
+      handleTabChange(TABS[currentIndex + 1]);
     }
   };
 
   const handleSwipeRight = () => {
-    const currentIndex = availableTabs.indexOf(activeTab);
+    const currentIndex = TABS.indexOf(activeTab);
     if (currentIndex > 0) {
-      handleTabChange(availableTabs[currentIndex - 1]);
+      handleTabChange(TABS[currentIndex - 1]);
     }
   };
 
@@ -688,7 +680,7 @@ function Main() {
             >
               {activeTab === "watch-now" && <WatchNow onAddClick={() => setIsAddModalOpen(true)} />}
               {activeTab === "library" && <ShowList onAddClick={() => setIsAddModalOpen(true)} />}
-              {activeTab === "recommendations" && settings.showRecommendations && <RecList />}
+              {activeTab === "recommendations" && <RecList />}
               {activeTab === "settings" && <Settings />}
             </motion.main>
           </AnimatePresence>
@@ -698,7 +690,6 @@ function Main() {
       <Navigation
         activeTab={activeTab}
         onTabChange={handleTabChange}
-        showRecommendations={settings.showRecommendations}
         pendingRecommendationsCount={pendingDotCount}
       />
 

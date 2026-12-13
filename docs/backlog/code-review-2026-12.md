@@ -40,9 +40,9 @@ check its report gives before it is worth fixing.
   - Five hand-written `INSERT INTO shows` with different column lists (sources and recommendations
     likewise); a new column needs adding in each.
   - A server database newer than the code is not refused; `applyMigrations` skips it.
-  - Backup restore (both the full and the per-profile path in `dataIO.ts`) takes each profile's
-    `accountId` from the file and does not refuse the `__household__` scope id, so an edited backup
-    can make a profile no screen lists. The API paths use the `local` account and refuse that id.
+  - Backup restore (both the full and the per-profile path in `dataIO.ts`) does not refuse the
+    `__household__` scope id as a profile id, so an edited backup can make a profile whose id is the
+    household source list's. The API paths refuse that id.
 
 ## 4. Flutter
 

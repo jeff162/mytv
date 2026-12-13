@@ -101,7 +101,6 @@ export function findLibraryShowId(profileId: string, show: IncomingShow): string
 }
 
 export interface ImportIncomingShowsInput {
-  accountId: string;
   profileId: string;
   senderProfileId: string;
   // The importing profile's contact for the sender. A household sender
@@ -123,18 +122,17 @@ export interface ImportIncomingShowsInput {
  * recommendations it created. Call it inside a transaction.
  */
 export function importIncomingShows(input: ImportIncomingShowsInput): number {
-  const { accountId, profileId, senderProfileId, contactId } = input;
+  const { profileId, senderProfileId, contactId } = input;
   const insertRec = db.prepare(`
-    INSERT INTO recommendations (id, userId, profileId, title, notes, service, mediaType, tmdbId, posterUrl)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO recommendations (id, profileId, title, notes, service, mediaType, tmdbId, posterUrl)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `);
   const insertReceived = db.prepare(`
-    INSERT INTO received_recommendations (id, userId, profileId, mediaType, tmdbId, contactId, receivedAt, friendProfileId, title)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO received_recommendations (id, profileId, mediaType, tmdbId, contactId, receivedAt, friendProfileId, title)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `);
   const logCreate = (entityType: string, entityId: string, payload: Record<string, unknown>) =>
     recordServerSyncOperation({
-      accountId,
       profileId,
       entityType,
       entityId,
@@ -145,7 +143,6 @@ export function importIncomingShows(input: ImportIncomingShowsInput): number {
     });
   const recordSender = (parentKind: "show" | "recommendation", parentId: string) =>
     recordRecommender({
-      accountId,
       profileId,
       parentKind,
       parentId,
@@ -175,7 +172,6 @@ export function importIncomingShows(input: ImportIncomingShowsInput): number {
     };
     insertReceived.run(
       received.id,
-      accountId,
       profileId,
       received.mediaType,
       received.tmdbId,
@@ -201,7 +197,6 @@ export function importIncomingShows(input: ImportIncomingShowsInput): number {
     const recId = crypto.randomUUID();
     insertRec.run(
       recId,
-      accountId,
       profileId,
       show.title,
       null,

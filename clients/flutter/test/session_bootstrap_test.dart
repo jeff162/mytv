@@ -5,7 +5,6 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import 'package:mytv_flutter/src/generated/protocol.dart';
-import 'package:mytv_flutter/src/auth/auth_models.dart';
 import 'package:mytv_flutter/src/config/client_config.dart';
 import 'package:mytv_flutter/src/discovery/server_discovery_service.dart';
 import 'package:mytv_flutter/src/local/local_database.dart';
@@ -32,7 +31,6 @@ void main() {
     test('fresh offline device starts without a synthetic profile', () async {
       final service = SessionBootstrapService(
         database: database,
-        authState: AuthState.localUnauthenticated,
         httpClient: MockClient((request) async {
           return http.Response('server unavailable', 503);
         }),
@@ -49,7 +47,6 @@ void main() {
     test('server bootstrap reads friendly server name from config', () async {
       final service = SessionBootstrapService(
         database: database,
-        authState: AuthState.localUnauthenticated,
         httpClient: MockClient((request) async {
           switch (request.url.path) {
             case '/api/config':
@@ -60,11 +57,6 @@ void main() {
             case '/api/profiles':
               return http.Response(
                 '[{"id":"profile-1","name":"Jamie","originKind":"server"}]',
-                200,
-              );
-            case '/api/account-settings':
-              return http.Response(
-                '{"householdSources":false,"enableAI":true,"showRecommendations":true}',
                 200,
               );
           }
@@ -100,7 +92,6 @@ void main() {
       );
       final service = SessionBootstrapService(
         database: database,
-        authState: AuthState.localUnauthenticated,
         httpClient: MockClient((request) async {
           switch (request.url.path) {
             case '/api/config':
@@ -111,11 +102,6 @@ void main() {
             case '/api/profiles':
               return http.Response(
                 '[{"id":"profile-1","name":"Jamie","color":"283593","originKind":"server"}]',
-                200,
-              );
-            case '/api/account-settings':
-              return http.Response(
-                '{"householdSources":false,"enableAI":true,"showRecommendations":true}',
                 200,
               );
           }
@@ -144,7 +130,6 @@ void main() {
 
       final service = SessionBootstrapService(
         database: database,
-        authState: AuthState.localUnauthenticated,
         httpClient: MockClient((request) async {
           switch (request.url.path) {
             case '/api/config':
@@ -155,11 +140,6 @@ void main() {
             case '/api/profiles':
               return http.Response(
                 '[{"id":"server-profile","name":"Server Profile","originKind":"server"}]',
-                200,
-              );
-            case '/api/account-settings':
-              return http.Response(
-                '{"householdSources":false,"enableAI":true,"showRecommendations":true}',
                 200,
               );
           }
@@ -183,7 +163,6 @@ void main() {
       () async {
         final onlineService = SessionBootstrapService(
           database: database,
-          authState: AuthState.localUnauthenticated,
           httpClient: MockClient((request) async {
             switch (request.url.path) {
               case '/api/config':
@@ -196,11 +175,6 @@ void main() {
                   '[{"id":"profile-1","name":"Jamie","originKind":"server"}]',
                   200,
                 );
-              case '/api/account-settings':
-                return http.Response(
-                  '{"householdSources":false,"enableAI":true,"showRecommendations":true}',
-                  200,
-                );
             }
             return http.Response('not found', 404);
           }),
@@ -210,7 +184,6 @@ void main() {
 
         final offlineService = SessionBootstrapService(
           database: database,
-          authState: AuthState.localUnauthenticated,
           discoveryService: const _NoServersDiscoveryService(),
           httpClient: MockClient((request) async {
             return http.Response('server unavailable', 503);
@@ -228,7 +201,6 @@ void main() {
     test('offline restart preserves an active local profile', () async {
       final firstService = SessionBootstrapService(
         database: database,
-        authState: AuthState.localUnauthenticated,
         discoveryService: const _NoServersDiscoveryService(),
         httpClient: MockClient((request) async {
           return http.Response('server unavailable', 503);
@@ -239,7 +211,6 @@ void main() {
 
       final restartedService = SessionBootstrapService(
         database: database,
-        authState: AuthState.localUnauthenticated,
         discoveryService: const _NoServersDiscoveryService(),
         httpClient: MockClient((request) async {
           return http.Response('server unavailable', 503);
@@ -254,47 +225,44 @@ void main() {
       expect(await database.getSetting('session.activeProfileId'), profile.id);
     });
 
-    test('explicit server connect can use a transient resolved address', () async {
-      await database.saveClientConfig(
-        const ClientAppConfig(
-          serverBaseUrl: 'http://mytv.local:3000',
-          useMdnsDiscovery: true,
-        ),
-      );
+    test(
+      'explicit server connect can use a transient resolved address',
+      () async {
+        await database.saveClientConfig(
+          const ClientAppConfig(
+            serverBaseUrl: 'http://mytv.local:3000',
+            useMdnsDiscovery: true,
+          ),
+        );
 
-      final requestHosts = <String>[];
-      final service = SessionBootstrapService(
-        database: database,
-        authState: AuthState.localUnauthenticated,
-        httpClient: MockClient((request) async {
-          requestHosts.add(request.url.host);
-          switch (request.url.path) {
-            case '/api/config':
-              return http.Response(
-                '{"protocol":${ApiProtocol.version},"hasTmdb":false,"instanceId":"server-1","mdnsName":"mytv","serverName":"Living Room MyTV"}',
-                200,
-              );
-            case '/api/profiles':
-              return http.Response('[]', 200);
-            case '/api/account-settings':
-              return http.Response(
-                '{"householdSources":false,"enableAI":true,"showRecommendations":true}',
-                200,
-              );
-          }
-          return http.Response('not found', 404);
-        }),
-      );
+        final requestHosts = <String>[];
+        final service = SessionBootstrapService(
+          database: database,
+          httpClient: MockClient((request) async {
+            requestHosts.add(request.url.host);
+            switch (request.url.path) {
+              case '/api/config':
+                return http.Response(
+                  '{"protocol":${ApiProtocol.version},"hasTmdb":false,"instanceId":"server-1","mdnsName":"mytv","serverName":"Living Room MyTV"}',
+                  200,
+                );
+              case '/api/profiles':
+                return http.Response('[]', 200);
+            }
+            return http.Response('not found', 404);
+          }),
+        );
 
-      final session = await service.connectToConfiguredServer(
-        transientBaseUrl: 'http://172.31.142.92:3000',
-      );
-      final savedConfig = await database.getClientConfig();
+        final session = await service.connectToConfiguredServer(
+          transientBaseUrl: 'http://172.31.142.92:3000',
+        );
+        final savedConfig = await database.getClientConfig();
 
-      expect(session.instanceId, 'server-1');
-      expect(requestHosts, everyElement('172.31.142.92'));
-      expect(savedConfig.serverBaseUrl, 'http://mytv.local:3000');
-    });
+        expect(session.instanceId, 'server-1');
+        expect(requestHosts, everyElement('172.31.142.92'));
+        expect(savedConfig.serverBaseUrl, 'http://mytv.local:3000');
+      },
+    );
 
     test(
       'creating a device profile while a server profile is active leaves the server profile alone',
@@ -309,7 +277,6 @@ void main() {
         );
         final service = SessionBootstrapService(
           database: database,
-          authState: AuthState.localUnauthenticated,
           discoveryService: const _NoServersDiscoveryService(),
           httpClient: MockClient((request) async {
             return http.Response('server unavailable', 503);
@@ -368,7 +335,6 @@ void main() {
       SessionBootstrapService serverAnswering(String instanceId) {
         return SessionBootstrapService(
           database: database,
-          authState: AuthState.localUnauthenticated,
           discoveryService: const _NoServersDiscoveryService(),
           httpClient: MockClient((request) async {
             switch (request.url.path) {
@@ -386,8 +352,6 @@ void main() {
                   '[{"id":"jamie","name":"Jamie","originKind":"server"}]',
                   200,
                 );
-              case '/api/account-settings':
-                return http.Response('{}', 200);
             }
             return http.Response('not found', 404);
           }),
@@ -513,7 +477,6 @@ void main() {
       var requests = 0;
       final service = SessionBootstrapService(
         database: database,
-        authState: AuthState.localUnauthenticated,
         httpClient: MockClient((request) async {
           requests++;
           return http.Response('unexpected', 500);
@@ -545,7 +508,6 @@ void main() {
       Uri? requestedUrl;
       final service = SessionBootstrapService(
         database: database,
-        authState: AuthState.localUnauthenticated,
         httpClient: MockClient((request) async {
           requestedUrl = request.url;
           return http.Response(
@@ -574,7 +536,6 @@ void main() {
 
         final service = SessionBootstrapService(
           database: database,
-          authState: AuthState.localUnauthenticated,
           httpClient: MockClient((request) async {
             switch (request.url.path) {
               case '/api/config':
@@ -584,11 +545,6 @@ void main() {
                 );
               case '/api/profiles':
                 return http.Response('[]', 200);
-              case '/api/account-settings':
-                return http.Response(
-                  '{"householdSources":false,"enableAI":true,"showRecommendations":true}',
-                  200,
-                );
             }
             return http.Response('not found', 404);
           }),
@@ -615,7 +571,6 @@ void main() {
 
       final service = SessionBootstrapService(
         database: database,
-        authState: AuthState.localUnauthenticated,
         httpClient: MockClient((request) async {
           switch (request.url.path) {
             case '/api/config':
@@ -625,11 +580,6 @@ void main() {
               );
             case '/api/profiles':
               return http.Response('[]', 200);
-            case '/api/account-settings':
-              return http.Response(
-                '{"householdSources":false,"enableAI":true,"showRecommendations":true}',
-                200,
-              );
           }
           return http.Response('not found', 404);
         }),
@@ -651,7 +601,6 @@ void main() {
       SessionBootstrapService household() {
         return SessionBootstrapService(
           database: database,
-          authState: AuthState.localUnauthenticated,
           discoveryService: const _NoServersDiscoveryService(),
           httpClient: MockClient((request) async {
             switch (request.url.path) {
@@ -673,8 +622,6 @@ void main() {
                   ]),
                   200,
                 );
-              case '/api/account-settings':
-                return http.Response('{}', 200);
             }
             return http.Response('not found', 404);
           }),

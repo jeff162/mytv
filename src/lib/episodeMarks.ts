@@ -290,7 +290,7 @@ export function withoutSeasonZeroPositions<T extends Record<string, unknown>>(ba
     if (!watched) return show;
     found = true;
     for (const edit of watched) {
-      const mark = { ...edit, showId: show.id, profileId: show.profileId, userId: show.userId };
+      const mark = { ...edit, showId: show.id, profileId: show.profileId };
       if (!known.has(idOf(mark))) marks.push(mark);
     }
     return { ...show, currentSeason: 1, currentEpisode: 0 };

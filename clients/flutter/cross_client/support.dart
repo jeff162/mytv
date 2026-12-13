@@ -38,7 +38,6 @@ import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
 
 import 'package:mytv_flutter/src/generated/protocol.dart';
-import 'package:mytv_flutter/src/auth/auth_service.dart';
 import 'package:mytv_flutter/src/config/client_config.dart';
 import 'package:mytv_flutter/src/contacts/contact_mutation_service.dart';
 import 'package:mytv_flutter/src/local/local_database.dart';
@@ -92,19 +91,15 @@ class Device {
   final LocalDatabase database;
   final String profileId;
   final String _deviceId = const Uuid().v4();
-  late final AuthService _auth = AuthService(database: database);
   late final ServerConnectionService _connection = ServerConnectionService(
     database: database,
-    authState: () => _auth.currentState,
   );
   late final SessionBootstrapService _bootstrap = SessionBootstrapService(
     database: database,
-    authState: _auth.currentState,
     serverConnectionService: _connection,
   );
   late final SyncOrchestrator _sync = SyncOrchestrator(
     database: database,
-    authService: _auth,
     deviceIdProvider: () async => _deviceId,
     profileIdProvider: () async => profileId,
     serverConnectionService: _connection,
@@ -132,7 +127,6 @@ class Device {
   /// and then a profile on it does (`_joinProfile` in lib/main.dart).
   static Future<Device> joined(LocalDatabase database, String profileId) async {
     final device = Device._(database, profileId);
-    await device._auth.initialize();
     await database.saveClientConfig(
       const ClientAppConfig(serverBaseUrl: _serverUrl, useMdnsDiscovery: false),
     );

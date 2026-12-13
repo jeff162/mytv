@@ -211,7 +211,15 @@ function normalizeQueueItem(item: unknown): QueuedOfflineRequest | null {
 const QUEUED_REQUEST_UPGRADES: Record<
   number,
   (item: QueuedOfflineRequest) => QueuedOfflineRequest | null
-> = {};
+> = {
+  // Protocol 3 has no account (ADR-013): requests stop sending
+  // `x-account-id`, and the account settings are gone.
+  2: (item) => {
+    if (item.url.split("?")[0] === "/api/account-settings") return null;
+    const { "x-account-id": _account, ...headers } = item.options.headers ?? {};
+    return { ...item, options: { ...item.options, headers } };
+  },
+};
 
 // The protocol a queued request was written under, from the header it was
 // queued with. Requests queued before the protocol existed have none, and are

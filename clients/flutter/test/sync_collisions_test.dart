@@ -5,7 +5,6 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import 'package:mytv_flutter/src/generated/protocol.dart';
-import 'package:mytv_flutter/src/auth/auth_service.dart';
 import 'package:mytv_flutter/src/config/client_config.dart';
 import 'package:mytv_flutter/src/local/local_database.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
@@ -245,7 +244,6 @@ void main() {
 
     SyncOrchestrator orchestrator() => SyncOrchestrator(
       database: database,
-      authService: AuthService(database: database),
       deviceIdProvider: () async => 'device-1',
       profileIdProvider: () async => _profileId,
       onChangesRefused: refused.add,
@@ -707,8 +705,6 @@ void main() {
           syncClient: SyncClient.forTesting(
             baseUrl: 'http://localhost:3000',
             deviceId: 'device-1',
-            authTokenProvider: () async => null,
-            accountIdProvider: () async => 'local',
             profileIdProvider: () async => _profileId,
             httpClient: server.client,
           ),
@@ -767,8 +763,6 @@ void main() {
           syncClient: SyncClient.forTesting(
             baseUrl: 'http://localhost:3000',
             deviceId: 'device-1',
-            authTokenProvider: () async => null,
-            accountIdProvider: () async => 'local',
             profileIdProvider: () async => _profileId,
             httpClient: server.client,
           ),

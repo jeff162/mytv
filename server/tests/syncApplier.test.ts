@@ -25,14 +25,13 @@ test("applies show updates with JSON and boolean payload values", () => {
   db.prepare(
     `
     INSERT INTO shows (
-      id, userId, profileId, title, service, tmdbId, currentSeason, currentEpisode,
+      id, profileId, title, service, tmdbId, currentSeason, currentEpisode,
       status, posterUrl, tmdbData, isArchived, createdAt, updatedAt
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `,
   ).run(
     "show-1",
-    "local",
     "profile-1",
     "Original title",
     "Original service",
@@ -70,7 +69,6 @@ test("applies show updates with JSON and boolean payload values", () => {
       createdAt: 1782043200000,
     },
     {
-      accountId: "local",
       profileId: "profile-1",
     },
   );
@@ -95,14 +93,13 @@ test("skips stale show progress version updates that do not move ahead", () => {
   db.prepare(
     `
     INSERT INTO shows (
-      id, userId, profileId, title, currentSeason, currentEpisode,
+      id, profileId, title, currentSeason, currentEpisode,
       progressVersion, status, createdAt, updatedAt
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `,
   ).run(
     "show-progress-stale",
-    "local",
     "profile-1",
     "Progress show",
     6,
@@ -132,7 +129,6 @@ test("skips stale show progress version updates that do not move ahead", () => {
       createdAt: 1782046800000,
     },
     {
-      accountId: "local",
       profileId: "profile-1",
     },
   );
@@ -151,14 +147,13 @@ test("applies stale show progress version updates that move farther ahead", () =
   db.prepare(
     `
     INSERT INTO shows (
-      id, userId, profileId, title, currentSeason, currentEpisode,
+      id, profileId, title, currentSeason, currentEpisode,
       progressVersion, status, createdAt, updatedAt
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `,
   ).run(
     "show-progress-ahead",
-    "local",
     "profile-1",
     "Progress show",
     6,
@@ -188,7 +183,6 @@ test("applies stale show progress version updates that move farther ahead", () =
       createdAt: 1782046800000,
     },
     {
-      accountId: "local",
       profileId: "profile-1",
     },
   );
@@ -206,10 +200,10 @@ test("applies stale show progress version updates that move farther ahead", () =
 test("applies source updates with boolean payload values", () => {
   db.prepare(
     `
-    INSERT INTO sources (id, userId, profileId, name, type, isActive, updatedAt)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO sources (id, profileId, name, type, isActive, updatedAt)
+    VALUES (?, ?, ?, ?, ?, ?)
   `,
-  ).run("source-1", "local", "profile-1", "Original source", "streaming", 1, 1782036000000);
+  ).run("source-1", "profile-1", "Original source", "streaming", 1, 1782036000000);
 
   const result = applySyncOperation(
     {
@@ -229,7 +223,6 @@ test("applies source updates with boolean payload values", () => {
       createdAt: 1782043200000,
     },
     {
-      accountId: "local",
       profileId: "profile-1",
     },
   );
@@ -250,14 +243,13 @@ test("skips stale source availability version updates", () => {
   db.prepare(
     `
     INSERT INTO sources (
-      id, userId, profileId, name, type, isActive, suspendedAt,
+      id, profileId, name, type, isActive, suspendedAt,
       availabilityVersion, updatedAt
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `,
   ).run(
     "source-versioned",
-    "local",
     "profile-1",
     "Versioned source",
     "streaming",
@@ -288,7 +280,6 @@ test("skips stale source availability version updates", () => {
       createdAt: 1782046800000,
     },
     {
-      accountId: "local",
       profileId: "profile-1",
     },
   );
@@ -308,14 +299,13 @@ test("applies current source concern updates despite newer unrelated row timesta
   db.prepare(
     `
     INSERT INTO sources (
-      id, userId, profileId, name, type, isActive,
+      id, profileId, name, type, isActive,
       detailsVersion, availabilityVersion, updatedAt
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `,
   ).run(
     "source-current-concern",
-    "local",
     "profile-1",
     "Newer renamed source",
     "streaming",
@@ -345,7 +335,6 @@ test("applies current source concern updates despite newer unrelated row timesta
       createdAt: 1782046800000,
     },
     {
-      accountId: "local",
       profileId: "profile-1",
     },
   );
@@ -365,14 +354,13 @@ test("skips stale source details version updates", () => {
   db.prepare(
     `
     INSERT INTO sources (
-      id, userId, profileId, name, type, networkName,
+      id, profileId, name, type, networkName,
       detailsVersion, updatedAt
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
   `,
   ).run(
     "source-stale-details",
-    "local",
     "profile-1",
     "Current name",
     "streaming",
@@ -402,7 +390,6 @@ test("skips stale source details version updates", () => {
       createdAt: 1782046800000,
     },
     {
-      accountId: "local",
       profileId: "profile-1",
     },
   );
@@ -421,18 +408,16 @@ test("skips stale source details version updates", () => {
 test("skips stale source relationship version updates", () => {
   db.prepare(
     `
-    INSERT INTO sources (id, userId, profileId, name, type, updatedAt)
-    VALUES (?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?)
+    INSERT INTO sources (id, profileId, name, type, updatedAt)
+    VALUES (?, ?, ?, ?, ?), (?, ?, ?, ?, ?)
   `,
   ).run(
     "source-current-provider",
-    "local",
     "profile-1",
     "Current Provider",
     "streaming",
     1782043200000,
     "source-stale-relationship",
-    "local",
     "profile-1",
     "Relationship source",
     "streaming",
@@ -466,7 +451,6 @@ test("skips stale source relationship version updates", () => {
       createdAt: 1782046800000,
     },
     {
-      accountId: "local",
       profileId: "profile-1",
     },
   );
@@ -484,12 +468,11 @@ test("skips stale source relationship version updates", () => {
 test("skips source relationship updates that would create invalid links", () => {
   db.prepare(
     `
-    INSERT INTO sources (id, userId, profileId, name, type, relationshipVersion, updatedAt)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO sources (id, profileId, name, type, relationshipVersion, updatedAt)
+    VALUES (?, ?, ?, ?, ?, ?)
   `,
   ).run(
     "source-invalid-relationship",
-    "local",
     "profile-1",
     "Invalid Relationship",
     "streaming",
@@ -517,7 +500,6 @@ test("skips source relationship updates that would create invalid links", () => 
       createdAt: 1782046800000,
     },
     {
-      accountId: "local",
       profileId: "profile-1",
     },
   );
@@ -552,7 +534,6 @@ test("skips source creates that reference missing source relationships", () => {
       createdAt: 1782046800000,
     },
     {
-      accountId: "local",
       profileId: "profile-1",
     },
   );
@@ -568,10 +549,10 @@ test("skips source creates that reference missing source relationships", () => {
 test("skips source creates with duplicate names in the active source scope", () => {
   db.prepare(
     `
-    INSERT INTO sources (id, userId, profileId, name, type, updatedAt)
-    VALUES (?, ?, ?, ?, ?, ?)
+    INSERT INTO sources (id, profileId, name, type, updatedAt)
+    VALUES (?, ?, ?, ?, ?)
   `,
-  ).run("source-existing-name", "local", "profile-1", "Netflix", "streaming", 1782043200000);
+  ).run("source-existing-name", "profile-1", "Netflix", "streaming", 1782043200000);
 
   const result = applySyncOperation(
     {
@@ -591,7 +572,6 @@ test("skips source creates with duplicate names in the active source scope", () 
       createdAt: 1782046800000,
     },
     {
-      accountId: "local",
       profileId: "profile-1",
     },
   );
@@ -607,19 +587,17 @@ test("skips source creates with duplicate names in the active source scope", () 
 test("skips source renames with duplicate names in the active source scope", () => {
   db.prepare(
     `
-    INSERT INTO sources (id, userId, profileId, name, type, detailsVersion, updatedAt)
-    VALUES (?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO sources (id, profileId, name, type, detailsVersion, updatedAt)
+    VALUES (?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?)
   `,
   ).run(
     "source-existing-rename-name",
-    "local",
     "profile-1",
     "Hulu",
     "streaming",
     1,
     1782043200000,
     "source-rename-duplicate",
-    "local",
     "profile-1",
     "Old Name",
     "streaming",
@@ -647,7 +625,6 @@ test("skips source renames with duplicate names in the active source scope", () 
       createdAt: 1782046800000,
     },
     {
-      accountId: "local",
       profileId: "profile-1",
     },
   );
@@ -665,12 +642,11 @@ test("skips source renames with duplicate names in the active source scope", () 
 test("applies newer recommendation updates with editable fields", () => {
   db.prepare(
     `
-    INSERT INTO recommendations (id, userId, profileId, title, notes, service, tmdbId, posterUrl, createdAt, updatedAt)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO recommendations (id, profileId, title, notes, service, tmdbId, posterUrl, createdAt, updatedAt)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `,
   ).run(
     "rec-1",
-    "local",
     "profile-1",
     "Original title",
     "Original notes",
@@ -704,7 +680,6 @@ test("applies newer recommendation updates with editable fields", () => {
       createdAt: 1782043200000,
     },
     {
-      accountId: "local",
       profileId: "profile-1",
     },
   );
@@ -726,10 +701,10 @@ test("applies newer recommendation updates with editable fields", () => {
 test("skips stale contact updates and preserves newer local data", () => {
   db.prepare(
     `
-    INSERT INTO contacts (id, userId, profileId, name, friendProfileId, updatedAt)
-    VALUES (?, ?, ?, ?, ?, ?)
+    INSERT INTO contacts (id, profileId, name, friendProfileId, updatedAt)
+    VALUES (?, ?, ?, ?, ?)
   `,
-  ).run("contact-1", "local", "profile-1", "Local name", "friend-local", 1782043200000);
+  ).run("contact-1", "profile-1", "Local name", "friend-local", 1782043200000);
   // The newer local data was an edit, and edits record their fields' times.
   for (const field of ["name", "friendProfileId"]) {
     db.prepare(
@@ -755,7 +730,6 @@ test("skips stale contact updates and preserves newer local data", () => {
       createdAt: 1782036000000,
     },
     {
-      accountId: "local",
       profileId: "profile-1",
     },
   );
@@ -794,7 +768,6 @@ test("recommendation sync operations round-trip create, update, and delete", () 
       createdAt: 1782032400000,
     },
     {
-      accountId: "local",
       profileId: "profile-1",
     },
   );
@@ -825,7 +798,6 @@ test("recommendation sync operations round-trip create, update, and delete", () 
       createdAt: 1782039600000,
     },
     {
-      accountId: "local",
       profileId: "profile-1",
     },
   );
@@ -855,7 +827,6 @@ test("recommendation sync operations round-trip create, update, and delete", () 
       createdAt: 1782043200000,
     },
     {
-      accountId: "local",
       profileId: "profile-1",
     },
   );
@@ -883,7 +854,6 @@ test("delete tombstones prevent stale show resurrection", () => {
       createdAt: 1782043200000,
     },
     {
-      accountId: "local",
       profileId: "profile-1",
     },
   );
@@ -891,9 +861,9 @@ test("delete tombstones prevent stale show resurrection", () => {
   assert.equal(deleteResult.status, "applied");
   const tombstone = db
     .prepare(
-      "SELECT * FROM sync_tombstones WHERE accountId = ? AND profileId = ? AND entityType = ? AND entityId = ?",
+      "SELECT * FROM sync_tombstones WHERE profileId = ? AND entityType = ? AND entityId = ?",
     )
-    .get("local", "profile-1", "show", "show-deleted") as Record<string, unknown> | undefined;
+    .get("profile-1", "show", "show-deleted") as Record<string, unknown> | undefined;
   assert.ok(tombstone);
   assert.equal(tombstone.deletedAt, 1782043200000);
 
@@ -915,7 +885,6 @@ test("delete tombstones prevent stale show resurrection", () => {
       createdAt: 1782036000000,
     },
     {
-      accountId: "local",
       profileId: "profile-1",
     },
   );
@@ -931,7 +900,7 @@ test("delete tombstones prevent stale show resurrection", () => {
 // A device that keeps its copy of a row deleted elsewhere sends a create
 // stamped after the delete, which brings the row back.
 test("a create newer than the delete restores the row", () => {
-  const context = { accountId: "local", profileId: "profile-1" };
+  const context = { profileId: "profile-1" };
   applySyncOperation(
     {
       operationId: "op-show-delete-before-keep",
@@ -982,7 +951,7 @@ test("a create newer than the delete restores the row", () => {
 
 // Receipts are only ever created, so a replayed create changes nothing.
 test("received creates apply once and other actions are refused", () => {
-  const context = { accountId: "local", profileId: "profile-1" };
+  const context = { profileId: "profile-1" };
   const create = (operationId: string, title: string) =>
     applySyncOperation(
       {
@@ -1058,7 +1027,7 @@ test("a pushed recommendation create keeps its TMDB details", () => {
       },
       createdAt: 1782032400000,
     },
-    { accountId: "local", profileId: "profile-1" },
+    { profileId: "profile-1" },
   );
 
   assert.equal(result.status, "applied");
@@ -1077,19 +1046,19 @@ test("a pushed recommendation create keeps its TMDB details", () => {
 // must not touch them.
 test("partial updates apply only the fields they carry", () => {
   db.prepare(
-    `INSERT INTO shows (id, userId, profileId, title, currentSeason, currentEpisode,
+    `INSERT INTO shows (id, profileId, title, currentSeason, currentEpisode,
        progressVersion, status, createdAt, updatedAt)
-     VALUES ('show-p', 'local', 'profile-1', 'Severance', 1, 5, 6, 'watching', 1000, 1000)`,
+     VALUES ('show-p', 'profile-1', 'Severance', 1, 5, 6, 'watching', 1000, 1000)`,
   ).run();
   db.prepare(
-    `INSERT INTO recommendations (id, userId, profileId, title, notes, createdAt, updatedAt)
-     VALUES ('rec-p', 'local', 'profile-1', 'Dark', 'old note', 1000, 1000)`,
+    `INSERT INTO recommendations (id, profileId, title, notes, createdAt, updatedAt)
+     VALUES ('rec-p', 'profile-1', 'Dark', 'old note', 1000, 1000)`,
   ).run();
   db.prepare(
-    `INSERT INTO contacts (id, userId, profileId, name, friendProfileId, updatedAt)
-     VALUES ('contact-p', 'local', 'profile-1', 'Alex', 'alex', 1000)`,
+    `INSERT INTO contacts (id, profileId, name, friendProfileId, updatedAt)
+     VALUES ('contact-p', 'profile-1', 'Alex', 'alex', 1000)`,
   ).run();
-  const context = { accountId: "local", profileId: "profile-1" };
+  const context = { profileId: "profile-1" };
   const update = (entityType: string, entityId: string, fields: Record<string, unknown>) =>
     applySyncOperation(
       {
@@ -1139,11 +1108,11 @@ test("partial updates apply only the fields they carry", () => {
 // devices editing different fields of a show both keep their edits.
 test("newest edit wins per field, not per row", () => {
   db.prepare(
-    `INSERT INTO shows (id, userId, profileId, title, currentSeason, currentEpisode,
+    `INSERT INTO shows (id, profileId, title, currentSeason, currentEpisode,
        progressVersion, status, rating, comments, createdAt, updatedAt)
-     VALUES ('show-f', 'local', 'profile-1', 'Severance', 1, 3, 1, 'watching', 3, 'old', 1000, 1000)`,
+     VALUES ('show-f', 'profile-1', 'Severance', 1, 3, 1, 'watching', 3, 'old', 1000, 1000)`,
   ).run();
-  const context = { accountId: "local", profileId: "profile-1" };
+  const context = { profileId: "profile-1" };
   let n = 0;
   const edit = (at: number, fields: Record<string, unknown>) =>
     applySyncOperation(
@@ -1190,10 +1159,10 @@ test("newest edit wins per field, not per row", () => {
 
 test("recommendations and friends follow newest edit per field", () => {
   db.prepare(
-    `INSERT INTO recommendations (id, userId, profileId, title, notes, service, createdAt, updatedAt)
-     VALUES ('rec-f', 'local', 'profile-1', 'Dark', 'n', 'Netflix', 1000, 1000)`,
+    `INSERT INTO recommendations (id, profileId, title, notes, service, createdAt, updatedAt)
+     VALUES ('rec-f', 'profile-1', 'Dark', 'n', 'Netflix', 1000, 1000)`,
   ).run();
-  const context = { accountId: "local", profileId: "profile-1" };
+  const context = { profileId: "profile-1" };
   const edit = (id: string, at: number, fields: Record<string, unknown>) =>
     applySyncOperation(
       {
@@ -1222,7 +1191,7 @@ test("recommendations and friends follow newest edit per field", () => {
 
 // The sent record is create-only like the received record.
 test("sent creates apply once and other actions are refused", () => {
-  const context = { accountId: "local", profileId: "profile-1" };
+  const context = { profileId: "profile-1" };
   const create = (operationId: string, title: string) =>
     applySyncOperation(
       {
@@ -1283,9 +1252,9 @@ test("sent creates apply once and other actions are refused", () => {
 // Watched and Watch Later on two devices, neither having seen the other.
 function insertShow(id: string, status: string, progressVersion: number) {
   db.prepare(
-    `INSERT INTO shows (id, userId, profileId, title, currentSeason, currentEpisode,
+    `INSERT INTO shows (id, profileId, title, currentSeason, currentEpisode,
        progressVersion, status, createdAt, updatedAt)
-     VALUES (?, 'local', 'profile-1', ?, 1, 3, ?, ?, 1000, 1000)`,
+     VALUES (?, 'profile-1', ?, 1, 3, ?, ?, 1000, 1000)`,
   ).run(id, id, progressVersion, status);
 }
 
@@ -1301,7 +1270,7 @@ function pushShow(id: string, createdAt: number, fields: Record<string, unknown>
       payload: { id, profileId: "profile-1", updatedAt: createdAt, ...fields },
       createdAt,
     },
-    { accountId: "local", profileId: "profile-1" },
+    { profileId: "profile-1" },
   );
 }
 
@@ -1389,7 +1358,7 @@ test("a name-only friend created on a device stays name-only", () => {
       },
       createdAt: 1782036000000,
     },
-    { accountId: "local", profileId: "profile-1" },
+    { profileId: "profile-1" },
   );
 
   assert.equal(result.status, "applied");

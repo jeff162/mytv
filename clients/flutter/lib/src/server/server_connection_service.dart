@@ -7,7 +7,6 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart' show ValueNotifier, visibleForTesting;
 import 'package:http/http.dart' as http;
 
-import '../auth/auth_models.dart';
 import '../config/client_config.dart';
 import '../discovery/server_discovery_service.dart';
 import '../generated/protocol.dart';
@@ -25,15 +24,12 @@ class ServerConnectionService {
   ServerConnectionService({
     required this.database,
     this.discoveryService = const ServerDiscoveryService(),
-    AuthState Function()? authState,
     http.Client? httpClient,
     this.onServerChanged,
-  }) : _authState = authState ?? (() => AuthState.localUnauthenticated),
-       _httpClient = httpClient ?? http.Client();
+  }) : _httpClient = httpClient ?? http.Client();
 
   final LocalDatabase database;
   final ServerDiscoveryService discoveryService;
-  final AuthState Function() _authState;
   final http.Client _httpClient;
 
   /// Called when [settledClient] finds a different server at the address,
@@ -222,10 +218,7 @@ class ServerConnectionService {
         ? baseUrl.substring(0, baseUrl.length - 1)
         : baseUrl;
     final response = await _httpClient
-        .get(
-          Uri.parse('$normalizedBase/api/config'),
-          headers: _authState().requestHeaders,
-        )
+        .get(Uri.parse('$normalizedBase/api/config'))
         .timeout(_negotiationTimeout);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw SessionBootstrapException(

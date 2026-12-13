@@ -81,7 +81,6 @@ class SyncRequestMeta {
 class SyncDevice {
   const SyncDevice({
     required this.deviceId,
-    required this.accountId,
     required this.profileId,
     required this.lastPulledSequence,
     required this.createdAt,
@@ -91,7 +90,6 @@ class SyncDevice {
   });
 
   final String deviceId;
-  final String accountId;
   final String profileId;
   final String? name;
   final int lastPulledSequence;
@@ -102,7 +100,6 @@ class SyncDevice {
   factory SyncDevice.fromJson(Map<String, Object?> json) {
     return SyncDevice(
       deviceId: json['deviceId'] as String,
-      accountId: json['accountId'] as String,
       profileId: json['profileId'] as String,
       name: json['name'] as String?,
       lastPulledSequence: (json['lastPulledSequence'] as num).toInt(),

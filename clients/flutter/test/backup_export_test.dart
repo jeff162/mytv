@@ -14,20 +14,15 @@ void main() {
 
   DeviceBackupInput input() {
     final session = device['session'] as Map<String, dynamic>;
-    final settings = session['accountSettings'] as Map<String, dynamic>;
     final profile = device['profile'] as Map<String, dynamic>;
     return DeviceBackupInput(
       session: SessionBootstrapResult(
-        accountId: session['accountId'] as String,
         instanceId: session['instanceId'] as String,
         serverName: session['serverName'] as String,
         mdnsName: session['mdnsName'] as String?,
         canProvideTmdbKey: false,
         profiles: const [],
         activeProfileId: profile['id'] as String,
-        accountSettings: AccountSettingsSnapshot(
-          showRecommendations: settings['showRecommendations'] as bool,
-        ),
       ),
       profile: AppProfile(
         id: profile['id'] as String,
@@ -196,7 +191,6 @@ void main() {
       DeviceBackupKind.profile,
       DeviceBackupInput(
         session: SessionBootstrapResult(
-          accountId: 'local',
           instanceId: '',
           mdnsName: null,
           canProvideTmdbKey: false,

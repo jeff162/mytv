@@ -3,13 +3,9 @@
   "exportedAt": 1780000000000,
   "device": {
     "session": {
-      "accountId": "local",
       "instanceId": "instance-1",
       "serverName": "Living Room MyTV",
-      "mdnsName": "mytv",
-      "accountSettings": {
-        "showRecommendations": true
-      }
+      "mdnsName": "mytv"
     },
     "profile": {
       "id": "profile-1",
@@ -180,19 +176,16 @@
   "expected": {
     "profile": {
       "type": "mytv-backup-all",
-      "backupFormat": 11,
+      "backupFormat": 12,
       "schemaVersion": 6,
       "exportedAt": 1780000000000,
       "instanceId": "instance-1",
       "serverName": "Living Room MyTV",
       "mdnsName": "mytv",
-      "userId": "profile-1",
-      "accountId": "local",
       "profileId": "profile-1",
       "shows": [
         {
           "id": "show-1",
-          "userId": "local",
           "profileId": "profile-1",
           "title": "Severance",
           "service": "Apple TV+",
@@ -221,7 +214,6 @@
         },
         {
           "id": "show-2",
-          "userId": "local",
           "profileId": "profile-1",
           "title": "Café Society — Ünïcode",
           "service": null,
@@ -252,7 +244,6 @@
       "sources": [
         {
           "id": "src-netflix",
-          "userId": "local",
           "profileId": "profile-1",
           "name": "Netflix",
           "type": "streaming",
@@ -268,7 +259,6 @@
         },
         {
           "id": "src-cbs",
-          "userId": "local",
           "profileId": "profile-1",
           "name": "CBS",
           "type": "ota",
@@ -286,7 +276,6 @@
       "recommendations": [
         {
           "id": "rec-1",
-          "userId": "local",
           "profileId": "profile-1",
           "title": "The Bear",
           "notes": "Yes chef",
@@ -302,7 +291,6 @@
       "contacts": [
         {
           "id": "contact-1",
-          "userId": "local",
           "profileId": "profile-1",
           "name": "Sid",
           "friendProfileId": "profile-sid",
@@ -312,7 +300,6 @@
       "recommenders": [
         {
           "id": "show:show-1:contact:contact-1",
-          "userId": "local",
           "profileId": "profile-1",
           "parentKind": "show",
           "parentId": "show-1",
@@ -322,7 +309,6 @@
         },
         {
           "id": "recommendation:rec-1:name:uncle bob",
-          "userId": "local",
           "profileId": "profile-1",
           "parentKind": "recommendation",
           "parentId": "rec-1",
@@ -333,7 +319,6 @@
       ],
       "profile": {
         "id": "profile-1",
-        "accountId": "local",
         "name": "Jamie",
         "initials": null,
         "color": "2e7d32",
@@ -345,10 +330,6 @@
         "householdJoinedAt": null,
         "searchForMatches": 1
       },
-      "settings": {
-        "showRecommendations": true
-      },
-      "integrityHash": "a7c25b0a26805b76b3d757575b5a75f8eac6bf85e97e3cba47d47872ea1ab20c",
       "episodeMarks": [
         {
           "id": "show-1:2:5",
@@ -358,8 +339,7 @@
           "episodeNumber": 5,
           "state": "watched",
           "tmdbEpisodeId": 4567,
-          "updatedAt": 1780000000008,
-          "userId": "local"
+          "updatedAt": 1780000000008
         },
         {
           "id": "show-1:1:2",
@@ -369,26 +349,23 @@
           "episodeNumber": 2,
           "state": "skipped",
           "tmdbEpisodeId": null,
-          "updatedAt": 1780000000009,
-          "userId": "local"
+          "updatedAt": 1780000000009
         }
-      ]
+      ],
+      "integrityHash": "b97fcafd78b945b50773f7e29823832377cdba9e64ccc4f00896bed0f01437eb"
     },
     "showsOnly": {
       "type": "mytv-backup-shows",
-      "backupFormat": 11,
+      "backupFormat": 12,
       "schemaVersion": 6,
       "exportedAt": 1780000000000,
       "instanceId": "instance-1",
       "serverName": "Living Room MyTV",
       "mdnsName": "mytv",
-      "userId": "profile-1",
-      "accountId": "local",
       "profileId": "profile-1",
       "shows": [
         {
           "id": "show-1",
-          "userId": "local",
           "profileId": "profile-1",
           "title": "Severance",
           "service": "Apple TV+",
@@ -417,7 +394,6 @@
         },
         {
           "id": "show-2",
-          "userId": "local",
           "profileId": "profile-1",
           "title": "Café Society — Ünïcode",
           "service": null,
@@ -451,7 +427,6 @@
       "recommenders": [
         {
           "id": "show:show-1:contact:contact-1",
-          "userId": "local",
           "profileId": "profile-1",
           "parentKind": "show",
           "parentId": "show-1",
@@ -461,10 +436,6 @@
         }
       ],
       "profile": null,
-      "settings": {
-        "showRecommendations": true
-      },
-      "integrityHash": "38e95c8291dbf74d589bf9302080abbbbc005cfa7f570cac0c5f17f2840bb531",
       "episodeMarks": [
         {
           "id": "show-1:2:5",
@@ -474,8 +445,7 @@
           "episodeNumber": 5,
           "state": "watched",
           "tmdbEpisodeId": 4567,
-          "updatedAt": 1780000000008,
-          "userId": "local"
+          "updatedAt": 1780000000008
         },
         {
           "id": "show-1:1:2",
@@ -485,10 +455,10 @@
           "episodeNumber": 2,
           "state": "skipped",
           "tmdbEpisodeId": null,
-          "updatedAt": 1780000000009,
-          "userId": "local"
+          "updatedAt": 1780000000009
         }
-      ]
+      ],
+      "integrityHash": "1775bc9133837535510226fe4ddf7dcd60b19cc874f98ed6b727fd0ea4aa2237"
     }
   },
   "hashVectors": [

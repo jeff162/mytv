@@ -24,7 +24,6 @@ const OWNER_COLUMNS = ["profileId", "senderProfileId", "recipientProfileId"];
 // column, so deleting a profile cannot silently miss it.
 const TABLES_WITHOUT_OWNER: Record<string, "linked" | "not per profile" | "kept"> = {
   profiles: "linked",
-  account_settings: "not per profile",
   // A private profile is not on the server; its registration has its own
   // removal (services/privateProfiles.ts).
   private_profiles: "not per profile",
@@ -67,10 +66,10 @@ test("deleting a profile removes every row keyed by it and nothing else", async 
 
   db.exec(`
     INSERT INTO profiles (id, name) VALUES ('gone', 'Gone'), ('kept', 'Kept');
-    INSERT INTO shows (id, userId, profileId, title) VALUES ('gone-show', 'local', 'gone', 'A'), ('kept-show', 'local', 'kept', 'A');
-    INSERT INTO recommendations (id, userId, profileId, title) VALUES ('gone-rec', 'local', 'gone', 'B'), ('kept-rec', 'local', 'kept', 'B');
-    INSERT INTO contacts (id, userId, profileId, name, friendProfileId) VALUES ('gone-contact', 'local', 'gone', 'Kept', 'kept'), ('kept-contact', 'local', 'kept', 'Gone', 'gone');
-    INSERT INTO sync_generations (accountId, scopeId, generation) VALUES ('local', 'gone', 2);
+    INSERT INTO shows (id, profileId, title) VALUES ('gone-show', 'gone', 'A'), ('kept-show', 'kept', 'A');
+    INSERT INTO recommendations (id, profileId, title) VALUES ('gone-rec', 'gone', 'B'), ('kept-rec', 'kept', 'B');
+    INSERT INTO contacts (id, profileId, name, friendProfileId) VALUES ('gone-contact', 'gone', 'Kept', 'kept'), ('kept-contact', 'kept', 'Gone', 'gone');
+    INSERT INTO sync_generations (scopeId, generation) VALUES ('gone', 2);
   `);
   const owned: Array<{ table: string; owners: string[] }> = [];
   const unclassified: string[] = [];

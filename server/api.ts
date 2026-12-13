@@ -29,7 +29,6 @@ import searchRoutes from "./routes/search";
 import tmdbRoutes from "./routes/tmdb";
 import imageProxyRoutes from "./routes/imageProxy";
 import dataIORoutes from "./routes/dataIO";
-import accountSettingsRoutes from "./routes/accountSettings";
 import syncRoutes from "./routes/sync";
 
 // Most requests carry one row or a short list, and a 1 MB body leaves a
@@ -76,7 +75,6 @@ export function buildApi(): express.Router {
   api.use(searchRoutes);
   api.use(tmdbRoutes);
   api.use(dataIORoutes);
-  api.use(accountSettingsRoutes);
   api.use(syncRoutes);
   return api;
 }

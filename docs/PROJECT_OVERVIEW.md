@@ -234,7 +234,7 @@ device's version or uses the other; everything else keeps syncing meanwhile
 
 Each device acknowledges an operation sequence only after applying it locally.
 The server may purge operations at or below the lowest acknowledged cursor
-among active devices for that account/profile. `MYTV_SYNC_DEVICE_ACTIVE_DAYS`
+among active devices for that profile. `MYTV_SYNC_DEVICE_ACTIVE_DAYS`
 defines when an absent device is forgotten and stops holding that retention
 floor.
 
@@ -418,7 +418,7 @@ only by inspecting request responses or database rows.
   identities. Display names and IP addresses are not identities.
 - The native app is independently useful offline. A connected server improves
   coordination; it must not become a requirement for ordinary show management.
-- Device-local preferences belong to the installation. Server/account settings
+- Device-local preferences belong to the installation. Server settings
   describe shared household behavior. Household Sources and Search for Matches
   are the profile's.
 - Sync is optimistic and local-first, but the server is canonical when a

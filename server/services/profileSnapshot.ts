@@ -20,11 +20,8 @@ export function listShows(profileId: string | undefined): unknown[] {
 }
 
 /** The profile's sources: the household list while the profile uses it. */
-export function listSources(
-  accountId: string | undefined,
-  profileId: string | undefined,
-): unknown[] {
-  return listSourceList(getSourceScopeId(accountId, profileId));
+export function listSources(profileId: string | undefined): unknown[] {
+  return listSourceList(getSourceScopeId(profileId));
 }
 
 /** One source list: a profile's own, or HOUSEHOLD_SOURCE_SCOPE_ID's. */

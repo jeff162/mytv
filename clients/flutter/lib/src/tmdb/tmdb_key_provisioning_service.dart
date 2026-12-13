@@ -3,7 +3,6 @@
 
 import 'dart:convert';
 
-import '../auth/auth_models.dart';
 import '../security/secure_settings_service.dart';
 import '../server/server_connection_service.dart';
 
@@ -16,12 +15,10 @@ enum TmdbKeyProvisioningResult {
 
 class TmdbKeyProvisioningService {
   TmdbKeyProvisioningService({
-    required this.authState,
     required this.secureSettings,
     required this.serverConnectionService,
   });
 
-  final AuthState authState;
   final SecureSettingsService secureSettings;
   final ServerConnectionService serverConnectionService;
 
@@ -36,10 +33,7 @@ class TmdbKeyProvisioningService {
     try {
       final server = await serverConnectionService.settledClient();
       final response = await server.httpClient
-          .get(
-            server.uri('/api/tmdb/client-key'),
-            headers: authState.requestHeaders,
-          )
+          .get(server.uri('/api/tmdb/client-key'))
           .timeout(const Duration(seconds: 5));
 
       if (response.statusCode == 403 || response.statusCode == 404) {

@@ -40,9 +40,7 @@ test.after(() => {
 
 test.beforeEach(() => {
   db.exec("DELETE FROM sync_operations; DELETE FROM shows; DELETE FROM episode_marks;");
-  db.prepare("INSERT INTO shows (id, userId, profileId, title) VALUES ('s', 'local', ?, 'S')").run(
-    PROFILE,
-  );
+  db.prepare("INSERT INTO shows (id, profileId, title) VALUES ('s', ?, 'S')").run(PROFILE);
 });
 
 const mark = (changes: Record<string, unknown> = {}) => ({
@@ -133,7 +131,7 @@ test("a mark that cannot be used is refused and not sent to devices", async () =
   assert.deepEqual(await push(mark({ showId: "gone" }), "gone:1:2"), [
     "stale episode mark after its show's delete",
   ]);
-  db.exec("INSERT INTO shows (id, userId, profileId, title) VALUES ('o', 'local', 'other', 'O')");
+  db.exec("INSERT INTO shows (id, profileId, title) VALUES ('o', 'other', 'O')");
   assert.deepEqual(await push(mark({ showId: "o" }), "o:1:2"), [
     "stale episode mark after its show's delete",
   ]);
@@ -174,7 +172,7 @@ test("a full backup carries marks, replaced or merged", async () => {
 
   // A mark of a show the backup lacks goes too, however it came to be there.
   db.prepare(
-    "INSERT INTO episode_marks (id, userId, profileId, showId, seasonNumber, episodeNumber, state, updatedAt) VALUES ('x:1:1', 'local', ?, 'x', 1, 1, 'watched', 1)",
+    "INSERT INTO episode_marks (id, profileId, showId, seasonNumber, episodeNumber, state, updatedAt) VALUES ('x:1:1', ?, 'x', 1, 1, 'watched', 1)",
   ).run(PROFILE);
   await push(mark({ state: "watched", updatedAt: 2000 }));
   await restore("additive");
@@ -203,8 +201,8 @@ test("a show's delete takes its marks in the database", () => {
   const old = new Database(":memory:");
   buildBaseSchema(old);
   old.exec(`
-    INSERT INTO shows (id, userId, profileId, title) VALUES ('a', 'local', 'p', 'A'), ('b', 'local', 'p', 'B');
-    INSERT INTO episode_marks VALUES ('a:1:1', 'local', 'p', 'a', 1, 1, 'watched', NULL, 1), ('b:1:1', 'local', 'p', 'b', 1, 1, 'watched', NULL, 1);
+    INSERT INTO shows (id, profileId, title) VALUES ('a', 'p', 'A'), ('b', 'p', 'B');
+    INSERT INTO episode_marks VALUES ('a:1:1', 'p', 'a', 1, 1, 'watched', NULL, 1), ('b:1:1', 'p', 'b', 1, 1, 'watched', NULL, 1);
     DELETE FROM shows WHERE id = 'a';
   `);
   assert.deepEqual(old.prepare("SELECT id FROM episode_marks").all(), [{ id: "b:1:1" }]);
@@ -339,7 +337,7 @@ test("an edit with a mark that cannot be used, or of no show, stores nothing", a
   assert.equal((await patch(bad)).status, 400);
   assert.equal((await patch({ marks: "x" })).status, 400);
   await send("PATCH", "/api/shows/gone", { marks: [edit()] });
-  db.exec("INSERT INTO shows (id, userId, profileId, title) VALUES ('o', 'local', 'other', 'O')");
+  db.exec("INSERT INTO shows (id, profileId, title) VALUES ('o', 'other', 'O')");
   await send("PATCH", "/api/shows/o", { marks: [edit()] });
   assert.deepEqual(stored(), []);
   assert.equal(showRow().currentEpisode, 0);

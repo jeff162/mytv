@@ -3,15 +3,13 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-// `authMiddleware` attaches the per-request account/profile pair.
+// `authMiddleware` attaches the request's profile.
 //
-// Security model: there is no login. Every request belongs to the
-// single `local` account, and the server trusts whichever profile id
-// the client sends in `x-profile-id`. "Login" is just the client
-// picking a profile. The trusted household network is what makes this
-// acceptable; it is not a scheme for untrusted or internet-facing
-// hosting (docs/decisions.md, ADR-011 and ADR-013). Clients still send
-// an `x-account-id` header, which is ignored.
+// Security model: there is no login. The server trusts whichever
+// profile id the client sends in `x-profile-id`. "Login" is just the
+// client picking a profile. The trusted household network is what makes
+// this acceptable; it is not a scheme for untrusted or internet-facing
+// hosting (docs/decisions.md, ADR-011 and ADR-013).
 //
 // Some endpoints (`/api/profiles`, `/api/config`) are profile-
 // agnostic — they're called *before* a profile is selected.
@@ -29,7 +27,6 @@ import type { ProfileRow } from "./db/types";
 type NamedRouteParams = Record<string, string>;
 
 export interface AuthedRequest extends Request<NamedRouteParams> {
-  accountId?: string;
   profileId?: string;
 }
 
@@ -45,7 +42,6 @@ export const authMiddleware = (req: AuthedRequest, _res: Response, next: NextFun
     profileId = profile?.id || "primary-user";
   }
 
-  req.accountId = "local";
   req.profileId = profileId;
   next();
 };

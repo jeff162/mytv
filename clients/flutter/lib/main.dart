@@ -9,7 +9,6 @@ import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import 'src/auth/auth_service.dart';
 import 'src/config/client_config.dart';
 import 'src/config/config_precedence_service.dart';
 import 'src/contacts/friend_network_sheet.dart';
@@ -155,7 +154,6 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   final _deviceNameController = TextEditingController();
   final _tmdbApiKeyController = TextEditingController();
   final _tmdbWatchRegionController = TextEditingController();
-  late final AuthService _authService;
   late final DeviceIdentityService _deviceIdentityService;
   late final SchedulerService _schedulerService;
   late final SecureSettingsService _secureSettingsService;
@@ -259,7 +257,6 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _authService = AuthService(database: LocalDatabase.instance);
     _deviceIdentityService = DeviceIdentityService(
       database: LocalDatabase.instance,
     );
@@ -269,7 +266,6 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     _serverConnectionService = ServerConnectionService(
       database: LocalDatabase.instance,
       discoveryService: _serverDiscoveryService,
-      authState: () => _authService.currentState,
       onServerChanged: _offerServerSwitch,
     );
     _serverConnectionService.protocolMismatch.addListener(
@@ -278,13 +274,11 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     _deviceSettingsService = DeviceSettingsService(
       database: LocalDatabase.instance,
       secureSettings: _secureSettingsService,
-      authService: _authService,
       schedulerService: _schedulerService,
       serverConnectionService: _serverConnectionService,
     );
     _syncOrchestrator = SyncOrchestrator(
       database: LocalDatabase.instance,
-      authService: _authService,
       deviceIdProvider: () => _deviceIdFuture,
       profileIdProvider: _getStoredActiveProfileId,
       onProfileRemovedFromServer: _handleProfileRemovedFromServer,
@@ -393,7 +387,6 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
   Future<HomeSnapshot> _initializeAndLoad() async {
     await LocalDatabase.instance.initialize();
-    await _authService.initialize();
     await _secureSettingsService.migrateLegacyTmdbApiKeyFromDatabase(
       LocalDatabase.instance,
     );
@@ -407,7 +400,6 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
     _bootstrapService = SessionBootstrapService(
       database: LocalDatabase.instance,
-      authState: _authService.currentState,
       discoveryService: _serverDiscoveryService,
       serverConnectionService: _serverConnectionService,
     );
@@ -2217,7 +2209,6 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
   TmdbKeyProvisioningService _tmdbKeyProvisioningService() {
     return TmdbKeyProvisioningService(
-      authState: _authService.currentState,
       secureSettings: _secureSettingsService,
       serverConnectionService: _serverConnectionService,
     );
@@ -2330,7 +2321,6 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
       _bootstrapService = SessionBootstrapService(
         database: LocalDatabase.instance,
-        authState: _authService.currentState,
         discoveryService: _serverDiscoveryService,
         serverConnectionService: _serverConnectionService,
       );
@@ -3877,8 +3867,6 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     return SyncClient(
       server: await _serverConnectionService.settledClient(),
       deviceId: deviceId,
-      authTokenProvider: () async => _authService.currentState.token,
-      accountIdProvider: () async => _authService.currentState.accountId,
       profileIdProvider: _getStoredActiveProfileId,
     );
   }

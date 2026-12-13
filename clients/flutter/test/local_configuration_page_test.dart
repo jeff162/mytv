@@ -14,13 +14,7 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      _pageHarness(
-        instanceId: 'server-1',
-        useHouseholdSources: true,
-        accountSettings: const AccountSettingsSnapshot(
-          showRecommendations: true,
-        ),
-      ),
+      _pageHarness(instanceId: 'server-1', useHouseholdSources: true),
     );
 
     expect(find.text('Configuration'), findsOneWidget);
@@ -260,14 +254,7 @@ void main() {
   testWidgets('shows the per-profile source mode for a profile not sharing', (
     tester,
   ) async {
-    await tester.pumpWidget(
-      _pageHarness(
-        instanceId: 'server-1',
-        accountSettings: const AccountSettingsSnapshot(
-          showRecommendations: true,
-        ),
-      ),
-    );
+    await tester.pumpWidget(_pageHarness(instanceId: 'server-1'));
 
     await _scrollToInPage(tester, find.text('Server per-profile sources'));
     expect(find.text('Server per-profile sources'), findsOneWidget);
@@ -373,7 +360,6 @@ Widget _pageHarness({
   String instanceId = '',
   bool canProvideTmdbKey = false,
   bool useHouseholdSources = false,
-  AccountSettingsSnapshot accountSettings = AccountSettingsSnapshot.defaults,
   String serverBaseUrl = '',
   String tmdbApiKey = '',
   List<DiscoveredServer> discoveredServers = const [],
@@ -405,13 +391,11 @@ Widget _pageHarness({
         tmdbWatchRegion: 'US',
         deviceName: 'Kitchen tablet',
         session: SessionBootstrapResult(
-          accountId: 'local',
           instanceId: instanceId,
           mdnsName: null,
           canProvideTmdbKey: canProvideTmdbKey,
           profiles: const [AppProfile(id: 'profile-1', name: 'Main')],
           activeProfileId: 'profile-1',
-          accountSettings: accountSettings,
         ),
         useHouseholdSources: useHouseholdSources,
         searchForMatchesWhenAddingShows: true,

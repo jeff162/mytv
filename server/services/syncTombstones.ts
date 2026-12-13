@@ -6,7 +6,6 @@
 import { db } from "../db";
 
 export interface SyncTombstone {
-  accountId: string;
   profileId: string;
   entityType: string;
   entityId: string;
@@ -15,7 +14,6 @@ export interface SyncTombstone {
 }
 
 export interface RecordSyncTombstoneInput {
-  accountId: string;
   profileId: string;
   entityType: string;
   entityId: string;
@@ -27,22 +25,20 @@ export function recordSyncTombstone(input: RecordSyncTombstoneInput): void {
   db.prepare(
     `
     INSERT INTO sync_tombstones (
-      accountId,
       profileId,
       entityType,
       entityId,
       deletedAt,
       operationId
     )
-    VALUES (?, ?, ?, ?, ?, ?)
-    ON CONFLICT(accountId, profileId, entityType, entityId)
+    VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(profileId, entityType, entityId)
     DO UPDATE SET
       deletedAt = excluded.deletedAt,
       operationId = excluded.operationId
     WHERE excluded.deletedAt >= sync_tombstones.deletedAt
   `,
   ).run(
-    input.accountId,
     input.profileId,
     normalizeEntityType(input.entityType),
     input.entityId,
@@ -52,7 +48,6 @@ export function recordSyncTombstone(input: RecordSyncTombstoneInput): void {
 }
 
 export function clearSyncTombstone(input: {
-  accountId: string;
   profileId: string;
   entityType: string;
   entityId: string;
@@ -60,16 +55,14 @@ export function clearSyncTombstone(input: {
   db.prepare(
     `
     DELETE FROM sync_tombstones
-    WHERE accountId = ?
-      AND profileId = ?
+    WHERE profileId = ?
       AND entityType = ?
       AND entityId = ?
   `,
-  ).run(input.accountId, input.profileId, normalizeEntityType(input.entityType), input.entityId);
+  ).run(input.profileId, normalizeEntityType(input.entityType), input.entityId);
 }
 
 export function getSyncTombstone(input: {
-  accountId: string;
   profileId: string;
   entityType: string;
   entityId: string;
@@ -79,23 +72,17 @@ export function getSyncTombstone(input: {
       `
       SELECT *
       FROM sync_tombstones
-      WHERE accountId = ?
-        AND profileId = ?
+      WHERE profileId = ?
         AND entityType = ?
         AND entityId = ?
     `,
     )
-    .get(
-      input.accountId,
-      input.profileId,
-      normalizeEntityType(input.entityType),
-      input.entityId,
-    ) as SyncTombstone | undefined;
+    .get(input.profileId, normalizeEntityType(input.entityType), input.entityId) as
+    SyncTombstone | undefined;
   return row ?? null;
 }
 
 export function isStaleAgainstTombstone(input: {
-  accountId: string;
   profileId: string;
   entityType: string;
   entityId: string;

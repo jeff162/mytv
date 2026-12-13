@@ -16,8 +16,6 @@ class SyncClient {
   SyncClient({
     required this._server,
     required this.deviceId,
-    required this.authTokenProvider,
-    required this.accountIdProvider,
     required this.profileIdProvider,
     this.household = false,
   });
@@ -28,8 +26,6 @@ class SyncClient {
     required String baseUrl,
     required http.Client httpClient,
     required String deviceId,
-    required Future<String?> Function() authTokenProvider,
-    required Future<String> Function() accountIdProvider,
     required Future<String?> Function() profileIdProvider,
     bool household = false,
   }) : this(
@@ -37,16 +33,12 @@ class SyncClient {
          // ignore: invalid_use_of_visible_for_testing_member
          server: ServerClient.forTesting(baseUrl, httpClient),
          deviceId: deviceId,
-         authTokenProvider: authTokenProvider,
-         accountIdProvider: accountIdProvider,
          profileIdProvider: profileIdProvider,
          household: household,
        );
 
   final ServerClient _server;
   final String deviceId;
-  final Future<String?> Function() authTokenProvider;
-  final Future<String> Function() accountIdProvider;
   final Future<String?> Function() profileIdProvider;
 
   /// Whether the sync requests ([registerDevice], [updateCursor],
@@ -59,14 +51,9 @@ class SyncClient {
 
   Future<Map<String, String>> _headers() async {
     final headers = <String, String>{'Content-Type': 'application/json'};
-    headers['x-account-id'] = await accountIdProvider();
     final profileId = await profileIdProvider();
     if (profileId != null && profileId.isNotEmpty) {
       headers['x-profile-id'] = profileId;
-    }
-    final token = await authTokenProvider();
-    if (token != null && token.isNotEmpty) {
-      headers['Authorization'] = 'Bearer $token';
     }
     return headers;
   }

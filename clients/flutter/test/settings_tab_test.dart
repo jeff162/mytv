@@ -36,9 +36,6 @@ void main() {
         instanceId: 'server-1',
         profiles: const [AppProfile(id: 'profile-1', name: 'Main')],
         useHouseholdSources: true,
-        accountSettings: const AccountSettingsSnapshot(
-          showRecommendations: true,
-        ),
       ),
     );
 
@@ -588,7 +585,6 @@ Widget _settingsHarness({
   String instanceId = '',
   bool useHouseholdSources = false,
   bool searchForMatchesWhenAddingShows = true,
-  AccountSettingsSnapshot accountSettings = AccountSettingsSnapshot.defaults,
   String serverBaseUrl = '',
   Set<String> deviceOnlyProfileIds = const {},
   bool holdsHouseholdList = false,
@@ -631,13 +627,11 @@ Widget _settingsHarness({
           tmdbWatchRegion: 'US',
           deviceName: 'Kitchen tablet',
           session: SessionBootstrapResult(
-            accountId: 'local',
             instanceId: instanceId,
             mdnsName: null,
             canProvideTmdbKey: false,
             profiles: profiles,
             activeProfileId: profiles.isEmpty ? null : profiles.first.id,
-            accountSettings: accountSettings,
             deviceOnlyProfileIds: deviceOnlyProfileIds,
           ),
           useHouseholdSources: useHouseholdSources,

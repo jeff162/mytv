@@ -6,7 +6,6 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
-import '../auth/auth_service.dart';
 import '../local/local_database.dart';
 import '../server/server_connection_service.dart';
 import '../session/session_bootstrap.dart';
@@ -20,7 +19,6 @@ import 'sync_types.dart';
 class SyncOrchestrator {
   SyncOrchestrator({
     required this.database,
-    required this.authService,
     required this.deviceIdProvider,
     required this.profileIdProvider,
     this.onProfileRemovedFromServer,
@@ -33,14 +31,9 @@ class SyncOrchestrator {
     http.Client? httpClient,
   }) : serverConnectionService =
            serverConnectionService ??
-           ServerConnectionService(
-             database: database,
-             authState: () => authService.currentState,
-             httpClient: httpClient,
-           );
+           ServerConnectionService(database: database, httpClient: httpClient);
 
   final LocalDatabase database;
-  final AuthService authService;
   final Future<String> Function() deviceIdProvider;
   final Future<String?> Function() profileIdProvider;
   final ServerConnectionService serverConnectionService;
@@ -729,8 +722,6 @@ class SyncOrchestrator {
     return SyncClient(
       server: server,
       deviceId: deviceId,
-      authTokenProvider: () async => authService.currentState.token,
-      accountIdProvider: () async => authService.currentState.accountId,
       profileIdProvider: profileId == null
           ? profileIdProvider
           : () async => profileId,

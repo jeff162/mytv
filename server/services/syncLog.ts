@@ -10,7 +10,6 @@ import { recordSyncTombstone } from "./syncTombstones";
 const SERVER_DEVICE_ID = "__server__";
 
 export interface RecordServerSyncOperationInput {
-  accountId: string;
   profileId: string;
   entityType: string;
   entityId: string | null;
@@ -29,7 +28,6 @@ export function recordServerSyncOperation(input: RecordServerSyncOperationInput)
     `
     INSERT INTO sync_operations (
       operationId,
-      accountId,
       profileId,
       deviceId,
       entityType,
@@ -41,11 +39,10 @@ export function recordServerSyncOperation(input: RecordServerSyncOperationInput)
       requestMethod,
       requestUrl
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `,
   ).run(
     operationId,
-    input.accountId,
     input.profileId,
     SERVER_DEVICE_ID,
     input.entityType,
@@ -60,7 +57,6 @@ export function recordServerSyncOperation(input: RecordServerSyncOperationInput)
 
   if (input.action === "delete" && input.entityId) {
     recordSyncTombstone({
-      accountId: input.accountId,
       profileId: input.profileId,
       entityType: input.entityType,
       entityId: input.entityId,

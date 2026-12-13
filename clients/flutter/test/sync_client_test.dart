@@ -14,8 +14,6 @@ void main() {
     return SyncClient.forTesting(
       baseUrl: 'http://localhost:3000',
       deviceId: 'test-device',
-      authTokenProvider: () async => null,
-      accountIdProvider: () async => 'local',
       profileIdProvider: () async => 'profile-1',
       httpClient: MockClient((request) async => handler(request)),
     );
@@ -114,8 +112,6 @@ void main() {
         final client = SyncClient.forTesting(
           baseUrl: 'http://localhost:3000',
           deviceId: 'test-device',
-          authTokenProvider: () async => null,
-          accountIdProvider: () async => 'local',
           profileIdProvider: () async => 'profile-1',
           household: true,
           httpClient: MockClient((request) async {
@@ -221,7 +217,7 @@ void main() {
 
         final body = jsonDecode(capturedRequest.body) as Map<String, dynamic>;
         expect(capturedRequest.url.path, '/api/share/send-local');
-        expect(capturedRequest.headers['x-account-id'], 'local');
+        expect(capturedRequest.headers.containsKey('x-account-id'), isFalse);
         expect(capturedRequest.headers['x-profile-id'], 'profile-1');
         // The send carries the show, keyed by this device's id for it.
         expect(body['shows'], [

@@ -63,7 +63,7 @@ router.post("/api/shows/refresh", authMiddleware, async (req: AuthedRequest, res
     ShowRow,
     "id" | "mediaType" | "tmdbId" | "title" | "currentSeason" | "tmdbData" | "availableSince"
   >[];
-  const sources = listSources(req.accountId, req.profileId) as Source[];
+  const sources = listSources(req.profileId) as Source[];
 
   let updatedCount = 0;
   for (const show of shows) {
@@ -201,12 +201,11 @@ router.post("/api/shows", authMiddleware, (req: AuthedRequest, res) => {
   // Every column is stated, because an upgraded database keeps the defaults
   // it was created with.
   const stmt = db.prepare(`
-    INSERT INTO shows (id, userId, profileId, title, service, mediaType, tmdbId, currentSeason, currentEpisode, progressVersion, status, posterUrl, nextEpisodeReleaseDate, lastAiredDate, totalSeasons, totalEpisodes, tmdbData, isArchived, lastAcknowledgedEpisode, rating, suggestToOthers, comments, lastWatchedAt, createdAt, updatedAt, availableSince, watchingSpecials)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO shows (id, profileId, title, service, mediaType, tmdbId, currentSeason, currentEpisode, progressVersion, status, posterUrl, nextEpisodeReleaseDate, lastAiredDate, totalSeasons, totalEpisodes, tmdbData, isArchived, lastAcknowledgedEpisode, rating, suggestToOthers, comments, lastWatchedAt, createdAt, updatedAt, availableSince, watchingSpecials)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   stmt.run(
     id,
-    req.accountId,
     req.profileId,
     title,
     service,
@@ -236,7 +235,6 @@ router.post("/api/shows", authMiddleware, (req: AuthedRequest, res) => {
   const row = selectShowForSync(id, req.profileId);
   if (row) {
     recordServerSyncOperation({
-      accountId: req.accountId ?? "local",
       profileId: req.profileId ?? row.profileId,
       entityType: "show",
       entityId: id,
@@ -247,8 +245,7 @@ router.post("/api/shows", authMiddleware, (req: AuthedRequest, res) => {
       requestUrl: req.originalUrl,
     });
   }
-  if (row && specials)
-    recordEpisodeMarks(req.accountId ?? "local", row.profileId, id, specials, req);
+  if (row && specials) recordEpisodeMarks(row.profileId, id, specials, req);
   res.json({ id, ...req.body, mediaType, posterUrl: posterProxy });
 });
 
@@ -359,7 +356,6 @@ router.patch("/api/shows/:id", authMiddleware, (req: AuthedRequest, res) => {
       const row = selectShowForSync(id, profileId);
       if (row) {
         recordServerSyncOperation({
-          accountId: req.accountId ?? "local",
           profileId,
           entityType: "show",
           entityId: id,
@@ -371,7 +367,7 @@ router.patch("/api/shows/:id", authMiddleware, (req: AuthedRequest, res) => {
         });
       }
     }
-    return recordEpisodeMarks(req.accountId ?? "local", profileId, id, marks, req);
+    return recordEpisodeMarks(profileId, id, marks, req);
   })();
   if (refusedMarks > 0) return res.json({ success: true, refusedMarks });
   res.json({ success: true });
@@ -388,7 +384,6 @@ router.delete("/api/shows/:id", authMiddleware, (req: AuthedRequest, res) => {
   }
   if (show && result.changes > 0) {
     recordServerSyncOperation({
-      accountId: req.accountId ?? "local",
       profileId: req.profileId ?? show.profileId,
       entityType: "show",
       entityId: req.params.id,

@@ -17,11 +17,10 @@ import { normalizeColor, normalizeInitials, randomProfileColor } from "../../src
 // profile picker before anyone has chosen a profile. Columns are named,
 // not `*`, so a new column stays private until added here.
 export const PUBLIC_PROFILE_COLUMNS =
-  "id, accountId, name, initials, color, originKind, originDeviceId, originDeviceName, createdAt, useHouseholdSources, householdJoinedAt, searchForMatches";
+  "id, name, initials, color, originKind, originDeviceId, originDeviceName, createdAt, useHouseholdSources, householdJoinedAt, searchForMatches";
 
 export interface CreatedProfile {
   id: string;
-  accountId: string;
   name: string;
   initials: string | null;
   color: string;
@@ -84,7 +83,6 @@ export function readSearchForMatches(
  * starts on that list and joins afterwards like any profile.
  */
 export function insertProfile(
-  accountId: string,
   body: Record<string, unknown>,
   { ownSources = false }: { ownSources?: boolean } = {},
 ): { ok: true; profile: CreatedProfile } | { ok: false; error: string } {
@@ -116,17 +114,16 @@ export function insertProfile(
       : null;
   const initials = picture.initials ?? null;
   const color = picture.color ?? randomProfileColor();
-  const useHouseholdSources = !ownSources && householdSourcesInUse(accountId) ? 1 : 0;
+  const useHouseholdSources = !ownSources && householdSourcesInUse() ? 1 : 0;
   const householdJoinedAt = useHouseholdSources ? Date.now() : null;
   const searchForMatchesValue = searchForMatches.value ?? 1;
   db.prepare(
     `
-    INSERT INTO profiles (id, accountId, name, initials, color, originKind, originDeviceId, originDeviceName, useHouseholdSources, householdJoinedAt, searchForMatches)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO profiles (id, name, initials, color, originKind, originDeviceId, originDeviceName, useHouseholdSources, householdJoinedAt, searchForMatches)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `,
   ).run(
     id,
-    accountId,
     name.trim(),
     initials,
     color,
@@ -141,7 +138,6 @@ export function insertProfile(
     ok: true,
     profile: {
       id,
-      accountId,
       name: name.trim(),
       initials,
       color,

@@ -31,7 +31,6 @@ export function hasMarkedShow(profileId: string, showId: string): boolean {
  * show exists. Returns the row, or null when a newer edit stands.
  */
 export function storeEpisodeMark(
-  accountId: string,
   profileId: string,
   mark: Omit<EpisodeMark, "id" | "profileId">,
 ): EpisodeMark | null {
@@ -47,15 +46,15 @@ export function storeEpisodeMark(
   };
   const result = db
     .prepare(
-      `INSERT INTO episode_marks (${COLUMNS}, userId)
-       VALUES (@id, @profileId, @showId, @seasonNumber, @episodeNumber, @state, @tmdbEpisodeId, @updatedAt, @userId)
+      `INSERT INTO episode_marks (${COLUMNS})
+       VALUES (@id, @profileId, @showId, @seasonNumber, @episodeNumber, @state, @tmdbEpisodeId, @updatedAt)
        ON CONFLICT(id) DO UPDATE SET
          state = excluded.state,
          tmdbEpisodeId = COALESCE(excluded.tmdbEpisodeId, episode_marks.tmdbEpisodeId),
          updatedAt = excluded.updatedAt
        WHERE excluded.updatedAt >= episode_marks.updatedAt`,
     )
-    .run({ ...row, userId: accountId });
+    .run(row);
   if (result.changes === 0) return null;
   return db.prepare(`SELECT ${COLUMNS} FROM episode_marks WHERE id = ?`).get(row.id) as EpisodeMark;
 }
@@ -88,7 +87,6 @@ export function readEpisodeMarkEdits(showId: string, value: unknown): EpisodeMar
  * Returns how many a newer edit kept out.
  */
 export function recordEpisodeMarks(
-  accountId: string,
   profileId: string,
   showId: string,
   edits: EpisodeMarkEdit[],
@@ -96,13 +94,12 @@ export function recordEpisodeMarks(
 ): number {
   let refused = 0;
   for (const edit of edits) {
-    const row = storeEpisodeMark(accountId, profileId, { ...edit, showId });
+    const row = storeEpisodeMark(profileId, { ...edit, showId });
     if (!row) {
       refused += 1;
       continue;
     }
     recordServerSyncOperation({
-      accountId,
       profileId,
       entityType: "episode_mark",
       entityId: row.id,

@@ -16,7 +16,6 @@ const { db } = await import("../db");
 const dataIORoutes = (await import("../routes/dataIO")).default;
 const profilesRoutes = (await import("../routes/profiles")).default;
 const syncRoutes = (await import("../routes/sync")).default;
-const accountSettingsRoutes = (await import("../routes/accountSettings")).default;
 const { computeIntegrityHash } = await import("../routes/dataIO");
 const { BACKUP_FORMAT_VERSION } = await import("../backupFormat");
 const { resetServerStartForTesting } = await import("../serverStarts");
@@ -28,7 +27,7 @@ test.after(() => {
 
 test.beforeEach(() => {
   db.exec(
-    "DELETE FROM shows; DELETE FROM profiles; DELETE FROM sources; DELETE FROM recommendations; DELETE FROM contacts; DELETE FROM sync_operations; DELETE FROM sync_devices; DELETE FROM sync_generations; DELETE FROM account_settings; DELETE FROM server_starts;",
+    "DELETE FROM shows; DELETE FROM profiles; DELETE FROM sources; DELETE FROM recommendations; DELETE FROM contacts; DELETE FROM sync_operations; DELETE FROM sync_devices; DELETE FROM sync_generations; DELETE FROM server_starts;",
   );
   resetServerStartForTesting();
 });
@@ -42,41 +41,30 @@ function shareSources(...profileIds: string[]) {
   }
 }
 
-function setAccountToggle(key: string, value: boolean) {
-  db.prepare(
-    "INSERT OR REPLACE INTO account_settings (accountId, key, value, updatedAt) VALUES ('local', ?, ?, 0)",
-  ).run(key, JSON.stringify(value));
-}
-
-function accountToggle(key: string): unknown {
-  const row = db
-    .prepare("SELECT value FROM account_settings WHERE accountId = 'local' AND key = ?")
-    .get(key) as { value: string } | undefined;
-  return row ? JSON.parse(row.value) : undefined;
-}
-
 function insertSource(profileId: string, name: string) {
   db.prepare(
-    "INSERT INTO sources (id, userId, profileId, name, type, isActive, updatedAt) VALUES (?, 'local', ?, ?, 'streaming', 1, 1000)",
+    "INSERT INTO sources (id, profileId, name, type, isActive, updatedAt) VALUES (?, ?, ?, 'streaming', 1, 1000)",
   ).run(`${profileId}-${name}`, profileId, name);
 }
 
 function insertShow(profileId: string, title: string) {
   db.prepare(
-    "INSERT INTO shows (id, userId, profileId, title, status, updatedAt) VALUES (?, 'local', ?, ?, 'watching', 1000)",
+    "INSERT INTO shows (id, profileId, title, status, updatedAt) VALUES (?, ?, ?, 'watching', 1000)",
   ).run(`${profileId}-${title}`, profileId, title);
 }
 
 function insertRecommendation(profileId: string, title: string) {
   db.prepare(
-    "INSERT INTO recommendations (id, userId, profileId, title, updatedAt) VALUES (?, 'local', ?, ?, 1000)",
+    "INSERT INTO recommendations (id, profileId, title, updatedAt) VALUES (?, ?, ?, 1000)",
   ).run(`${profileId}-${title}`, profileId, title);
 }
 
 function insertContact(profileId: string, name: string) {
-  db.prepare(
-    "INSERT INTO contacts (id, userId, profileId, name, updatedAt) VALUES (?, 'local', ?, ?, 1000)",
-  ).run(`${profileId}-${name}`, profileId, name);
+  db.prepare("INSERT INTO contacts (id, profileId, name, updatedAt) VALUES (?, ?, ?, 1000)").run(
+    `${profileId}-${name}`,
+    profileId,
+    name,
+  );
 }
 
 function names(table: "shows" | "recommendations", profileId: string): string[] {
@@ -122,8 +110,7 @@ function backup(
           },
         ]
       : [],
-    profile: null,
-    settings: { householdSources: shared, enableAI: false, showRecommendations: false },
+    profile: shared ? { useHouseholdSources: 1 } : null,
   };
   return { ...payload, integrityHash: computeIntegrityHash(payload) };
 }
@@ -131,9 +118,7 @@ function backup(
 async function withApp(run: (api: Api) => Promise<void>) {
   const app = express();
   app.use(express.json({ limit: "50mb" }));
-  [profilesRoutes, dataIORoutes, syncRoutes, accountSettingsRoutes].forEach((route) =>
-    app.use(route),
-  );
+  [profilesRoutes, dataIORoutes, syncRoutes].forEach((route) => app.use(route));
   const server = await new Promise<import("node:http").Server>((resolve) => {
     const listener = app.listen(0, "127.0.0.1", () => resolve(listener));
   });
@@ -291,9 +276,8 @@ test("a device whose generation is ahead of the server's is refused too", async 
   });
 });
 
-test("a profile Replace touches only the profile's own data and leaves account settings alone", async () => {
+test("a profile Replace touches only the profile's own data", async () => {
   await withApp(async (api) => {
-    setAccountToggle("showRecommendations", false);
     const jo = await api.createProfile("Jo");
     const sid = await api.createProfile("Sid");
     insertSource(jo, "Old Jo Source");
@@ -309,7 +293,6 @@ test("a profile Replace touches only the profile's own data and leaves account s
     assert.deepEqual(names("shows", sid), ["Sid Show"]);
     // Friends are replaced, not added to.
     assert.deepEqual(nameList("contacts", jo), ["Restored Friend"]);
-    assert.equal(accountToggle("showRecommendations"), false);
     assert.deepEqual(await api.generations(sid), sidBefore);
   });
 });
@@ -429,7 +412,7 @@ test("reading the generations does not mark a device as seen", async () => {
   await withApp(async (api) => {
     const profileId = await api.createProfile("Jo");
     db.prepare(
-      "INSERT INTO sync_devices (deviceId, accountId, profileId, name, lastPulledSequence, createdAt, updatedAt, lastSeenAt) VALUES ('phone', 'local', ?, 'phone', 0, 1000, 1000, 1000)",
+      "INSERT INTO sync_devices (deviceId, profileId, name, lastPulledSequence, createdAt, updatedAt, lastSeenAt) VALUES ('phone', ?, 'phone', 0, 1000, 1000, 1000)",
     ).run(profileId);
     await api.import(profileId, {
       backup: backup("mytv-backup-all", profileId),

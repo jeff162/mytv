@@ -66,7 +66,6 @@ export interface ApplySyncOperationInput {
 }
 
 export interface ApplySyncOperationContext {
-  accountId: string;
   /**
    * The log the operation belongs to: a profile's id, or
    * HOUSEHOLD_SOURCE_SCOPE_ID for a change to the household source list.
@@ -193,7 +192,7 @@ function applyShowOperation(
     // a newer edit made elsewhere leaves the rest, and the device takes the
     // newer one when it pulls.
     if (marks.length > 0 && existingShow) {
-      recordEpisodeMarks(context.accountId, context.profileId, id, marks);
+      recordEpisodeMarks(context.profileId, id, marks);
     }
     // A versioned progress edit was judged above, with the watch time it
     // brings; every other field goes to the newest edit of that field.
@@ -256,17 +255,16 @@ function applyShowOperation(
       .prepare(
         `
       INSERT OR IGNORE INTO shows (
-        id, userId, profileId, title, service, mediaType, tmdbId, currentSeason, currentEpisode,
+        id, profileId, title, service, mediaType, tmdbId, currentSeason, currentEpisode,
         progressVersion, status, posterUrl, nextEpisodeReleaseDate, lastAiredDate, totalSeasons,
         totalEpisodes, tmdbData, isArchived, lastAcknowledgedEpisode, rating,
         suggestToOthers, comments, lastWatchedAt, createdAt, updatedAt, watchingSpecials
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `,
       )
       .run(
         id,
-        context.accountId,
         context.profileId,
         show.title,
         nullableString(show.service),
@@ -294,7 +292,7 @@ function applyShowOperation(
       );
     clearOperationTombstone(operation, context, id, context.profileId);
     if (specials && inserted.changes > 0) {
-      recordEpisodeMarks(context.accountId, context.profileId, id, specials);
+      recordEpisodeMarks(context.profileId, id, specials);
     }
     return { status: "applied", canonicalPayload: showPayload(id, context.profileId) };
   }
@@ -403,7 +401,6 @@ function applySourceOperation(
         ...getSourceRows(scopeId),
         {
           id,
-          userId: context.accountId,
           profileId: scopeId,
           name: trimmedName,
           type: sourceType,
@@ -428,15 +425,14 @@ function applySourceOperation(
     db.prepare(
       `
       INSERT OR IGNORE INTO sources (
-        id, userId, profileId, name, type, isActive, networkName,
+        id, profileId, name, type, isActive, networkName,
         aliasForSourceId, providedBySourceId, suspendedAt,
         detailsVersion, availabilityVersion, relationshipVersion, updatedAt
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `,
     ).run(
       id,
-      context.accountId,
       scopeId,
       trimmedName,
       sourceType,
@@ -496,13 +492,12 @@ function applyRecommendationOperation(
     db.prepare(
       `
       INSERT OR IGNORE INTO recommendations (
-        id, userId, profileId, title, notes, service, mediaType, tmdbId, posterUrl, tmdbData, createdAt, updatedAt
+        id, profileId, title, notes, service, mediaType, tmdbId, posterUrl, tmdbData, createdAt, updatedAt
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `,
     ).run(
       id,
-      context.accountId,
       context.profileId,
       payload.title,
       nullableString(payload.notes),
@@ -574,13 +569,12 @@ function applyReceivedOperation(
   db.prepare(
     `
     INSERT OR IGNORE INTO received_recommendations (
-      id, userId, profileId, mediaType, tmdbId, contactId, receivedAt, friendProfileId, title
+      id, profileId, mediaType, tmdbId, contactId, receivedAt, friendProfileId, title
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `,
   ).run(
     id,
-    context.accountId,
     context.profileId,
     mediaType,
     nullableNumber(payload.tmdbId),
@@ -616,13 +610,12 @@ function applySentOperation(
   db.prepare(
     `
     INSERT OR IGNORE INTO sent_recommendations (
-      id, userId, profileId, friendProfileId, mediaType, tmdbId, title, sentAt
+      id, profileId, friendProfileId, mediaType, tmdbId, title, sentAt
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
   `,
   ).run(
     id,
-    context.accountId,
     context.profileId,
     friendProfileId,
     mediaType,
@@ -686,7 +679,6 @@ function applyRecommenderOperation(
     return { status: "skipped", reason: "stale recommender create after its parent's delete" };
   }
   const result = insertRecommender({
-    accountId: context.accountId,
     profileId: context.profileId,
     parentKind,
     parentId,
@@ -724,7 +716,7 @@ function applyEpisodeMarkOperation(
   if (!hasMarkedShow(context.profileId, mark.showId)) {
     return { status: "skipped", reason: "stale episode mark after its show's delete" };
   }
-  const row = storeEpisodeMark(context.accountId, context.profileId, mark);
+  const row = storeEpisodeMark(context.profileId, mark);
   if (!row) return { status: "skipped", reason: "stale episode mark" };
   return { status: "applied", canonicalPayload: { ...row } };
 }
@@ -788,12 +780,11 @@ function applyContactOperation(
     }
     db.prepare(
       `
-      INSERT OR IGNORE INTO contacts (id, userId, profileId, name, friendProfileId, updatedAt)
-      VALUES (?, ?, ?, ?, ?, ?)
+      INSERT OR IGNORE INTO contacts (id, profileId, name, friendProfileId, updatedAt)
+      VALUES (?, ?, ?, ?, ?)
     `,
     ).run(
       id,
-      context.accountId,
       context.profileId,
       payload.name.trim(),
       nullableString(payload.friendProfileId),
@@ -849,7 +840,7 @@ function applyProfileOperation(
   const lost: string[] = [];
   let applied = false;
   if (household) {
-    const result = applyHouseholdSourcesChange(context.accountId, id, household, incomingUpdatedAt);
+    const result = applyHouseholdSourcesChange(id, household, incomingUpdatedAt);
     if (!result.ok) return { status: "skipped", reason: result.error };
     if (result.stale) lost.push("useHouseholdSources");
     else applied = true;
@@ -883,7 +874,6 @@ function recordDeleteTombstone(
   profileId: string,
 ): void {
   recordSyncTombstone({
-    accountId: context.accountId,
     profileId,
     entityType: operation.entityType,
     entityId,
@@ -899,7 +889,6 @@ function operationIsStaleAgainstTombstone(
   profileId: string,
 ): boolean {
   return isStaleAgainstTombstone({
-    accountId: context.accountId,
     profileId,
     entityType: operation.entityType,
     entityId,
@@ -916,7 +905,6 @@ function clearOperationTombstone(
   profileId: string,
 ): void {
   clearSyncTombstone({
-    accountId: context.accountId,
     profileId,
     entityType: operation.entityType,
     entityId,

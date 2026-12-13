@@ -74,7 +74,6 @@ router.post("/api/share/sent", authMiddleware, (req: AuthedRequest, res) => {
     ).map((row) => row.friendProfileId!);
     const sent = db.transaction(() =>
       recordSentShares({
-        accountId: req.accountId || "local",
         profileId: req.profileId!,
         shows,
         friendProfileIds,
@@ -109,9 +108,7 @@ function ownShows(profileId: string, showIds: string[]): OwnShow[] {
 function householdRecipients(req: AuthedRequest, recipientProfileIds: unknown[]): string[] {
   return recipientProfileIds.filter(
     (id): id is string =>
-      typeof id === "string" &&
-      id !== req.profileId &&
-      findHouseholdMember(req.accountId!, id) != null,
+      typeof id === "string" && id !== req.profileId && findHouseholdMember(id) != null,
   );
 }
 
@@ -120,7 +117,7 @@ function householdRecipients(req: AuthedRequest, recipientProfileIds: unknown[])
  * the private profiles registered from devices, each marked `private`.
  */
 router.get("/api/share/recipients", authMiddleware, (req: AuthedRequest, res) => {
-  res.json(listRecipients(req.accountId!, req.profileId));
+  res.json(listRecipients(req.profileId));
 });
 
 /**
@@ -129,7 +126,7 @@ router.get("/api/share/recipients", authMiddleware, (req: AuthedRequest, res) =>
  * device calls this whenever it connects, so repeating it is safe.
  */
 router.put("/api/share/private-profiles/:id", authMiddleware, (req: AuthedRequest, res) => {
-  const result = registerPrivateProfile(req.accountId!, req.params.id, req.body ?? {});
+  const result = registerPrivateProfile(req.params.id, req.body ?? {});
   if (!result.ok) return res.status(result.status).json({ error: result.error });
   res.json(result.profile);
 });
@@ -140,7 +137,7 @@ router.put("/api/share/private-profiles/:id", authMiddleware, (req: AuthedReques
  * web for a device that is gone.
  */
 router.delete("/api/share/private-profiles/:id", authMiddleware, (req: AuthedRequest, res) => {
-  if (!unregisterPrivateProfile(req.accountId!, req.params.id)) {
+  if (!unregisterPrivateProfile(req.params.id)) {
     return res.status(404).json({ error: "No private profile is registered with this id." });
   }
   res.json({ success: true });
@@ -190,7 +187,7 @@ router.post("/api/share/send-local", authMiddleware, (req: AuthedRequest, res) =
       return res.status(400).json({ error: "No recipients specified" });
     }
 
-    if (!findHouseholdMember(req.accountId!, req.profileId!)) {
+    if (!findHouseholdMember(req.profileId!)) {
       return res.status(400).json({ error: "This profile isn't known to this server." });
     }
     const recipients = householdRecipients(req, recipientProfileIds);
@@ -280,10 +277,10 @@ router.post("/api/share/inbox/:id/accept", authMiddleware, (req: AuthedRequest, 
       }
       // Its lists are on its device, which imports the send itself and
       // then reports it received.
-      if (findHouseholdMember(req.accountId!, profileId)?.private) {
+      if (findHouseholdMember(profileId)?.private) {
         return { status: 409, body: { error: privateRecipientError } };
       }
-      const sender = findHouseholdMember(req.accountId!, pending.senderProfileId);
+      const sender = findHouseholdMember(pending.senderProfileId);
       if (!sender) {
         return { status: 400, body: { error: "Sender profile not found" } };
       }
@@ -298,7 +295,6 @@ router.post("/api/share/inbox/:id/accept", authMiddleware, (req: AuthedRequest, 
         .get(profileId, pending.senderProfileId) as Pick<ContactRow, "id" | "name"> | undefined;
 
       const importedCount = importIncomingShows({
-        accountId: req.accountId || "local",
         profileId,
         senderProfileId: pending.senderProfileId,
         contactId: contact?.id ?? null,
@@ -323,7 +319,7 @@ router.post("/api/share/inbox/:id/accept", authMiddleware, (req: AuthedRequest, 
 // response finds it gone, which the device treats as done.
 router.post("/api/share/inbox/:id/received", authMiddleware, (req: AuthedRequest, res) => {
   try {
-    if (!findHouseholdMember(req.accountId!, req.profileId!)?.private) {
+    if (!findHouseholdMember(req.profileId!)?.private) {
       return res.status(400).json({ error: "Only a private profile reports a send received." });
     }
     const result = db
@@ -463,7 +459,6 @@ router.post("/api/share/import", authMiddleware, (req: AuthedRequest, res) => {
 
     const importedCount = db.transaction(() =>
       importIncomingShows({
-        accountId: req.accountId || "local",
         profileId: req.profileId!,
         senderProfileId: code.senderId,
         contactId: contact.id,

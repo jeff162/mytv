@@ -46,7 +46,6 @@ router.get("/api/contacts", authMiddleware, (req: AuthedRequest, res) => {
 });
 
 router.post("/api/contacts", authMiddleware, (req: AuthedRequest, res) => {
-  const accountId = req.accountId || "local";
   const activeProfileId = req.profileId || "default";
   // `friendProfileId` is the friend's profile id, absent for a friend
   // known only by name.
@@ -62,13 +61,15 @@ router.post("/api/contacts", authMiddleware, (req: AuthedRequest, res) => {
   if (selectContactForSync(id, activeProfileId)) {
     return res.json({ id, name, friendProfileId: friendId });
   }
-  db.prepare(
-    "INSERT INTO contacts (id, userId, profileId, name, friendProfileId) VALUES (?, ?, ?, ?, ?)",
-  ).run(id, accountId, activeProfileId, name, friendId);
+  db.prepare("INSERT INTO contacts (id, profileId, name, friendProfileId) VALUES (?, ?, ?, ?)").run(
+    id,
+    activeProfileId,
+    name,
+    friendId,
+  );
   const row = selectContactForSync(id, activeProfileId);
   if (row) {
     recordServerSyncOperation({
-      accountId,
       profileId: activeProfileId,
       entityType: "contact",
       entityId: id,
@@ -83,7 +84,6 @@ router.post("/api/contacts", authMiddleware, (req: AuthedRequest, res) => {
 });
 
 router.patch("/api/contacts/:id", authMiddleware, (req: AuthedRequest, res) => {
-  const accountId = req.accountId || "local";
   const activeProfileId = req.profileId || "default";
   const payload = req.body as Record<string, unknown>;
   if (payload.name !== undefined && (typeof payload.name !== "string" || !payload.name.trim())) {
@@ -127,7 +127,6 @@ router.patch("/api/contacts/:id", authMiddleware, (req: AuthedRequest, res) => {
   const row = selectContactForSync(req.params.id, activeProfileId);
   if (row) {
     recordServerSyncOperation({
-      accountId,
       profileId: activeProfileId,
       entityType: "contact",
       entityId: req.params.id,
@@ -142,7 +141,6 @@ router.patch("/api/contacts/:id", authMiddleware, (req: AuthedRequest, res) => {
 });
 
 router.delete("/api/contacts/:id", authMiddleware, (req: AuthedRequest, res) => {
-  const accountId = req.accountId || "local";
   const activeProfileId = req.profileId || "default";
   const row = selectContactForSync(req.params.id, activeProfileId);
   const result = db
@@ -150,7 +148,6 @@ router.delete("/api/contacts/:id", authMiddleware, (req: AuthedRequest, res) => 
     .run(req.params.id, activeProfileId);
   if (row && result.changes > 0) {
     recordServerSyncOperation({
-      accountId,
       profileId: activeProfileId,
       entityType: "contact",
       entityId: req.params.id,

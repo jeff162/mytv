@@ -4,7 +4,6 @@
     "shows": [
       {
         "id": "t-severance",
-        "userId": "local",
         "profileId": "backup-profile",
         "title": "Severance",
         "service": "Apple TV+",
@@ -29,7 +28,6 @@
       },
       {
         "id": "t-bear",
-        "userId": "local",
         "profileId": "backup-profile",
         "title": "The Bear",
         "service": "Hulu",
@@ -54,7 +52,6 @@
       },
       {
         "id": "t-garage",
-        "userId": "local",
         "profileId": "backup-profile",
         "title": "Garage Tapes",
         "service": null,
@@ -79,7 +76,6 @@
       },
       {
         "id": "t-cabin",
-        "userId": "local",
         "profileId": "backup-profile",
         "title": "Cabin Fever Diaries",
         "service": null,
@@ -104,7 +100,6 @@
       },
       {
         "id": "t-heat",
-        "userId": "local",
         "profileId": "backup-profile",
         "title": "Heat",
         "service": null,
@@ -130,7 +125,6 @@
       },
       {
         "id": "t-home-movie",
-        "userId": "local",
         "profileId": "backup-profile",
         "title": "Home Movies Club",
         "service": null,
@@ -158,7 +152,6 @@
     "sources": [
       {
         "id": "t-netflix",
-        "userId": "local",
         "profileId": "backup-profile",
         "name": "Netflix",
         "type": "streaming",
@@ -176,7 +169,6 @@
     "recommendations": [
       {
         "id": "t-shogun",
-        "userId": "local",
         "profileId": "backup-profile",
         "title": "Shogun",
         "notes": null,
@@ -189,7 +181,6 @@
       },
       {
         "id": "t-ronin",
-        "userId": "local",
         "profileId": "backup-profile",
         "title": "Ronin",
         "notes": null,
@@ -205,7 +196,6 @@
     "contacts": [
       {
         "id": "t-sid",
-        "userId": "local",
         "profileId": "backup-profile",
         "name": "Sid",
         "friendProfileId": "sid-profile",
@@ -215,7 +205,6 @@
     "recommenders": [
       {
         "id": "show:t-severance:contact:t-sid",
-        "userId": "local",
         "profileId": "backup-profile",
         "parentKind": "show",
         "parentId": "t-severance",
@@ -227,7 +216,6 @@
     "episodeMarks": [
       {
         "id": "t-severance:1:5",
-        "userId": "local",
         "profileId": "backup-profile",
         "showId": "t-severance",
         "seasonNumber": 1,
@@ -238,7 +226,6 @@
       },
       {
         "id": "t-severance:1:6",
-        "userId": "local",
         "profileId": "backup-profile",
         "showId": "t-severance",
         "seasonNumber": 1,
@@ -249,7 +236,6 @@
       },
       {
         "id": "t-heat:1:1",
-        "userId": "local",
         "profileId": "backup-profile",
         "showId": "t-heat",
         "seasonNumber": 1,
@@ -262,19 +248,16 @@
   },
   "backup": {
     "type": "mytv-backup-all",
-    "backupFormat": 11,
+    "backupFormat": 12,
     "schemaVersion": 23,
     "exportedAt": 6000,
     "instanceId": "other-install",
     "serverName": "Other",
     "mdnsName": "other",
-    "userId": "backup-profile",
-    "accountId": "local",
     "profileId": "backup-profile",
     "shows": [
       {
         "id": "b-severance",
-        "userId": "local",
         "profileId": "backup-profile",
         "title": "Severance",
         "service": "Apple TV+",
@@ -299,7 +282,6 @@
       },
       {
         "id": "b-bear",
-        "userId": "local",
         "profileId": "backup-profile",
         "title": "The Bear",
         "service": "Hulu",
@@ -324,7 +306,6 @@
       },
       {
         "id": "b-andor",
-        "userId": "local",
         "profileId": "backup-profile",
         "title": "Andor",
         "service": "Disney+",
@@ -349,7 +330,6 @@
       },
       {
         "id": "b-manual",
-        "userId": "local",
         "profileId": "backup-profile",
         "title": "Home Movies Club",
         "service": "Netflix",
@@ -374,7 +354,6 @@
       },
       {
         "id": "t-garage",
-        "userId": "local",
         "profileId": "backup-profile",
         "title": "Garage Tapes (Remastered)",
         "service": "Netflix",
@@ -399,7 +378,6 @@
       },
       {
         "id": "b-cabin",
-        "userId": "local",
         "profileId": "backup-profile",
         "title": "CABIN FEVER DIARIES ",
         "service": "Netflix",
@@ -426,7 +404,6 @@
     "sources": [
       {
         "id": "b-netflix",
-        "userId": "local",
         "profileId": "backup-profile",
         "name": "netflix",
         "type": "streaming",
@@ -442,7 +419,6 @@
       },
       {
         "id": "b-nflx",
-        "userId": "local",
         "profileId": "backup-profile",
         "name": "NFLX",
         "type": "streaming",
@@ -458,7 +434,6 @@
       },
       {
         "id": "b-fx",
-        "userId": "local",
         "profileId": "backup-profile",
         "name": "FX",
         "type": "ota",
@@ -474,7 +449,6 @@
       },
       {
         "id": "b-hulu",
-        "userId": "local",
         "profileId": "backup-profile",
         "name": "Hulu",
         "type": "streaming",
@@ -490,7 +464,6 @@
       },
       {
         "id": "b-hulu-again",
-        "userId": "local",
         "profileId": "backup-profile",
         "name": "HULU",
         "type": "streaming",
@@ -506,7 +479,6 @@
       },
       {
         "id": "b-peacock",
-        "userId": "local",
         "profileId": "backup-profile",
         "name": "Peacock",
         "type": "streaming",
@@ -522,7 +494,6 @@
       },
       {
         "id": "b-orphan",
-        "userId": "local",
         "profileId": "backup-profile",
         "name": "Orphan Channel",
         "type": "ota",
@@ -540,7 +511,6 @@
     "recommendations": [
       {
         "id": "b-shogun",
-        "userId": "local",
         "profileId": "backup-profile",
         "title": "Shogun",
         "notes": null,
@@ -553,7 +523,6 @@
       },
       {
         "id": "b-slow",
-        "userId": "local",
         "profileId": "backup-profile",
         "title": "Slow Horses",
         "notes": "Watch it",
@@ -568,7 +537,6 @@
     "contacts": [
       {
         "id": "b-sid",
-        "userId": "local",
         "profileId": "backup-profile",
         "name": "sid",
         "friendProfileId": "other-sid",
@@ -576,7 +544,6 @@
       },
       {
         "id": "b-alex",
-        "userId": "local",
         "profileId": "backup-profile",
         "name": "Alex",
         "friendProfileId": "alex-profile",
@@ -586,7 +553,6 @@
     "recommenders": [
       {
         "id": "show:b-severance:contact:b-sid",
-        "userId": "local",
         "profileId": "backup-profile",
         "parentKind": "show",
         "parentId": "b-severance",
@@ -596,7 +562,6 @@
       },
       {
         "id": "show:b-andor:contact:b-alex",
-        "userId": "local",
         "profileId": "backup-profile",
         "parentKind": "show",
         "parentId": "b-andor",
@@ -606,7 +571,6 @@
       },
       {
         "id": "recommendation:b-slow:contact:b-alex",
-        "userId": "local",
         "profileId": "backup-profile",
         "parentKind": "recommendation",
         "parentId": "b-slow",
@@ -616,7 +580,6 @@
       },
       {
         "id": "recommendation:b-slow:name:uncle bob",
-        "userId": "local",
         "profileId": "backup-profile",
         "parentKind": "recommendation",
         "parentId": "b-slow",
@@ -626,7 +589,6 @@
       },
       {
         "id": "recommendation:b-shogun:contact:b-alex",
-        "userId": "local",
         "profileId": "backup-profile",
         "parentKind": "recommendation",
         "parentId": "b-shogun",
@@ -636,7 +598,6 @@
       },
       {
         "id": "show:b-gone:contact:b-alex",
-        "userId": "local",
         "profileId": "backup-profile",
         "parentKind": "show",
         "parentId": "b-gone",
@@ -646,7 +607,6 @@
       },
       {
         "id": "show:b-cabin:contact:b-deleted",
-        "userId": "local",
         "profileId": "backup-profile",
         "parentKind": "show",
         "parentId": "b-cabin",
@@ -656,12 +616,6 @@
       }
     ],
     "profile": null,
-    "settings": {
-      "householdSources": false,
-      "enableAI": true,
-      "showRecommendations": true
-    },
-    "integrityHash": "df219d33cc3e88798fe5530bdd4ef8aa66650c1b6ff04c1328a30904013e52b8",
     "episodeMarks": [
       {
         "showId": "b-severance",
@@ -711,7 +665,8 @@
         "tmdbEpisodeId": null,
         "updatedAt": 1500
       }
-    ]
+    ],
+    "integrityHash": "504124ccee5fed5993aaf4b1a9b09b237bf8a9ab51e69c3cbb96989e5bca5f96"
   },
   "expected": {
     "shows": [

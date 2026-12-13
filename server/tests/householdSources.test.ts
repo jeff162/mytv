@@ -18,7 +18,8 @@ const sourcesRoutes = (await import("../routes/sources")).default;
 const syncRoutes = (await import("../routes/sync")).default;
 const dataIORoutes = (await import("../routes/dataIO")).default;
 const { computeIntegrityHash } = await import("../integrityHash");
-const { applyMigrations, buildBaseSchema } = await import("../../database-migrations");
+const { applyMigrations } = await import("../../database-migrations");
+const { baselineDatabase } = await import("./baselineSchema");
 
 const HOUSEHOLD = "__household__";
 
@@ -44,7 +45,7 @@ function seedSources(scopeId: string, seeds: SourceSeed[]) {
   const id = (name: string) => `${scopeId}-${name}`;
   for (const seed of seeds) {
     db.prepare(
-      "INSERT INTO sources (id, userId, profileId, name, type, isActive, aliasForSourceId, providedBySourceId, updatedAt) VALUES (?, 'local', ?, ?, 'streaming', 1, ?, ?, 1000)",
+      "INSERT INTO sources (id, profileId, name, type, isActive, aliasForSourceId, providedBySourceId, updatedAt) VALUES (?, ?, ?, 'streaming', 1, ?, ?, 1000)",
     ).run(
       id(seed.name),
       scopeId,
@@ -738,12 +739,7 @@ test("Search for Matches is the profile's, from the web app or a device", async 
 
 test("the migration gives every profile the account's settings", () => {
   const migrate = (settings: Record<string, string>) => {
-    const old = new Database(":memory:");
-    buildBaseSchema(old);
-    for (const column of ["useHouseholdSources", "householdJoinedAt", "searchForMatches"]) {
-      old.exec(`ALTER TABLE profiles DROP COLUMN ${column}`);
-    }
-    old.pragma("user_version = 47");
+    const old = baselineDatabase();
     old.function("match_key", (value: unknown) => value);
     old.exec("INSERT INTO profiles (id, name) VALUES ('jo', 'Jo'), ('sid', 'Sid')");
     old.exec(
@@ -754,7 +750,7 @@ test("the migration gives every profile the account's settings", () => {
         .prepare("INSERT INTO account_settings (accountId, key, value) VALUES ('local', ?, ?)")
         .run(key, value);
     }
-    applyMigrations(old);
+    applyMigrations(old, 48);
     return old;
   };
 
@@ -843,7 +839,6 @@ test("a profile backup carries the household list it uses and its own", async ()
       "Netflix",
       "Old",
     ]);
-    assert.deepEqual(backup.settings, { showRecommendations: true });
 
     await api.leave(jo, "restore");
     const own = await exportProfile(api, jo);
@@ -892,7 +887,10 @@ test("a backup from before profiles chose restores its list into a profile's own
     void _own;
     const old = edited(
       { ...rest, profile: { ...exported.profile, useHouseholdSources: undefined } },
-      { settings: { householdSources: true, enableAI: false, showRecommendations: true } },
+      {
+        backupFormat: 11,
+        settings: { householdSources: true, enableAI: false, showRecommendations: true },
+      },
     );
 
     const pat = await api.createProfile("Pat");
@@ -949,6 +947,7 @@ test("Search for Matches comes from the backup on Replace, and stays on a Merge"
 
     // From before profiles had it: the account's setting.
     const old = edited(off, {
+      backupFormat: 11,
       profile: { ...off.profile, searchForMatches: undefined },
       settings: { enableAI: true, showRecommendations: true },
     });
@@ -989,6 +988,7 @@ test("a full backup restores each profile's settings, and an older one the accou
       ...p
     }: any) => p;
     const old = edited(full, {
+      backupFormat: 11,
       profiles: full.profiles.map(strip),
       accountSettings: [
         { accountId: "local", key: "householdSources", value: "true", updatedAt: 1 },
@@ -1001,12 +1001,6 @@ test("a full backup restores each profile's settings, and an older one the accou
       assert.equal(setting(id).householdJoinedAt, full.exportedAt);
       assert.equal(setting(id).searchForMatches, 0);
     }
-    assert.equal(
-      count(
-        "SELECT COUNT(*) AS n FROM account_settings WHERE key IN ('householdSources', 'enableAI')",
-      ),
-      0,
-    );
 
     // A household list nobody uses is not kept.
     const unused = edited(full, {

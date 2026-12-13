@@ -124,26 +124,6 @@ class AppProfile {
   }
 }
 
-/// The server's account settings (`/api/account-settings`). Household
-/// Sources and Search for Matches are each profile's ([AppProfile]).
-class AccountSettingsSnapshot {
-  const AccountSettingsSnapshot({required this.showRecommendations});
-
-  static const defaults = AccountSettingsSnapshot(showRecommendations: true);
-
-  final bool showRecommendations;
-
-  factory AccountSettingsSnapshot.fromJson(Map<String, Object?> json) {
-    return AccountSettingsSnapshot(
-      showRecommendations: (json['showRecommendations'] as bool?) ?? true,
-    );
-  }
-
-  Map<String, Object?> toJson() {
-    return {'showRecommendations': showRecommendations};
-  }
-}
-
 /// The server at this device's saved address answered with a different
 /// install id from the one it last synced with: it was restored from
 /// another system's backup, or the address now reaches another server.
@@ -160,7 +140,6 @@ class ServerIdentityChange {
 
 class SessionBootstrapResult {
   const SessionBootstrapResult({
-    required this.accountId,
     required this.instanceId,
     required this.mdnsName,
     required this.profiles,
@@ -168,14 +147,12 @@ class SessionBootstrapResult {
     this.serverProfiles = const <AppProfile>[],
     this.serverName = 'MyTV',
     this.canProvideTmdbKey = false,
-    this.accountSettings = AccountSettingsSnapshot.defaults,
     this.deviceOnlyProfileIds = const <String>{},
     this.waitingToJoinProfileIds = const <String>{},
     this.profilesRemovedFromServer = const <AppProfile>[],
     this.serverIdentityChange,
   });
 
-  final String accountId;
   final String instanceId;
   final String? mdnsName;
 
@@ -189,7 +166,6 @@ class SessionBootstrapResult {
   final String? activeProfileId;
   final String serverName;
   final bool canProvideTmdbKey;
-  final AccountSettingsSnapshot accountSettings;
 
   /// Profiles that exist only on this device: not on the connected server
   /// (or the last one reached). They are not synced until added to it.

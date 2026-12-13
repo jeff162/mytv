@@ -3,7 +3,6 @@
 
 import 'package:flutter/foundation.dart';
 
-import '../auth/auth_service.dart';
 import '../config/client_config.dart';
 import '../device/device_identity_service.dart';
 import '../local/local_database.dart';
@@ -16,7 +15,6 @@ class DeviceSettingsService {
   DeviceSettingsService({
     required this.database,
     required this.secureSettings,
-    required this.authService,
     required this.schedulerService,
     ServerConnectionService? serverConnectionService,
   }) : serverConnectionService =
@@ -25,7 +23,6 @@ class DeviceSettingsService {
 
   final LocalDatabase database;
   final SecureSettingsService secureSettings;
-  final AuthService authService;
   final SchedulerService schedulerService;
   final ServerConnectionService serverConnectionService;
 
@@ -57,8 +54,6 @@ class DeviceSettingsService {
   Future<void> resetDeviceData() async {
     await secureSettings.clearTmdbApiKey();
     await database.resetAllData();
-    await authService.clearAuth();
-    await authService.initialize();
     await schedulerService.ensureStandardTasks();
     try {
       await posterCacheManager.emptyCache();

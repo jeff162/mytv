@@ -19,7 +19,6 @@ import { recordServerSyncOperation } from "./syncLog";
 import { clearSyncTombstone } from "./syncTombstones";
 
 export interface InsertRecommenderInput {
-  accountId: string;
   profileId: string;
   parentKind: RecommenderParentKind;
   parentId: string;
@@ -59,12 +58,11 @@ export function insertRecommender(
   };
   const result = db
     .prepare(
-      `INSERT OR IGNORE INTO recommenders (id, userId, profileId, parentKind, parentId, contactId, name, createdAt)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT OR IGNORE INTO recommenders (id, profileId, parentKind, parentId, contactId, name, createdAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       row.id,
-      input.accountId,
       row.profileId,
       row.parentKind,
       row.parentId,
@@ -86,13 +84,11 @@ export function recordRecommender(input: RecordRecommenderInput): RecommenderRow
   if (result?.inserted) {
     // Added again after a remove: the remove no longer stands.
     clearSyncTombstone({
-      accountId: input.accountId,
       profileId: input.profileId,
       entityType: "recommender",
       entityId: result.row.id,
     });
     recordServerSyncOperation({
-      accountId: input.accountId,
       profileId: input.profileId,
       entityType: "recommender",
       entityId: result.row.id,
@@ -126,7 +122,6 @@ export interface RecommenderEntry {
 }
 
 interface ChangeContext {
-  accountId: string;
   profileId: string;
   requestMethod: string;
   requestUrl: string;
@@ -139,7 +134,6 @@ export function removeRecommender(context: ChangeContext, id: string): void {
     .run(id, context.profileId);
   if (result.changes === 0) return;
   recordServerSyncOperation({
-    accountId: context.accountId,
     profileId: context.profileId,
     entityType: "recommender",
     entityId: id,

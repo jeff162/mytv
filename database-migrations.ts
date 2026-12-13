@@ -36,7 +36,7 @@ export const BASELINE_SCHEMA_VERSION = 47;
  * bump the version in `shared/protocol.json` (see `src/lib/protocol.ts`)
  * and convert the sync log here along with the rows.
  */
-export const LATEST_SCHEMA_VERSION = 48;
+export const LATEST_SCHEMA_VERSION = 49;
 
 /**
  * Instants are stored as INTEGER UTC epoch milliseconds (see
@@ -64,7 +64,6 @@ export function buildBaseSchema(db: Database.Database): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS profiles (
       id TEXT PRIMARY KEY,
-      accountId TEXT DEFAULT 'local',
       name TEXT NOT NULL,
       initials TEXT,
       color TEXT,
@@ -79,7 +78,6 @@ export function buildBaseSchema(db: Database.Database): void {
 
     CREATE TABLE IF NOT EXISTS shows (
       id TEXT PRIMARY KEY,
-      userId TEXT NOT NULL,
       profileId TEXT,
       title TEXT NOT NULL,
       service TEXT,
@@ -109,7 +107,6 @@ export function buildBaseSchema(db: Database.Database): void {
 
     CREATE TABLE IF NOT EXISTS sources (
       id TEXT PRIMARY KEY,
-      userId TEXT,
       profileId TEXT,
       name TEXT NOT NULL,
       type TEXT NOT NULL,
@@ -126,7 +123,6 @@ export function buildBaseSchema(db: Database.Database): void {
 
     CREATE TABLE IF NOT EXISTS recommendations (
       id TEXT PRIMARY KEY,
-      userId TEXT NOT NULL,
       profileId TEXT,
       title TEXT NOT NULL,
       notes TEXT,
@@ -141,7 +137,6 @@ export function buildBaseSchema(db: Database.Database): void {
 
     CREATE TABLE IF NOT EXISTS contacts (
       id TEXT PRIMARY KEY,
-      userId TEXT NOT NULL,
       profileId TEXT,
       name TEXT NOT NULL,
       friendProfileId TEXT,
@@ -150,7 +145,6 @@ export function buildBaseSchema(db: Database.Database): void {
 
     CREATE TABLE IF NOT EXISTS recommenders (
       id TEXT PRIMARY KEY,
-      userId TEXT NOT NULL,
       profileId TEXT NOT NULL,
       parentKind TEXT NOT NULL,
       parentId TEXT NOT NULL,
@@ -161,7 +155,6 @@ export function buildBaseSchema(db: Database.Database): void {
 
     CREATE TABLE IF NOT EXISTS episode_marks (
       id TEXT PRIMARY KEY,
-      userId TEXT NOT NULL,
       profileId TEXT NOT NULL,
       showId TEXT NOT NULL,
       seasonNumber INTEGER NOT NULL,
@@ -173,7 +166,6 @@ export function buildBaseSchema(db: Database.Database): void {
 
     CREATE TABLE IF NOT EXISTS received_recommendations (
       id TEXT PRIMARY KEY,
-      userId TEXT NOT NULL,
       profileId TEXT NOT NULL,
       mediaType TEXT NOT NULL DEFAULT 'tv' CHECK (mediaType IN ('tv', 'movie')),
       tmdbId INTEGER,
@@ -185,7 +177,6 @@ export function buildBaseSchema(db: Database.Database): void {
 
     CREATE TABLE IF NOT EXISTS sent_recommendations (
       id TEXT PRIMARY KEY,
-      userId TEXT NOT NULL,
       profileId TEXT NOT NULL,
       friendProfileId TEXT NOT NULL,
       mediaType TEXT NOT NULL DEFAULT 'tv' CHECK (mediaType IN ('tv', 'movie')),
@@ -204,20 +195,11 @@ export function buildBaseSchema(db: Database.Database): void {
 
     CREATE TABLE IF NOT EXISTS private_profiles (
       id TEXT PRIMARY KEY,
-      accountId TEXT NOT NULL DEFAULT 'local',
       name TEXT NOT NULL,
       initials TEXT,
       color TEXT,
       originDeviceName TEXT,
       registeredAt INTEGER NOT NULL DEFAULT ${NOW_MS}
-    );
-
-    CREATE TABLE IF NOT EXISTS account_settings (
-      accountId TEXT NOT NULL,
-      key TEXT NOT NULL,
-      value TEXT,
-      updatedAt INTEGER NOT NULL DEFAULT ${NOW_MS},
-      PRIMARY KEY (accountId, key)
     );
 
     CREATE TABLE IF NOT EXISTS instance (
@@ -230,7 +212,6 @@ export function buildBaseSchema(db: Database.Database): void {
     CREATE TABLE IF NOT EXISTS sync_operations (
       sequence INTEGER PRIMARY KEY AUTOINCREMENT,
       operationId TEXT NOT NULL UNIQUE,
-      accountId TEXT NOT NULL,
       profileId TEXT NOT NULL,
       deviceId TEXT NOT NULL,
       entityType TEXT NOT NULL,
@@ -246,40 +227,36 @@ export function buildBaseSchema(db: Database.Database): void {
 
     CREATE TABLE IF NOT EXISTS sync_devices (
       deviceId TEXT NOT NULL,
-      accountId TEXT NOT NULL,
       profileId TEXT NOT NULL,
       name TEXT,
       lastPulledSequence INTEGER DEFAULT 0,
       createdAt INTEGER NOT NULL DEFAULT ${NOW_MS},
       updatedAt INTEGER NOT NULL DEFAULT ${NOW_MS},
       lastSeenAt INTEGER NOT NULL DEFAULT ${NOW_MS},
-      PRIMARY KEY (deviceId, accountId, profileId)
+      PRIMARY KEY (deviceId, profileId)
     );
 
     CREATE TABLE IF NOT EXISTS sync_tombstones (
-      accountId TEXT NOT NULL,
       profileId TEXT NOT NULL,
       entityType TEXT NOT NULL,
       entityId TEXT NOT NULL,
       deletedAt INTEGER NOT NULL,
       operationId TEXT,
-      PRIMARY KEY (accountId, profileId, entityType, entityId)
+      PRIMARY KEY (profileId, entityType, entityId)
     );
 
     CREATE TABLE IF NOT EXISTS sync_generations (
-      accountId TEXT NOT NULL,
       scopeId TEXT NOT NULL,
       generation INTEGER NOT NULL,
       updatedAt INTEGER NOT NULL DEFAULT ${NOW_MS},
-      PRIMARY KEY (accountId, scopeId)
+      PRIMARY KEY (scopeId)
     );
 
     CREATE TABLE IF NOT EXISTS sync_log_floors (
-      accountId TEXT NOT NULL,
       profileId TEXT NOT NULL,
       purgedThroughSequence INTEGER NOT NULL,
       updatedAt INTEGER NOT NULL DEFAULT ${NOW_MS},
-      PRIMARY KEY (accountId, profileId)
+      PRIMARY KEY (profileId)
     );
 
     CREATE TABLE IF NOT EXISTS server_starts (
@@ -297,20 +274,17 @@ export function buildBaseSchema(db: Database.Database): void {
       PRIMARY KEY (profileId, entityType, entityId, field)
     );
 
-    CREATE INDEX IF NOT EXISTS idx_shows_user_updated ON shows (userId, updatedAt DESC);
-    CREATE INDEX IF NOT EXISTS idx_shows_user_status ON shows (userId, status);
-    CREATE INDEX IF NOT EXISTS idx_shows_user_archived ON shows (userId, isArchived);
-    CREATE INDEX IF NOT EXISTS idx_recommendations_user ON recommendations (userId, createdAt DESC);
-    CREATE INDEX IF NOT EXISTS idx_received_recommendations_user ON received_recommendations (userId);
+    CREATE INDEX IF NOT EXISTS idx_shows_profile ON shows (profileId, updatedAt DESC);
+    CREATE INDEX IF NOT EXISTS idx_recommendations_profile ON recommendations (profileId, createdAt DESC);
     CREATE INDEX IF NOT EXISTS idx_received_recommendations_profile ON received_recommendations (profileId, friendProfileId);
     CREATE INDEX IF NOT EXISTS idx_sent_recommendations_profile ON sent_recommendations (profileId, friendProfileId);
     CREATE INDEX IF NOT EXISTS idx_pending_recommendations_recipient ON pending_recommendations (recipientProfileId);
     CREATE INDEX IF NOT EXISTS idx_contacts_profile ON contacts (profileId);
-    CREATE INDEX IF NOT EXISTS idx_sources_user ON sources (userId);
-    CREATE INDEX IF NOT EXISTS idx_sync_operations_profile_sequence ON sync_operations (accountId, profileId, sequence);
+    CREATE INDEX IF NOT EXISTS idx_sources_profile ON sources (profileId);
+    CREATE INDEX IF NOT EXISTS idx_sync_operations_profile_sequence ON sync_operations (profileId, sequence);
     CREATE INDEX IF NOT EXISTS idx_sync_operations_device_sequence ON sync_operations (deviceId, sequence);
-    CREATE INDEX IF NOT EXISTS idx_sync_devices_profile ON sync_devices (accountId, profileId, lastSeenAt DESC);
-    CREATE INDEX IF NOT EXISTS idx_sync_tombstones_profile ON sync_tombstones (accountId, profileId, deletedAt DESC);
+    CREATE INDEX IF NOT EXISTS idx_sync_devices_profile ON sync_devices (profileId, lastSeenAt DESC);
+    CREATE INDEX IF NOT EXISTS idx_sync_tombstones_profile ON sync_tombstones (profileId, deletedAt DESC);
     CREATE INDEX IF NOT EXISTS idx_recommenders_parent ON recommenders (profileId, parentKind, parentId);
     CREATE INDEX IF NOT EXISTS idx_recommenders_contact ON recommenders (contactId);
     CREATE INDEX IF NOT EXISTS idx_episode_marks_profile ON episode_marks (profileId, showId);
@@ -367,24 +341,6 @@ export function createRecommenderTriggers(db: Database.Database): void {
 }
 
 /**
- * For a migration that adds a column: a database upgraded from the version
- * before lacks it, but one built by `buildBaseSchema` and stamped with an
- * older version, as the schema tests do, already has it.
- */
-function addColumnIfMissing(
-  db: Database.Database,
-  table: string,
-  column: string,
-  definition: string,
-): void {
-  const columns = db.prepare(`SELECT name FROM pragma_table_info(?)`).all(table) as Array<{
-    name: string;
-  }>;
-  if (columns.some((row) => row.name === column)) return;
-  db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
-}
-
-/**
  * Brings an existing database up to LATEST_SCHEMA_VERSION, tracked in
  * PRAGMA user_version. Each migration runs in its own transaction with
  * its version stamp, so a failure leaves the database at the last
@@ -415,9 +371,11 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
     // joined that way is dated to now. The profiles' own lists were kept
     // while the account shared one, so leaving brings each back.
     48: (db) => {
-      addColumnIfMissing(db, "profiles", "useHouseholdSources", "INTEGER NOT NULL DEFAULT 0");
-      addColumnIfMissing(db, "profiles", "householdJoinedAt", "INTEGER");
-      addColumnIfMissing(db, "profiles", "searchForMatches", "INTEGER NOT NULL DEFAULT 1");
+      db.exec(`
+        ALTER TABLE profiles ADD COLUMN useHouseholdSources INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE profiles ADD COLUMN householdJoinedAt INTEGER;
+        ALTER TABLE profiles ADD COLUMN searchForMatches INTEGER NOT NULL DEFAULT 1;
+      `);
       const settings = db
         .prepare(
           "SELECT accountId, key, value FROM account_settings WHERE key IN ('householdSources', 'enableAI')",
@@ -439,6 +397,97 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
         DELETE FROM sources WHERE profileId = '__household__' AND NOT EXISTS (
           SELECT 1 FROM profiles WHERE accountId = sources.userId AND useHouseholdSources = 1
         )
+      `);
+    },
+    // The `local` account goes (ADR-013): every row's `accountId` and
+    // `userId`, the indexes they led, and the account settings, whose one
+    // setting nothing could change. The sync log's payloads lose the fields
+    // too, so old shapes never travel. Tables whose primary key held the
+    // account are rebuilt; their rows all had the same account, so none
+    // collide.
+    49: (db) => {
+      db.exec(`
+        DROP INDEX IF EXISTS idx_shows_user_updated;
+        DROP INDEX IF EXISTS idx_shows_user_status;
+        DROP INDEX IF EXISTS idx_shows_user_archived;
+        DROP INDEX IF EXISTS idx_recommendations_user;
+        DROP INDEX IF EXISTS idx_received_recommendations_user;
+        DROP INDEX IF EXISTS idx_sources_user;
+        DROP INDEX IF EXISTS idx_sync_operations_profile_sequence;
+        DROP INDEX IF EXISTS idx_sync_devices_profile;
+        DROP INDEX IF EXISTS idx_sync_tombstones_profile;
+        DROP TABLE account_settings;
+      `);
+      for (const table of [
+        "shows",
+        "sources",
+        "recommendations",
+        "contacts",
+        "recommenders",
+        "episode_marks",
+        "received_recommendations",
+        "sent_recommendations",
+      ]) {
+        db.exec(`ALTER TABLE ${table} DROP COLUMN userId`);
+      }
+      for (const table of ["profiles", "private_profiles", "sync_operations"]) {
+        db.exec(`ALTER TABLE ${table} DROP COLUMN accountId`);
+      }
+      const rebuild = (table: string, columns: string, definition: string) => {
+        db.exec(`
+          CREATE TABLE ${table}_new (${definition});
+          INSERT INTO ${table}_new (${columns}) SELECT ${columns} FROM ${table};
+          DROP TABLE ${table};
+          ALTER TABLE ${table}_new RENAME TO ${table};
+        `);
+      };
+      rebuild(
+        "sync_devices",
+        "deviceId, profileId, name, lastPulledSequence, createdAt, updatedAt, lastSeenAt",
+        `deviceId TEXT NOT NULL,
+         profileId TEXT NOT NULL,
+         name TEXT,
+         lastPulledSequence INTEGER DEFAULT 0,
+         createdAt INTEGER NOT NULL DEFAULT ${NOW_MS},
+         updatedAt INTEGER NOT NULL DEFAULT ${NOW_MS},
+         lastSeenAt INTEGER NOT NULL DEFAULT ${NOW_MS},
+         PRIMARY KEY (deviceId, profileId)`,
+      );
+      rebuild(
+        "sync_tombstones",
+        "profileId, entityType, entityId, deletedAt, operationId",
+        `profileId TEXT NOT NULL,
+         entityType TEXT NOT NULL,
+         entityId TEXT NOT NULL,
+         deletedAt INTEGER NOT NULL,
+         operationId TEXT,
+         PRIMARY KEY (profileId, entityType, entityId)`,
+      );
+      rebuild(
+        "sync_generations",
+        "scopeId, generation, updatedAt",
+        `scopeId TEXT NOT NULL,
+         generation INTEGER NOT NULL,
+         updatedAt INTEGER NOT NULL DEFAULT ${NOW_MS},
+         PRIMARY KEY (scopeId)`,
+      );
+      rebuild(
+        "sync_log_floors",
+        "profileId, purgedThroughSequence, updatedAt",
+        `profileId TEXT NOT NULL,
+         purgedThroughSequence INTEGER NOT NULL,
+         updatedAt INTEGER NOT NULL DEFAULT ${NOW_MS},
+         PRIMARY KEY (profileId)`,
+      );
+      db.exec(`
+        CREATE INDEX idx_shows_profile ON shows (profileId, updatedAt DESC);
+        CREATE INDEX idx_recommendations_profile ON recommendations (profileId, createdAt DESC);
+        CREATE INDEX idx_sources_profile ON sources (profileId);
+        CREATE INDEX idx_sync_operations_profile_sequence ON sync_operations (profileId, sequence);
+        CREATE INDEX idx_sync_devices_profile ON sync_devices (profileId, lastSeenAt DESC);
+        CREATE INDEX idx_sync_tombstones_profile ON sync_tombstones (profileId, deletedAt DESC);
+        UPDATE sync_operations SET payload = json_remove(payload, '$.userId', '$.accountId')
+        WHERE json_valid(payload) AND json_type(payload) = 'object';
       `);
     },
   };

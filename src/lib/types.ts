@@ -28,19 +28,13 @@ import type { MediaType } from "./titleIdentity";
 
 // --- Identity ---
 
-// Top-level account scope. Always the literal string `'local'`: one
-// household server has one account. Kept as a column and type so the
-// schema and backups don't change shape.
-export type AccountId = string;
-
-// Per-user identifier within an account. UUID.
+// A profile's id. UUID.
 export type ProfileId = string;
 
 // --- Profile ---
 
 export interface Profile {
   id: ProfileId;
-  accountId: AccountId;
   name: string;
   // The picture's fields (src/lib/profileAvatar.ts).
   initials: string | null;
@@ -99,12 +93,11 @@ export type ShowStatus = "want-to-watch" | "watching" | "caught-up" | "archived"
 
 export interface Show {
   id: string;
-  // Server-side scoping fields. Present on row reads from the API
-  // but not echoed back by mutation endpoints (e.g., POST /api/shows
-  // returns just `{ id, ...req.body, posterUrl }`), nor populated on
-  // optimistic UI objects. The client rarely cares about these
-  // because all requests are already scoped by the active profile.
-  userId?: AccountId;
+  // Present on row reads from the API but not echoed back by mutation
+  // endpoints (e.g., POST /api/shows returns just `{ id, ...req.body,
+  // posterUrl }`), nor populated on optimistic UI objects. The client
+  // rarely cares, because all requests are already scoped by the active
+  // profile.
   profileId?: ProfileId;
   title: string;
   service: string | null;
@@ -203,8 +196,7 @@ export type SourceType = "streaming" | "ota";
 
 export interface Source {
   id: string;
-  // See `Show.userId` / `Show.profileId` for the same scoping note.
-  userId?: AccountId;
+  // See `Show.profileId` for the same scoping note.
   profileId?: ProfileId;
   name: string;
   type: SourceType;
@@ -247,8 +239,7 @@ export type SourceUpdate = Partial<
 
 export interface Recommendation {
   id: string;
-  // See `Show.userId` / `Show.profileId` for the same scoping note.
-  userId?: AccountId;
+  // See `Show.profileId` for the same scoping note.
   profileId?: ProfileId;
   title: string;
   // Who recommended it is in the recommender rows (`RecommenderRow`).
@@ -288,7 +279,6 @@ export interface RecommendationInput {
 // already-shared invites.
 export interface Contact {
   id: string;
-  userId?: AccountId;
   // The owning profile id: each profile keeps its own friends list.
   // Optional on the wire shape because some response projections
   // still omit it.
@@ -570,8 +560,6 @@ export interface ExportPayload {
   type: "mytv-backup-shows" | "mytv-backup-all" | "mytv-backup-full";
   // Version of the backup document itself (server/backupFormat.ts).
   backupFormat?: number;
-  userId?: string;
-  accountId?: AccountId;
   profileId?: ProfileId;
   shows?: Show[];
   sources?: Source[];
@@ -579,18 +567,9 @@ export interface ExportPayload {
   contacts?: Contact[];
   // Who recommended each show and recommendation (src/lib/recommenders.ts).
   // A shows-only backup carries the shows' rows.
-  recommenders?: Array<RecommenderRow & { userId: string }>;
-  episodeMarks?: Array<EpisodeMark & { userId: string }>;
+  recommenders?: RecommenderRow[];
+  episodeMarks?: EpisodeMark[];
   profile?: Profile | null;
-  // Added in the household-sources change. Optional on read so old
-  // backup files (no `settings` field) still parse. Replace-mode
-  // import applies these; merge mode ignores them (target wins on
-  // settings — see server/routes/dataIO.ts).
-  settings?: {
-    householdSources: boolean;
-    enableAI: boolean;
-    showRecommendations: boolean;
-  };
   // Per-database GUID. Embedded in every backup so the import
   // flow can warn when a backup looks like it came from a different
   // MyTV install. Optional on read so backups predating this field
@@ -601,18 +580,12 @@ export interface ExportPayload {
   // came from; never used to match servers. Absent on older backups.
   serverName?: string;
   mdnsName?: string;
-  // Full server backup carries every profile's data + every
-  // account-scoped table. The fields below are present only on
+  // Full server backup carries every profile's data and every
+  // share cross-reference. The fields below are present only on
   // `mytv-backup-full`. profiles[] is the array of profile rows;
   // shows / sources / recommendations / etc. above are unioned
   // across all profiles in this case.
   profiles?: Profile[];
-  accountSettings?: Array<{
-    accountId: string;
-    key: string;
-    value: string | null;
-    updatedAt?: number;
-  }>;
   receivedRecommendations?: Array<unknown>;
   sentRecommendations?: Array<unknown>;
   pendingRecommendations?: Array<unknown>;
@@ -661,15 +634,6 @@ export interface HttpsInfo {
   flutterWebAddress: string | null;
   // Which MyTV the server is, as its log's first line says: "MyTV 0.6.0, build e96440b".
   serverBuild: string;
-}
-
-// --- Account-level settings ---
-
-// Persisted server-side in `account_settings` (key/value, scoped by
-// accountId) so they ride along with backups. Household Sources and
-// Search for Matches are each profile's (`Profile`).
-export interface AccountSettings {
-  showRecommendations: boolean;
 }
 
 // --- API client envelopes ---

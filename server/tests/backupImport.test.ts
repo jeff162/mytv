@@ -155,7 +155,7 @@ test("a backup from before the oldest restorable format is refused", async () =>
   await withApp(async (baseUrl) => {
     const profileId = await createProfileWithShow(baseUrl);
     const backup = await exportBackup(baseUrl, profileId);
-    backup.backupFormat = BACKUP_FORMAT_VERSION - 1;
+    backup.backupFormat = 10;
     backup.shows[0].title = "From The Past";
 
     const response = await importBackup(baseUrl, profileId, { backup, strategy: "replace" });
@@ -386,7 +386,6 @@ test("a device backup has the server's current format and columns", () => {
 function linkedSources(profileId: string) {
   const row = (id: string, name: string, links: Record<string, string> = {}) => ({
     id,
-    userId: "local",
     profileId,
     name,
     type: id === "src-netflix" ? "service" : "network",
@@ -460,7 +459,7 @@ test("a profile merge links restored sources to a same-named source already here
   await withApp(async (baseUrl) => {
     const profileId = await createProfile(baseUrl, "Links Merge");
     db.prepare(
-      "INSERT INTO sources (id, userId, profileId, name, type, isActive) VALUES ('target-netflix', 'local', ?, 'Netflix', 'service', 1)",
+      "INSERT INTO sources (id, profileId, name, type, isActive) VALUES ('target-netflix', ?, 'Netflix', 'service', 1)",
     ).run(profileId);
 
     const response = await importBackup(baseUrl, profileId, {
@@ -480,7 +479,7 @@ test("a full-backup merge links restored sources to a same-named source already 
   await withApp(async (baseUrl) => {
     const profileId = await createProfile(baseUrl, "Links Full Merge");
     db.prepare(
-      "INSERT INTO sources (id, userId, profileId, name, type, isActive) VALUES ('target-netflix', 'local', ?, 'Netflix', 'service', 1)",
+      "INSERT INTO sources (id, profileId, name, type, isActive) VALUES ('target-netflix', ?, 'Netflix', 'service', 1)",
     ).run(profileId);
     const payload = {
       type: "mytv-backup-full",
@@ -786,9 +785,9 @@ test("a merge that moves a show's position raises its progress version", async (
   await withApp(async (baseUrl) => {
     const profileId = await createProfile(baseUrl, "Merge Progress");
     db.prepare(
-      `INSERT INTO shows (id, userId, profileId, title, mediaType, tmdbId, currentSeason, currentEpisode,
+      `INSERT INTO shows (id, profileId, title, mediaType, tmdbId, currentSeason, currentEpisode,
          progressVersion, status, createdAt, updatedAt)
-       VALUES ('show-here', 'local', ?, 'Severance', 'tv', 95396, 1, 3, 5, 'watching', 1000, 1000)`,
+       VALUES ('show-here', ?, 'Severance', 'tv', 95396, 1, 3, 5, 'watching', 1000, 1000)`,
     ).run(profileId);
     const backupShow = { title: "Severance", mediaType: "tv", tmdbId: 95396, status: "watching" };
     const merge = async (show: Record<string, unknown>) => {
@@ -822,7 +821,7 @@ test("a merge matches a source whose name is not ASCII to the one here", async (
   await withApp(async (baseUrl) => {
     const profileId = await createProfile(baseUrl, "Merge Accents");
     db.prepare(
-      "INSERT INTO sources (id, userId, profileId, name, type, isActive) VALUES ('target-tele', 'local', ?, 'TÉLÉ-QUÉBEC', 'ota', 1)",
+      "INSERT INTO sources (id, profileId, name, type, isActive) VALUES ('target-tele', ?, 'TÉLÉ-QUÉBEC', 'ota', 1)",
     ).run(profileId);
     const [source] = linkedSources(profileId);
 

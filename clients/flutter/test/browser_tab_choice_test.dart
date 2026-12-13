@@ -1,5 +1,4 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mytv_flutter/src/auth/auth_models.dart';
 import 'package:mytv_flutter/src/home/home_snapshot_service.dart';
 import 'package:mytv_flutter/src/local/local_database.dart';
 import 'package:mytv_flutter/src/security/secure_settings_service.dart';
@@ -19,14 +18,10 @@ void main() {
     final snapshot =
         await HomeSnapshotService(
           database: database,
-          bootstrapService: SessionBootstrapService(
-            database: database,
-            authState: AuthState.localUnauthenticated,
-          ),
+          bootstrapService: SessionBootstrapService(database: database),
           secureSettingsService: SecureSettingsService(database: database),
         ).load(
           sessionOverride: const SessionBootstrapResult(
-            accountId: 'local',
             instanceId: '',
             mdnsName: '',
             profiles: [],

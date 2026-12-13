@@ -86,9 +86,7 @@ test.beforeEach(async () => {
   db.exec(
     "DELETE FROM shows; DELETE FROM profiles; DELETE FROM contacts; DELETE FROM sync_operations; DELETE FROM sync_field_edits; DELETE FROM sync_generations; DELETE FROM episode_marks;",
   );
-  db.prepare("INSERT INTO profiles (id, accountId, name) VALUES (?, 'local', 'Queue')").run(
-    PROFILE,
-  );
+  db.prepare("INSERT INTO profiles (id, name) VALUES (?, 'Queue')").run(PROFILE);
   localStorage.setItem("mytv_profile_id", PROFILE);
 });
 
@@ -264,7 +262,7 @@ test("a change queued before the profile was restored is refused and reported", 
   const id = await addShow("Restored");
   await api.getShows();
   await offline(() => api.updateShow(id, { comments: "before the restore" }));
-  raiseSyncGeneration("local", PROFILE);
+  raiseSyncGeneration(PROFILE);
 
   assert.deepEqual(await replay(), { restored: 1 });
   assert.equal(showRow(id).comments, null);
@@ -465,6 +463,15 @@ test("without a step the request stays at the version it reached", () => {
   const upgraded = upgradeQueuedRequest(queued("1"), { 1: renameField }, 3)!;
   assert.equal(queuedRequestProtocol(upgraded), 2);
   assert.deepEqual(JSON.parse(upgraded.options.body!), { title: "Old" });
+});
+
+test("a request queued before the account went stops naming it, and a settings change is dropped", () => {
+  const item = queued("2");
+  item.options.headers!["x-account-id"] = "local";
+  const upgraded = upgradeQueuedRequest(item)!;
+  assert.equal(queuedRequestProtocol(upgraded), API_PROTOCOL_VERSION);
+  assert.equal(upgraded.options.headers!["x-account-id"], undefined);
+  assert.equal(upgradeQueuedRequest({ ...queued("2"), url: "/api/account-settings" }), null);
 });
 
 test("a step can drop a request the new protocol has no counterpart for", () => {

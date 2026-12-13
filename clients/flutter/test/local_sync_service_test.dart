@@ -4,7 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
-import 'package:mytv_flutter/src/auth/auth_models.dart';
 import 'package:mytv_flutter/src/home/home_snapshot_service.dart';
 import 'package:mytv_flutter/src/local/local_database.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
@@ -317,8 +316,6 @@ void main() {
           syncClient: SyncClient.forTesting(
             baseUrl: 'http://localhost:3000',
             deviceId: 'test-device',
-            authTokenProvider: () async => null,
-            accountIdProvider: () async => 'local',
             profileIdProvider: () async => profileId,
             httpClient: _withSnapshot((http.Request request) async {
               if (request.url.path == '/api/sync/push') {
@@ -422,8 +419,6 @@ void main() {
         syncClient: SyncClient.forTesting(
           baseUrl: 'http://localhost:3000',
           deviceId: 'test-device',
-          authTokenProvider: () async => null,
-          accountIdProvider: () async => 'local',
           profileIdProvider: () async => profileId,
           httpClient: _withSnapshot((http.Request request) async {
             if (request.url.path == '/api/sync/push') {
@@ -523,15 +518,11 @@ void main() {
 
       final snapshotService = HomeSnapshotService(
         database: database,
-        bootstrapService: SessionBootstrapService(
-          database: database,
-          authState: AuthState.localUnauthenticated,
-        ),
+        bootstrapService: SessionBootstrapService(database: database),
         secureSettingsService: SecureSettingsService(database: database),
       );
       final snapshot = await snapshotService.load(
         sessionOverride: SessionBootstrapResult(
-          accountId: 'local',
           instanceId: 'server-1',
           mdnsName: 'mytv',
           profiles: [AppProfile(id: profileId, name: 'Rejected local edit')],
@@ -603,8 +594,6 @@ void main() {
           syncClient: SyncClient.forTesting(
             baseUrl: 'http://localhost:3000',
             deviceId: 'test-device',
-            authTokenProvider: () async => null,
-            accountIdProvider: () async => 'local',
             profileIdProvider: () async => profileId,
             httpClient: _withSnapshot((http.Request request) async {
               if (request.url.path == '/api/sync/push') {
@@ -819,8 +808,6 @@ void main() {
           syncClient: SyncClient.forTesting(
             baseUrl: 'http://localhost:3000',
             deviceId: 'test-device',
-            authTokenProvider: () async => null,
-            accountIdProvider: () async => 'local',
             profileIdProvider: () async => profileId,
             httpClient: _withSnapshot((http.Request request) async {
               if (request.url.path == '/api/sync/push') {
@@ -906,8 +893,6 @@ void main() {
         syncClient: SyncClient.forTesting(
           baseUrl: 'http://localhost:3000',
           deviceId: 'test-device',
-          authTokenProvider: () async => null,
-          accountIdProvider: () async => 'local',
           profileIdProvider: () async => profileId,
           httpClient: _withSnapshot((request) async {
             switch (request.url.path) {
@@ -1627,8 +1612,6 @@ void main() {
       ) => SyncClient.forTesting(
         baseUrl: 'http://localhost:3000',
         deviceId: 'test-device',
-        authTokenProvider: () async => null,
-        accountIdProvider: () async => 'local',
         profileIdProvider: () async => profileId,
         httpClient: _withSnapshot(handler),
       );
@@ -1715,8 +1698,6 @@ SyncClient _buildSyncClient({
   return SyncClient.forTesting(
     baseUrl: 'http://localhost:3000',
     deviceId: 'test-device',
-    authTokenProvider: () async => null,
-    accountIdProvider: () async => 'local',
     profileIdProvider: () async => profileId,
     httpClient: _withSnapshot((http.Request request) async {
       if (request.url.path == '/api/sync/pull') {
@@ -1739,8 +1720,6 @@ SyncClient _snapshotSyncClient({
   return SyncClient.forTesting(
     baseUrl: 'http://localhost:3000',
     deviceId: 'test-device',
-    authTokenProvider: () async => null,
-    accountIdProvider: () async => 'local',
     profileIdProvider: () async => profileId,
     httpClient: _withSnapshot((http.Request request) async {
       switch (request.url.path) {

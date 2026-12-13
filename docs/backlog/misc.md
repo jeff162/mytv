@@ -55,7 +55,7 @@ user feedback while the server cannot be reached.
 The intended long-term model is that profiles are stable identities, not "local" or "server" types. A
 profile can exist on one device, multiple devices, the server, or all of those places; device/server
 labels describe where copies currently live. Device-owned settings should stay local to the installed app
-copy, while server/account settings should describe shared household behavior. Current examples: **Search
+copy, while server settings should describe shared household behavior. Current examples: **Search
 for Matches When Adding Shows** and **Household Sources** are the profile's, the same on every device and
 in the web app, and **Local Configuration** owns device name/server connection/TMDB/debug controls.
 Future server settings should add a **Manage Devices** utility so the household server can show connected

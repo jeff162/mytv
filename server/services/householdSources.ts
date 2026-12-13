@@ -84,7 +84,6 @@ export function readHouseholdSourcesChange(
  * matches the current setting changes nothing but its time.
  */
 export function applyHouseholdSourcesChange(
-  accountId: string,
   profileId: string,
   change: HouseholdSourcesChange,
   editedAt: number,
@@ -92,9 +91,9 @@ export function applyHouseholdSourcesChange(
   if (editedAt < (fieldEditTimes(profileId, "profile", profileId).get(FIELD) ?? 0)) {
     return { ok: true, stale: true };
   }
-  const using = usesHouseholdSources(accountId, profileId);
+  const using = usesHouseholdSources(profileId);
   if (change.useHouseholdSources && !using) {
-    join(accountId, profileId, change.householdListsSent, editedAt);
+    join(profileId, change.householdListsSent, editedAt);
   } else if (!change.useHouseholdSources && using) {
     if (!change.householdLeave) {
       return {
@@ -102,20 +101,18 @@ export function applyHouseholdSourcesChange(
         error: "Leaving household sources needs a choice: restore your old sources or copy.",
       };
     }
-    leave(accountId, profileId, change.householdLeave, change.householdListsSent);
+    leave(profileId, change.householdLeave, change.householdListsSent);
   }
   recordFieldEdits(profileId, "profile", profileId, [FIELD], editedAt);
   return { ok: true, stale: false };
 }
 
 /** Whether a new profile starts using the household list. */
-export function householdSourcesInUse(accountId: string, exceptProfileId = ""): boolean {
+export function householdSourcesInUse(exceptProfileId = ""): boolean {
   return Boolean(
     db
-      .prepare(
-        "SELECT 1 FROM profiles WHERE accountId = ? AND useHouseholdSources = 1 AND id != ? LIMIT 1",
-      )
-      .get(accountId, exceptProfileId),
+      .prepare("SELECT 1 FROM profiles WHERE useHouseholdSources = 1 AND id != ? LIMIT 1")
+      .get(exceptProfileId),
   );
 }
 
@@ -123,12 +120,12 @@ export function householdSourcesInUse(accountId: string, exceptProfileId = ""): 
  * Deletes the household list once no profile uses it, as after the last
  * user is deleted. Call inside a transaction.
  */
-export function dropHouseholdSourcesIfUnused(accountId: string): void {
-  if (householdSourcesInUse(accountId)) return;
+export function dropHouseholdSourcesIfUnused(): void {
+  if (householdSourcesInUse()) return;
   const removed = db
-    .prepare("DELETE FROM sources WHERE userId = ? AND profileId = ?")
-    .run(accountId, HOUSEHOLD_SOURCE_SCOPE_ID);
-  if (removed.changes > 0) raiseSyncGeneration(accountId, HOUSEHOLD_SOURCE_SCOPE_ID);
+    .prepare("DELETE FROM sources WHERE profileId = ?")
+    .run(HOUSEHOLD_SOURCE_SCOPE_ID);
+  if (removed.changes > 0) raiseSyncGeneration(HOUSEHOLD_SOURCE_SCOPE_ID);
 }
 
 /**
@@ -165,17 +162,14 @@ export function ownSourceCount(profileId: string): number {
   ).count;
 }
 
-function join(accountId: string, profileId: string, listsSent: boolean, joinedAt: number): void {
-  if (!householdSourcesInUse(accountId, profileId)) {
+function join(profileId: string, listsSent: boolean, joinedAt: number): void {
+  if (!householdSourcesInUse(profileId)) {
     const own = sourceList(profileId);
-    db.prepare("DELETE FROM sources WHERE userId = ? AND profileId = ?").run(
-      accountId,
-      HOUSEHOLD_SOURCE_SCOPE_ID,
-    );
-    insertCopies(accountId, HOUSEHOLD_SOURCE_SCOPE_ID, own, new Map());
-    raiseSyncGeneration(accountId, HOUSEHOLD_SOURCE_SCOPE_ID);
+    db.prepare("DELETE FROM sources WHERE profileId = ?").run(HOUSEHOLD_SOURCE_SCOPE_ID);
+    insertCopies(HOUSEHOLD_SOURCE_SCOPE_ID, own, new Map());
+    raiseSyncGeneration(HOUSEHOLD_SOURCE_SCOPE_ID);
   } else if (!listsSent) {
-    mergeIntoHousehold(accountId, profileId);
+    mergeIntoHousehold(profileId);
   }
   db.prepare("UPDATE profiles SET useHouseholdSources = 1, householdJoinedAt = ? WHERE id = ?").run(
     joinedAt,
@@ -183,17 +177,12 @@ function join(accountId: string, profileId: string, listsSent: boolean, joinedAt
   );
 }
 
-function leave(
-  accountId: string,
-  profileId: string,
-  choice: HouseholdLeave,
-  listsSent: boolean,
-): void {
-  if (choice === "copy" && !listsSent) copyHouseholdToOwn(accountId, profileId);
+function leave(profileId: string, choice: HouseholdLeave, listsSent: boolean): void {
+  if (choice === "copy" && !listsSent) copyHouseholdToOwn(profileId);
   db.prepare(
     "UPDATE profiles SET useHouseholdSources = 0, householdJoinedAt = NULL WHERE id = ?",
   ).run(profileId);
-  dropHouseholdSourcesIfUnused(accountId);
+  dropHouseholdSourcesIfUnused();
 }
 
 // Each of the profile's sources whose name the household list lacks is
@@ -201,7 +190,7 @@ function leave(
 // added rows link only to each other and to rows already there, which
 // link only among themselves, so no loop can form that the profile's own
 // list did not already have.
-function mergeIntoHousehold(accountId: string, profileId: string): void {
+function mergeIntoHousehold(profileId: string): void {
   const sameName = db.prepare(
     "SELECT id FROM sources WHERE profileId = ? AND match_key(name) = match_key(?)",
   );
@@ -216,9 +205,8 @@ function mergeIntoHousehold(accountId: string, profileId: string): void {
       added.push(row);
     }
   }
-  for (const row of insertCopies(accountId, HOUSEHOLD_SOURCE_SCOPE_ID, added, linkTo)) {
+  for (const row of insertCopies(HOUSEHOLD_SOURCE_SCOPE_ID, added, linkTo)) {
     recordServerSyncOperation({
-      accountId,
       profileId: HOUSEHOLD_SOURCE_SCOPE_ID,
       entityType: "source",
       entityId: row.id,
@@ -229,11 +217,10 @@ function mergeIntoHousehold(accountId: string, profileId: string): void {
   }
 }
 
-function copyHouseholdToOwn(accountId: string, profileId: string): void {
+function copyHouseholdToOwn(profileId: string): void {
   const now = Date.now();
   for (const { id } of sourceList(profileId)) {
     recordServerSyncOperation({
-      accountId,
       profileId,
       entityType: "source",
       entityId: id,
@@ -243,15 +230,9 @@ function copyHouseholdToOwn(accountId: string, profileId: string): void {
     });
   }
   db.prepare("DELETE FROM sources WHERE profileId = ?").run(profileId);
-  const copies = insertCopies(
-    accountId,
-    profileId,
-    sourceList(HOUSEHOLD_SOURCE_SCOPE_ID),
-    new Map(),
-  );
+  const copies = insertCopies(profileId, sourceList(HOUSEHOLD_SOURCE_SCOPE_ID), new Map());
   for (const row of copies) {
     recordServerSyncOperation({
-      accountId,
       profileId,
       entityType: "source",
       entityId: row.id,
@@ -266,7 +247,6 @@ function copyHouseholdToOwn(accountId: string, profileId: string): void {
 // unique across lists. A link to a copied row follows it to its copy, one
 // in [linkTo] goes where it says, and any other is dropped.
 function insertCopies(
-  accountId: string,
   scopeId: string,
   rows: SourceRow[],
   linkTo: Map<string, string>,
@@ -275,14 +255,13 @@ function insertCopies(
   for (const row of rows) ids.set(row.id, crypto.randomUUID());
   const link = (id: string | null) => (id ? (ids.get(id) ?? null) : null);
   const insert = db.prepare(`
-    INSERT INTO sources (id, userId, profileId, name, type, isActive, networkName, aliasForSourceId, providedBySourceId, suspendedAt, updatedAt)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO sources (id, profileId, name, type, isActive, networkName, aliasForSourceId, providedBySourceId, suspendedAt, updatedAt)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   const now = Date.now();
   for (const row of rows) {
     insert.run(
       ids.get(row.id),
-      accountId,
       scopeId,
       row.name,
       row.type,

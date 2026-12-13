@@ -74,17 +74,13 @@ export interface HouseholdMember {
 }
 
 /** The household profile or registered private profile with this id. */
-export function findHouseholdMember(
-  accountId: string,
-  profileId: string,
-): HouseholdMember | undefined {
-  const profile = db
-    .prepare("SELECT id, name FROM profiles WHERE id = ? AND accountId = ?")
-    .get(profileId, accountId) as Pick<ProfileRow, "id" | "name"> | undefined;
+export function findHouseholdMember(profileId: string): HouseholdMember | undefined {
+  const profile = db.prepare("SELECT id, name FROM profiles WHERE id = ?").get(profileId) as
+    Pick<ProfileRow, "id" | "name"> | undefined;
   if (profile) return { ...profile, private: false };
   const registered = db
-    .prepare("SELECT id, name FROM private_profiles WHERE id = ? AND accountId = ?")
-    .get(profileId, accountId) as Pick<PrivateProfileRow, "id" | "name"> | undefined;
+    .prepare("SELECT id, name FROM private_profiles WHERE id = ?")
+    .get(profileId) as Pick<PrivateProfileRow, "id" | "name"> | undefined;
   return registered ? { ...registered, private: true } : undefined;
 }
 
@@ -94,7 +90,7 @@ export function findHouseholdMember(
  * profile list's shape, a private profile showing as made on its device,
  * so the clients label both alike.
  */
-export function listRecipients(accountId: string, profileId: string | undefined) {
+export function listRecipients(profileId: string | undefined) {
   type Row = Pick<ProfileRow, "id" | "name" | "initials" | "color" | "originKind"> & {
     originDeviceName: string | null;
     private: 0 | 1;
@@ -103,14 +99,14 @@ export function listRecipients(accountId: string, profileId: string | undefined)
     .prepare(
       `
       SELECT id, name, initials, color, originKind, originDeviceName, 0 AS private
-      FROM profiles WHERE accountId = ? AND id != ?
+      FROM profiles WHERE id != ?
       UNION ALL
       SELECT id, name, initials, color, 'device' AS originKind, originDeviceName, 1 AS private
-      FROM private_profiles WHERE accountId = ? AND id != ?
+      FROM private_profiles WHERE id != ?
       ORDER BY name COLLATE NOCASE ASC
     `,
     )
-    .all(accountId, profileId ?? "", accountId, profileId ?? "") as Row[];
+    .all(profileId ?? "", profileId ?? "") as Row[];
   return rows.map((row) => ({ ...row, private: row.private === 1 }));
 }
 

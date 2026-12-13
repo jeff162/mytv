@@ -5,7 +5,6 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import 'package:mytv_flutter/src/generated/protocol.dart';
-import 'package:mytv_flutter/src/auth/auth_service.dart';
 import 'package:mytv_flutter/src/config/client_config.dart';
 import 'package:mytv_flutter/src/local/local_database.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
@@ -104,7 +103,7 @@ class _FakeServer {
         final operations = body['operations'] as List;
         return json({
           'success': true,
-          'profile': {...(body['profile'] as Map), 'accountId': 'local'},
+          'profile': body['profile'],
           'accepted': operations.length,
           'applied': operations.length,
           'storedOnly': 0,
@@ -162,7 +161,6 @@ void main() {
   // profile before it becomes the active one.
   SyncOrchestrator orchestrator() => SyncOrchestrator(
     database: database,
-    authService: AuthService(database: database),
     deviceIdProvider: () async => 'device-1',
     profileIdProvider: () async => 'someone-else',
     onProfileJoinedServer: (profile, serverName) =>

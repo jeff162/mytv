@@ -37,31 +37,31 @@ export interface SyncGenerations {
   householdSources: number;
 }
 
-export function getSyncGeneration(accountId: string, scopeId: string): number {
+export function getSyncGeneration(scopeId: string): number {
   const row = db
-    .prepare("SELECT generation FROM sync_generations WHERE accountId = ? AND scopeId = ?")
-    .get(accountId, scopeId) as { generation: number } | undefined;
+    .prepare("SELECT generation FROM sync_generations WHERE scopeId = ?")
+    .get(scopeId) as { generation: number } | undefined;
   return row?.generation ?? 0;
 }
 
-export function getSyncGenerations(accountId: string, profileId: string): SyncGenerations {
+export function getSyncGenerations(profileId: string): SyncGenerations {
   return {
-    profile: getSyncGeneration(accountId, profileId),
-    householdSources: getSyncGeneration(accountId, HOUSEHOLD_SOURCE_SCOPE_ID),
+    profile: getSyncGeneration(profileId),
+    householdSources: getSyncGeneration(HOUSEHOLD_SOURCE_SCOPE_ID),
   };
 }
 
 /** Call inside the transaction that replaces the scope's rows. */
-export function raiseSyncGeneration(accountId: string, scopeId: string): void {
+export function raiseSyncGeneration(scopeId: string): void {
   db.prepare(
     `
-    INSERT INTO sync_generations (accountId, scopeId, generation, updatedAt)
-    VALUES (?, ?, 1, ?)
-    ON CONFLICT(accountId, scopeId) DO UPDATE SET
+    INSERT INTO sync_generations (scopeId, generation, updatedAt)
+    VALUES (?, 1, ?)
+    ON CONFLICT(scopeId) DO UPDATE SET
       generation = sync_generations.generation + 1,
       updatedAt = excluded.updatedAt
   `,
-  ).run(accountId, scopeId, Date.now());
+  ).run(scopeId, Date.now());
 }
 
 /**
@@ -74,15 +74,13 @@ export function raiseSyncGeneration(accountId: string, scopeId: string): void {
 export function refuseReplayAfterRestore(req: Request, res: Response, next: NextFunction) {
   const profileId = req.get("x-profile-id");
   if (!profileId) return next();
-  // There is one account (server/auth.ts).
-  const accountId = "local";
-  const generations = getSyncGenerations(accountId, profileId);
+  const generations = getSyncGenerations(profileId);
   res.setHeader(PROFILE_GENERATION_HEADER, String(generations.profile));
   res.setHeader(HOUSEHOLD_GENERATION_HEADER, String(generations.householdSources));
 
   // A source edit is checked against the list the profile uses.
   const scope: keyof SyncGenerations =
-    /^\/api\/sources(\/|$)/.test(req.path) && usesHouseholdSources(accountId, profileId)
+    /^\/api\/sources(\/|$)/.test(req.path) && usesHouseholdSources(profileId)
       ? "householdSources"
       : "profile";
   const sent = req.get(

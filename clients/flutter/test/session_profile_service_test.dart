@@ -5,7 +5,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
-import 'package:mytv_flutter/src/auth/auth_models.dart';
 import 'package:mytv_flutter/src/config/client_config.dart';
 import 'package:mytv_flutter/src/local/local_database.dart';
 import 'package:mytv_flutter/src/session/session_bootstrap.dart';
@@ -36,7 +35,6 @@ void main() {
   // The session still says a server is connected, as it does when the
   // server stops while the app is running.
   const staleSession = SessionBootstrapResult(
-    accountId: 'local',
     instanceId: 'server-a',
     mdnsName: null,
     serverName: 'Den',
@@ -50,7 +48,6 @@ void main() {
     return SessionProfileService(
       bootstrapServiceProvider: () => SessionBootstrapService(
         database: database,
-        authState: AuthState.localUnauthenticated,
         httpClient: MockClient(handler),
       ),
     );

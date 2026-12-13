@@ -48,8 +48,8 @@ function syncPayload(changes: Record<string, unknown>): Record<string, unknown> 
 
 router.get("/api/profiles", authMiddleware, (req: AuthedRequest, res) => {
   const profiles = db
-    .prepare(`SELECT ${PUBLIC_PROFILE_COLUMNS} FROM profiles WHERE accountId = ? ORDER BY name ASC`)
-    .all(req.accountId);
+    .prepare(`SELECT ${PUBLIC_PROFILE_COLUMNS} FROM profiles ORDER BY name ASC`)
+    .all();
   res.json(profiles);
 });
 
@@ -58,11 +58,11 @@ router.post("/api/profiles", authMiddleware, (req: AuthedRequest, res) => {
   const requestedId = (req.body ?? {}).id;
   if (typeof requestedId === "string" && requestedId) {
     const existing = db
-      .prepare(`SELECT ${PUBLIC_PROFILE_COLUMNS} FROM profiles WHERE id = ? AND accountId = ?`)
-      .get(requestedId, req.accountId);
+      .prepare(`SELECT ${PUBLIC_PROFILE_COLUMNS} FROM profiles WHERE id = ?`)
+      .get(requestedId);
     if (existing) return res.json(existing);
   }
-  const result = insertProfile(req.accountId!, req.body ?? {});
+  const result = insertProfile(req.body ?? {});
   if (!result.ok) return res.status(400).json({ error: result.error });
   res.json(result.profile);
 });
@@ -71,9 +71,8 @@ router.patch("/api/profiles/:id", authMiddleware, (req: AuthedRequest, res) => {
   const body = (req.body ?? {}) as Record<string, unknown>;
   const { id } = req.params;
 
-  const profile = db.prepare("SELECT accountId FROM profiles WHERE id = ?").get(id) as
-    Pick<ProfileRow, "accountId"> | undefined;
-  if (!profile || profile.accountId !== req.accountId) {
+  const profile = db.prepare("SELECT id FROM profiles WHERE id = ?").get(id);
+  if (!profile) {
     return res.status(403).json({ error: "Forbidden" });
   }
 
@@ -110,7 +109,6 @@ router.patch("/api/profiles/:id", authMiddleware, (req: AuthedRequest, res) => {
     recordFieldEdits(id, "profile", id, Object.keys(kept), editedAt);
     // Logged as a device's edit would be, so the profile's devices pull it.
     recordServerSyncOperation({
-      accountId: req.accountId!,
       profileId: id,
       entityType: "profile",
       entityId: id,
@@ -130,17 +128,15 @@ router.patch("/api/profiles/:id", authMiddleware, (req: AuthedRequest, res) => {
 // another profile uses the household list.
 router.get("/api/profiles/:id/household-sources", authMiddleware, (req: AuthedRequest, res) => {
   const profile = db
-    .prepare(
-      "SELECT useHouseholdSources, householdJoinedAt FROM profiles WHERE id = ? AND accountId = ?",
-    )
-    .get(req.params.id, req.accountId) as
+    .prepare("SELECT useHouseholdSources, householdJoinedAt FROM profiles WHERE id = ?")
+    .get(req.params.id) as
     Pick<ProfileRow, "useHouseholdSources" | "householdJoinedAt"> | undefined;
   if (!profile) return res.status(404).json({ error: "Profile not found." });
   res.json({
     ...profile,
     ownSourceCount: ownSourceCount(req.params.id),
     ...compareWithHousehold(req.params.id),
-    householdInUse: householdSourcesInUse(req.accountId!, req.params.id),
+    householdInUse: householdSourcesInUse(req.params.id),
   });
 });
 
@@ -149,10 +145,7 @@ router.get("/api/profiles/:id/household-sources", authMiddleware, (req: AuthedRe
 // list (`householdLeave`: "restore" or "copy").
 router.put("/api/profiles/:id/household-sources", authMiddleware, (req: AuthedRequest, res) => {
   const { id } = req.params;
-  const accountId = req.accountId!;
-  const exists = db
-    .prepare("SELECT id FROM profiles WHERE id = ? AND accountId = ?")
-    .get(id, accountId);
+  const exists = db.prepare("SELECT id FROM profiles WHERE id = ?").get(id);
   if (!exists) return res.status(404).json({ error: "Profile not found." });
   const change = readHouseholdSourcesChange((req.body ?? {}) as Record<string, unknown>);
   if (!change) return res.status(400).json({ error: "useHouseholdSources is required." });
@@ -160,12 +153,11 @@ router.put("/api/profiles/:id/household-sources", authMiddleware, (req: AuthedRe
 
   const editedAt = Date.now();
   const result = db.transaction(() => {
-    const applied = applyHouseholdSourcesChange(accountId, id, change, editedAt);
+    const applied = applyHouseholdSourcesChange(id, change, editedAt);
     // Logged as a device's join or leave would be, so the profile's devices
     // pull it and switch lists.
     if (applied.ok && !applied.stale) {
       recordServerSyncOperation({
-        accountId,
         profileId: id,
         entityType: "profile",
         entityId: id,
@@ -187,9 +179,8 @@ router.put("/api/profiles/:id/household-sources", authMiddleware, (req: AuthedRe
 
 router.delete("/api/profiles/:id", authMiddleware, (req: AuthedRequest, res) => {
   const { id } = req.params;
-  const profile = db.prepare("SELECT accountId FROM profiles WHERE id = ?").get(id) as
-    Pick<ProfileRow, "accountId"> | undefined;
-  if (!profile || profile.accountId !== req.accountId) {
+  const profile = db.prepare("SELECT id FROM profiles WHERE id = ?").get(id);
+  if (!profile) {
     return res.status(403).json({ error: "Forbidden" });
   }
 
@@ -206,7 +197,7 @@ router.delete("/api/profiles/:id", authMiddleware, (req: AuthedRequest, res) => 
 
   db.transaction(() => {
     deleteProfileRows(id);
-    dropHouseholdSourcesIfUnused(req.accountId!);
+    dropHouseholdSourcesIfUnused();
   })();
   compactDatabase();
   imagesToClean.forEach(cleanupCachedImage);

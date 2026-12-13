@@ -16,7 +16,6 @@ import {
   type QueuedOfflineRequest,
 } from "./offlineQueue";
 import type {
-  AccountSettings,
   ApiSuccess,
   AppConfig,
   Contact,
@@ -57,8 +56,8 @@ import { API_PROTOCOL_HEADER, API_PROTOCOL_VERSION } from "./protocol";
 import { STALE_SOURCE_VERSION, type SourceBaseVersions } from "./sourceVersions";
 
 // --- API Client Strategy ---
-// There is no login: every request carries the fixed `local` account
-// and the active profile's id (see server/auth.ts).
+// There is no login: every request carries the active profile's id
+// (see server/auth.ts).
 
 let isServerReachable = true;
 let pingInterval: any = null;
@@ -223,7 +222,6 @@ async function fetchWithAuth(
   options: RequestInit = {},
   { onlineOnly = false, timeoutMs = 5000 }: { onlineOnly?: boolean; timeoutMs?: number } = {},
 ) {
-  const accountId = "local";
   const profileId = localStorage.getItem("mytv_profile_id") || "";
   const startedAt = Date.now();
 
@@ -232,7 +230,6 @@ async function fetchWithAuth(
     "Content-Type": "application/json",
   };
 
-  headers["x-account-id"] = accountId;
   if (profileId) headers["x-profile-id"] = profileId;
   headers[API_PROTOCOL_HEADER] = String(API_PROTOCOL_VERSION);
 
@@ -886,16 +883,6 @@ export const api = {
   async deleteProfile(id: string): Promise<ApiSuccess> {
     return fetchWithAuth(`/api/profiles/${id}`, {
       method: "DELETE",
-    });
-  },
-
-  async getAccountSettings(): Promise<AccountSettings> {
-    return fetchWithAuth(`/api/account-settings?t=${Date.now()}`);
-  },
-  async updateAccountSettings(updates: Partial<AccountSettings>): Promise<ApiSuccess> {
-    return fetchWithAuth("/api/account-settings", {
-      method: "PUT",
-      body: JSON.stringify(updates),
     });
   },
 

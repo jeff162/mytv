@@ -213,7 +213,6 @@ class _DebugStatus extends StatelessWidget {
             _StatusRow('Contacts', '${counts.contacts}'),
             _StatusRow('Queued operations', '${counts.queuedOperations}'),
             Divider(height: 16, color: palette.border),
-            _StatusRow('Account', session.accountId),
             if (connected) _StatusRow('Server', session.serverName),
             if (connected) _StatusRow('Server instance', session.instanceId),
             if (mdnsName != null && mdnsName.isNotEmpty)

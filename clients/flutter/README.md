@@ -17,7 +17,7 @@ Feature code lives under `lib/src/`:
 | `sync/` | Sync API client, push/pull and conflict apply (`local_sync_service.dart`), orchestration, and opportunistic debounced sync |
 | `session/` | Startup bootstrap, profile setup and selection, local profile dialogs |
 | `server/`, `discovery/` | Server connection, mDNS/DNS-SD discovery, the sync banner, and the sync collision, sync reset and server-switch dialogs |
-| `device/`, `auth/`, `security/` | Stable device identity, the device's share sheet, account/token persistence, secure storage |
+| `device/`, `security/` | Stable device identity, the device's share sheet, secure storage |
 | `config/` | Client config and precedence (stored settings, then optional dev `.env`, then defaults) |
 | `home/` | Watch Now, Library, and Recommendations tab content |
 | `shows/` | Show dialogs, mutation service, and `ShowPayloadHelper` (the Flutter mirror of the web app's show rules in `src/lib/utils.ts`) |

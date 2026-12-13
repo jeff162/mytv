@@ -24,13 +24,13 @@ test.beforeEach(() => {
   );
   db.exec(`
     INSERT INTO profiles (id, name) VALUES ('alice', 'Alice'), ('bob', 'Bob'), ('carol', 'Carol');
-    INSERT INTO shows (id, userId, profileId, title, tmdbId) VALUES
-      ('severance', 'local', 'alice', 'Severance', 95396),
-      ('silo', 'local', 'alice', 'Silo', 125988),
-      ('slow-horses', 'local', 'alice', 'Slow Horses', NULL),
-      ('bob-severance', 'local', 'bob', 'Severance', 95396);
-    INSERT INTO recommendations (id, userId, profileId, title, tmdbId) VALUES
-      ('carol-slow-horses', 'local', 'carol', 'slow horses', NULL);
+    INSERT INTO shows (id, profileId, title, tmdbId) VALUES
+      ('severance', 'alice', 'Severance', 95396),
+      ('silo', 'alice', 'Silo', 125988),
+      ('slow-horses', 'alice', 'Slow Horses', NULL),
+      ('bob-severance', 'bob', 'Severance', 95396);
+    INSERT INTO recommendations (id, profileId, title, tmdbId) VALUES
+      ('carol-slow-horses', 'carol', 'slow horses', NULL);
   `);
 });
 
@@ -161,10 +161,10 @@ test("copying a code records each show to each tagged friend and logs it for dev
   const { server, baseUrl } = await startApp([shareRoutes, syncRoutes]);
   try {
     db.exec(`
-      INSERT INTO contacts (id, userId, profileId, name, friendProfileId) VALUES
-        ('contact-bob', 'local', 'alice', 'Bob', 'bob'),
-        ('contact-carol', 'local', 'alice', 'Carol', 'carol'),
-        ('contact-unknown', 'local', 'alice', 'Nobody', NULL);
+      INSERT INTO contacts (id, profileId, name, friendProfileId) VALUES
+        ('contact-bob', 'alice', 'Bob', 'bob'),
+        ('contact-carol', 'alice', 'Carol', 'carol'),
+        ('contact-unknown', 'alice', 'Nobody', NULL);
     `);
 
     const record = await post(baseUrl, "/api/share/sent", "alice", {
