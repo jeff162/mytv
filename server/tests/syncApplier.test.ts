@@ -1157,6 +1157,82 @@ test("newest edit wins per field, not per row", () => {
   assert.deepEqual(row(), { currentEpisode: 4, rating: 2, comments: "newer", updatedAt: 4000 });
 });
 
+test("a create for a show the server has keeps the newer copy of each field", () => {
+  // The server's row came from another device that added the profile first.
+  db.prepare(
+    `INSERT INTO shows (id, profileId, title, currentSeason, currentEpisode,
+       progressVersion, status, rating, comments, createdAt, updatedAt)
+     VALUES ('show-c', 'profile-1', 'Severance', 1, 3, 1, 'watching', 1, 'server', 1000, 1000)`,
+  ).run();
+  const deviceCopy = {
+    id: "show-c",
+    profileId: "profile-1",
+    title: "Severance",
+    mediaType: "tv",
+    currentSeason: 1,
+    currentEpisode: 3,
+    progressVersion: 1,
+    status: "watching",
+    rating: 1,
+    comments: "server",
+  };
+  let n = 0;
+  const push = (action: string, at: number, fields: Record<string, unknown>) =>
+    applySyncOperation(
+      {
+        operationId: `op-c-${++n}`,
+        profileId: "profile-1",
+        deviceId: "device-b",
+        entityType: "show",
+        entityId: "show-c",
+        action,
+        payload: {
+          ...(action === "create" ? deviceCopy : { id: "show-c" }),
+          ...fields,
+          updatedAt: at,
+        },
+        createdAt: at,
+      },
+      { profileId: "profile-1" },
+    );
+  const row = () =>
+    db
+      .prepare(
+        "SELECT currentEpisode, progressVersion, rating, comments FROM shows WHERE id = 'show-c'",
+      )
+      .get();
+
+  // A copy older than the server's loses, and says so.
+  const older = push("create", 500, { rating: 2 });
+  assert.equal(older.status, "applied");
+  assert.deepEqual(older.lostFields, ["rating"]);
+  assert.deepEqual(row(), { currentEpisode: 3, progressVersion: 1, rating: 1, comments: "server" });
+
+  // A newer copy wins, position included.
+  const newer = push("create", 2000, { rating: 2, currentEpisode: 5 });
+  assert.equal(newer.status, "applied");
+  assert.deepEqual(newer.lostFields, []);
+  assert.deepEqual(row(), { currentEpisode: 5, progressVersion: 2, rating: 2, comments: "server" });
+  assert.equal((newer.canonicalPayload as Record<string, unknown>).rating, 2);
+
+  // Sent again, it changes nothing.
+  const again = push("create", 2000, { rating: 2, currentEpisode: 5 });
+  assert.deepEqual(again.lostFields, []);
+  assert.deepEqual(row(), { currentEpisode: 5, progressVersion: 2, rating: 2, comments: "server" });
+
+  // Each field against its own edit: the comments edited here since win,
+  // the rating last edited before this copy loses to it.
+  assert.equal(push("update", 3000, { comments: "edited here" }).status, "applied");
+  const mixed = push("create", 2500, { rating: 3, currentEpisode: 5, comments: "device" });
+  assert.deepEqual(mixed.lostFields, ["comments"]);
+  assert.deepEqual(row(), {
+    currentEpisode: 5,
+    progressVersion: 2,
+    rating: 3,
+    comments: "edited here",
+  });
+});
+
 test("recommendations and friends follow newest edit per field", () => {
   db.prepare(
     `INSERT INTO recommendations (id, profileId, title, notes, service, createdAt, updatedAt)

@@ -12,10 +12,10 @@
 //                         what it replaced, so devices reload
 //                         (server/services/syncGenerations.ts).
 //   - 'additive'        — merge by TMDB title (media type and
-//                         tmdbId) / lowercase-name match (a show
-//                         without a tmdbId by row id, then title of
-//                         the same media type:
-//                         `matchHandEnteredShows`); compares
+//                         tmdbId) / lowercase-name match (a show or
+//                         recommendation without a tmdbId by row id,
+//                         then title of the same media type:
+//                         `matchHandEnteredTitles`); compares
 //                         updatedAt timestamps and skips older rows.
 //   - 'recommendations' — a backup payload of shows is treated as
 //                         a list of recommendations from a named
@@ -289,21 +289,21 @@ router.post("/api/export/recommendations", authMiddleware, (req: AuthedRequest, 
   }
 });
 
-// Pairs the backup's shows that have no TMDB id with the profile's shows
-// that have none, so merging the same backup again updates them instead
-// of adding copies. A backup restored into the profile it came from keeps
-// its row ids, so those match first; any left over match by title,
-// ignoring case and surrounding spaces, among shows of the same media
-// type. Each profile show pairs at most once, so two shows sharing a title
-// stay two. Flutter's device restore
-// pairs them the same way (`_matchHandEnteredShows` in
-// `backup_import.dart`), held to `test/fixtures/backup-merge.json`.
-export function matchHandEnteredShows<
+// Pairs the backup's shows (or recommendations) that have no TMDB id with
+// the profile's that have none, so merging the same backup again updates
+// or skips them instead of adding copies. A backup restored into the
+// profile it came from keeps its row ids, so those match first; any left
+// over match by title, ignoring case and surrounding spaces, among rows of
+// the same media type. Each profile row pairs at most once, so two sharing
+// a title stay two. Flutter's device restore pairs them the same way
+// (`_matchHandEnteredTitles` in `backup_import.dart`), held to
+// `test/fixtures/backup-merge.json`.
+export function matchHandEnteredTitles<
   B extends { id?: unknown; title?: unknown; mediaType?: unknown; tmdbId?: unknown },
   P extends { id: string; title: string; mediaType: MediaType },
->(backupShows: B[], profileShows: P[]): Map<B, P> {
-  const unmatched = backupShows.filter((show) => show.tmdbId == null);
-  const available = [...profileShows];
+>(backupRows: B[], profileRows: P[]): Map<B, P> {
+  const unmatched = backupRows.filter((row) => row.tmdbId == null);
+  const available = [...profileRows];
   const matches = new Map<B, P>();
   const pair = (isMatch: (backup: B, profile: P) => boolean) => {
     for (const backup of unmatched) {
@@ -531,7 +531,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
       // Migrate shows (additive or replace)
       const handEnteredMatches =
         strategy === "additive"
-          ? matchHandEnteredShows(
+          ? matchHandEnteredTitles(
               shows,
               db
                 .prepare(
@@ -606,14 +606,28 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
       }
 
       // Migrate recommendations
+      const handEnteredRecs =
+        strategy === "additive"
+          ? matchHandEnteredTitles(
+              recommendations,
+              db
+                .prepare(
+                  "SELECT id, title, mediaType FROM recommendations WHERE profileId = ? AND tmdbId IS NULL",
+                )
+                .all(req.profileId) as Pick<RecommendationRow, "id" | "title" | "mediaType">[],
+            )
+          : new Map();
       for (const rec of recommendations) {
         if (strategy === "additive") {
-          const existing = db
-            .prepare(
-              "SELECT id FROM recommendations WHERE profileId = ? AND mediaType = ? AND tmdbId = ?",
-            )
-            .get(req.profileId, rec.mediaType, rec.tmdbId) as
-            Pick<RecommendationRow, "id"> | undefined;
+          const existing =
+            rec.tmdbId == null
+              ? handEnteredRecs.get(rec)
+              : (db
+                  .prepare(
+                    "SELECT id FROM recommendations WHERE profileId = ? AND mediaType = ? AND tmdbId = ?",
+                  )
+                  .get(req.profileId, rec.mediaType, rec.tmdbId) as
+                  Pick<RecommendationRow, "id"> | undefined);
           if (existing) {
             if (rec.id) idsHere.recommendation.set(rec.id, existing.id);
             continue; // Basic additive for recommendations
@@ -646,11 +660,17 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
       // column held the friend's id rather than the owner's).
       for (const contact of contacts) {
         if (strategy === "additive") {
-          const existing = db
-            .prepare(
-              "SELECT id FROM contacts WHERE profileId = ? AND match_key(name) = match_key(?)",
-            )
-            .get(req.profileId, contact.name.toLowerCase()) as Pick<ContactRow, "id"> | undefined;
+          // A friend matches its own row first, so one renamed here
+          // since the backup is not added again under its old name.
+          const existing = (db
+            .prepare("SELECT id FROM contacts WHERE id = ? AND profileId = ?")
+            .get(contact.id, req.profileId) ??
+            db
+              .prepare(
+                "SELECT id FROM contacts WHERE profileId = ? AND match_key(name) = match_key(?)",
+              )
+              .get(req.profileId, contact.name.toLowerCase())) as
+            Pick<ContactRow, "id"> | undefined;
           if (existing) {
             if (contact.id) idsHere.contact.set(contact.id, existing.id);
             continue;
@@ -1045,15 +1065,46 @@ function importFullBackup(
       contact: new Map(),
     };
 
+    // Shows and recommendations match as in the per-profile Merge: by TMDB
+    // title, and one without a TMDB id by `matchHandEnteredTitles`, within
+    // its profile.
+    const matchHandEntered = (table: "shows" | "recommendations", rows: any[]) => {
+      type Here = { id: string; title: string; mediaType: MediaType; updatedAt: number };
+      const matches = new Map<any, Here>();
+      for (const profileId of new Set(rows.map((row) => row.profileId))) {
+        const here = db
+          .prepare(
+            `SELECT id, title, mediaType, updatedAt FROM ${table} WHERE profileId = ? AND tmdbId IS NULL`,
+          )
+          .all(profileId) as Here[];
+        const pairs = matchHandEnteredTitles(
+          rows.filter((row) => row.profileId === profileId),
+          here,
+        );
+        for (const [row, match] of pairs) matches.set(row, match);
+      }
+      return matches;
+    };
+    // A row that matched nothing here is another one even where its id is
+    // taken (by a row here that is another title or friend, or one in
+    // another profile), so it is added under a new id rather than replacing
+    // that row.
+    const unusedId = (table: "shows" | "recommendations" | "contacts", id: string) =>
+      db.prepare(`SELECT 1 FROM ${table} WHERE id = ?`).get(id) ? crypto.randomUUID() : id;
+
+    const handEnteredMatches = matchHandEntered("shows", shows);
     for (const show of shows) {
-      const existing = db
-        .prepare(
-          "SELECT id, updatedAt FROM shows WHERE profileId = ? AND mediaType = ? AND tmdbId = ?",
-        )
-        .get(show.profileId, show.mediaType, show.tmdbId) as
-        Pick<ShowRow, "id" | "updatedAt"> | undefined;
-      idsHere.show.set(show.id, existing?.id ?? show.id);
+      const existing =
+        show.tmdbId == null
+          ? handEnteredMatches.get(show)
+          : (db
+              .prepare(
+                "SELECT id, updatedAt FROM shows WHERE profileId = ? AND mediaType = ? AND tmdbId = ?",
+              )
+              .get(show.profileId, show.mediaType, show.tmdbId) as
+              Pick<ShowRow, "id" | "updatedAt"> | undefined);
       if (existing) {
+        idsHere.show.set(show.id, existing.id);
         const existingTime = existing.updatedAt ?? 0;
         const newTime = show.updatedAt ?? Date.now();
         if (newTime > existingTime) {
@@ -1061,7 +1112,9 @@ function importFullBackup(
         }
         continue;
       }
-      insertShowRaw(show);
+      const id = unusedId("shows", show.id);
+      idsHere.show.set(show.id, id);
+      insertShowRaw({ ...show, id });
     }
 
     // Sources keep their ids here, but one skipped for a same-named
@@ -1093,28 +1146,45 @@ function importFullBackup(
       });
     }
 
+    const handEnteredRecs = matchHandEntered("recommendations", recommendations);
     for (const rec of recommendations) {
-      const existing = db
-        .prepare(
-          "SELECT id FROM recommendations WHERE profileId = ? AND mediaType = ? AND tmdbId = ?",
-        )
-        .get(rec.profileId, rec.mediaType, rec.tmdbId) as Pick<RecommendationRow, "id"> | undefined;
-      idsHere.recommendation.set(rec.id, existing?.id ?? rec.id);
-      if (existing) continue;
-      insertRecommendationRaw(rec);
+      const existing =
+        rec.tmdbId == null
+          ? handEnteredRecs.get(rec)
+          : (db
+              .prepare(
+                "SELECT id FROM recommendations WHERE profileId = ? AND mediaType = ? AND tmdbId = ?",
+              )
+              .get(rec.profileId, rec.mediaType, rec.tmdbId) as
+              Pick<RecommendationRow, "id"> | undefined);
+      if (existing) {
+        idsHere.recommendation.set(rec.id, existing.id);
+        continue;
+      }
+      const id = unusedId("recommendations", rec.id);
+      idsHere.recommendation.set(rec.id, id);
+      insertRecommendationRaw({ ...rec, id });
     }
 
     for (const c of contacts) {
-      // Contacts are profile-scoped (v12+). For full-merge we
-      // dedup per (profileId, lowercased name): the same friend
-      // can legitimately exist on multiple profiles, but the same
-      // friend twice on one profile is the conflict to skip.
-      const existing = db
-        .prepare("SELECT id FROM contacts WHERE profileId = ? AND match_key(name) = match_key(?)")
-        .get(c.profileId, String(c.name || "").toLowerCase()) as Pick<ContactRow, "id"> | undefined;
-      idsHere.contact.set(c.id, existing?.id ?? c.id);
-      if (existing) continue;
-      insertContactRaw(c);
+      // A friend matches, within its profile, its own row (renamed here
+      // since the backup), then one of the same name; the profile's copy
+      // wins. The same friend can be on several profiles, so matching
+      // never crosses them.
+      const existing = (db
+        .prepare("SELECT id FROM contacts WHERE id = ? AND profileId = ?")
+        .get(c.id, c.profileId) ??
+        db
+          .prepare("SELECT id FROM contacts WHERE profileId = ? AND match_key(name) = match_key(?)")
+          .get(c.profileId, String(c.name || "").toLowerCase())) as
+        Pick<ContactRow, "id"> | undefined;
+      if (existing) {
+        idsHere.contact.set(c.id, existing.id);
+        continue;
+      }
+      const id = unusedId("contacts", c.id);
+      idsHere.contact.set(c.id, id);
+      insertContactRaw({ ...c, id });
     }
 
     restoreRecommenders(recommenders, idsHere, (r) => r.profileId);

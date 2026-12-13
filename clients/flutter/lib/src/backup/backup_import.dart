@@ -284,13 +284,13 @@ class BackupMergeResult {
 ///
 /// - Shows match by TMDB id. A match takes the backup's watch state only
 ///   when the backup's copy is newer. A show without a TMDB id matches
-///   by row id, then by title (`_matchHandEnteredShows`).
+///   by row id, then by title (`_matchHandEnteredTitles`).
 /// - Sources match by name, ignoring case, and the profile's own wins.
 ///   "Same as" / "Provided by" links follow their source to its id here.
 ///   Each of the backup's lists goes to the list here that
 ///   [restoreSourceLists] picks.
-/// - Recommendations match by TMDB id, friends by name ignoring case;
-///   matches are skipped.
+/// - Recommendations match by TMDB id, or as shows do without one, and
+///   friends by name ignoring case; matches are skipped.
 /// - Recommender rows follow their show, recommendation and friend to the
 ///   row each matched or became (`mergeRecommenders`).
 /// - Episode marks follow their show, and the newest edit of each wins.
@@ -527,7 +527,13 @@ class _MergeWriter {
         handEntered.add(show);
       }
     }
-    final handEnteredMatches = _matchHandEnteredShows(rows, handEntered);
+    final handEnteredMatches = _matchHandEnteredTitles(
+      rows,
+      handEntered,
+      idOf: (show) => show.id,
+      titleOf: (show) => show.title,
+      mediaTypeOf: ShowPayloadHelper.extractMediaTypeFromShow,
+    );
     var added = 0;
     var updated = 0;
     for (final row in rows) {
@@ -555,40 +561,42 @@ class _MergeWriter {
     return (added, updated);
   }
 
-  /// Pairs the backup's shows that have no TMDB id with the profile's
-  /// [handEntered] shows, so merging the same backup again updates them
-  /// instead of adding copies. A backup restored into the profile it came
-  /// from keeps its row ids, so those match first; any left over match by
-  /// title, ignoring case and surrounding spaces, among shows of the same
-  /// media type. Each profile show pairs at most once, so two shows sharing
-  /// a title stay two. The server's `matchHandEnteredShows` in
+  /// Pairs the backup's shows (or recommendations) that have no TMDB id
+  /// with the profile's [handEntered] ones, so merging the same backup again
+  /// updates or skips them instead of adding copies. A backup restored into
+  /// the profile it came from keeps its row ids, so those match first; any
+  /// left over match by title, ignoring case and surrounding spaces, among
+  /// rows of the same media type. Each profile row pairs at most once, so
+  /// two sharing a title stay two. The server's `matchHandEnteredTitles` in
   /// `server/routes/dataIO.ts`.
-  Map<Map<String, Object?>, LocalShow> _matchHandEnteredShows(
+  Map<Map<String, Object?>, T> _matchHandEnteredTitles<T>(
     List<Map<String, Object?>> rows,
-    List<LocalShow> handEntered,
-  ) {
+    List<T> handEntered, {
+    required String Function(T) idOf,
+    required String Function(T) titleOf,
+    required MediaType Function(T) mediaTypeOf,
+  }) {
     final unmatched = [
       for (final row in rows)
         if (ShowPayloadHelper.asIntValue(row['tmdbId']) == null) row,
     ];
     final available = [...handEntered];
-    final matches = Map<Map<String, Object?>, LocalShow>.identity();
-    void pair(bool Function(Map<String, Object?> row, LocalShow show) isMatch) {
+    final matches = Map<Map<String, Object?>, T>.identity();
+    void pair(bool Function(Map<String, Object?> row, T here) isMatch) {
       for (final row in unmatched) {
         if (matches.containsKey(row)) continue;
-        final index = available.indexWhere((show) => isMatch(row, show));
+        final index = available.indexWhere((here) => isMatch(row, here));
         if (index >= 0) matches[row] = available.removeAt(index);
       }
     }
 
     String titleKey(String? title) => (title ?? '').trim().toLowerCase();
-    pair((row, show) => row['id'] == show.id);
+    pair((row, here) => row['id'] == idOf(here));
     pair(
-      (row, show) =>
-          ShowPayloadHelper.mediaTypeOf(row) ==
-              ShowPayloadHelper.extractMediaTypeFromShow(show) &&
+      (row, here) =>
+          ShowPayloadHelper.mediaTypeOf(row) == mediaTypeOf(here) &&
           titleKey(ShowPayloadHelper.asStringValue(row['title'])) ==
-              titleKey(show.title),
+              titleKey(titleOf(here)),
     );
     return matches;
   }
@@ -835,6 +843,23 @@ class _MergeWriter {
 
   Future<int> mergeRecommendations(List<Map<String, Object?>> rows) async {
     final idByTmdbTitle = await _recommendationIdsByTmdbTitle();
+    final handEntered = [
+      for (final rec in await database.getRecommendations(profileId: profileId))
+        if (ShowPayloadHelper.asIntValue(
+              ShowPayloadHelper.decodeObjectMap(rec.rawJson)['tmdbId'],
+            ) ==
+            null)
+          rec,
+    ];
+    final handEnteredMatches = _matchHandEnteredTitles(
+      rows,
+      handEntered,
+      idOf: (rec) => rec.id,
+      titleOf: (rec) => rec.title,
+      mediaTypeOf: (rec) => ShowPayloadHelper.mediaTypeOf(
+        ShowPayloadHelper.decodeObjectMap(rec.rawJson),
+      ),
+    );
     var added = 0;
     for (final row in rows) {
       final title = ShowPayloadHelper.asStringValue(row['title']);
@@ -842,7 +867,10 @@ class _MergeWriter {
       final mediaType = ShowPayloadHelper.mediaTypeOf(row);
       final tmdbId = ShowPayloadHelper.asIntValue(row['tmdbId']);
       final key = tmdbTitleKey(mediaType, tmdbId);
-      if (idByTmdbTitle[key] case final existingId?) {
+      final existingId = key == null
+          ? handEnteredMatches[row]?.id
+          : idByTmdbTitle[key];
+      if (existingId != null) {
         _mapId('recommendation', row['id'], existingId);
         continue;
       }
@@ -976,15 +1004,23 @@ class _MergeWriter {
   }
 
   Future<int> mergeContacts(List<Map<String, Object?>> rows) async {
+    final contactsHere = await database.getContacts(profileId: profileId);
+    final idsHere = {for (final contact in contactsHere) contact.id};
     final idByName = <String, String>{
-      for (final contact in await database.getContacts(profileId: profileId))
+      for (final contact in contactsHere)
         contact.name.toLowerCase(): contact.id,
     };
     var added = 0;
     for (final row in rows) {
       final name = ShowPayloadHelper.asStringValue(row['name']);
       if (name == null) continue;
-      if (idByName[name.toLowerCase()] case final existingId?) {
+      // A friend matches its own row first, so one renamed here since the
+      // backup is not added again under its old name.
+      final backupId = ShowPayloadHelper.asStringValue(row['id']);
+      final existingId = idsHere.contains(backupId)
+          ? backupId
+          : idByName[name.toLowerCase()];
+      if (existingId != null) {
         _mapId('contact', row['id'], existingId);
         continue;
       }

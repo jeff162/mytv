@@ -20,16 +20,6 @@ check its report gives before it is worth fixing.
 
 ## 3. Server write paths
 
-- **A full-backup Merge never matches a hand-entered show** _(unconfirmed)_. `importFullBackup` in
-  `dataIO.ts` looks a show up by `tmdbId = ?` only, so a show with no TMDB id never finds the one already
-  here, where the per-profile Merge matches it by title (`matchHandEnteredShows`). The backup's row then
-  goes to `insertShowRaw`, an `INSERT OR REPLACE` by id: a show with the same id is overwritten whatever
-  its `updatedAt`, which can wind back newer edits, and one with another id is added a second time.
-- **A show create for an id the server already has drops the device's version unseen.**
-  `applyShowOperation` in `syncApplier.ts` inserts with `INSERT OR IGNORE` and reports `applied` with
-  the server's row as the canonical payload, whatever either side's `updatedAt`, so the device takes the
-  server's copy with no toast. A second device adding a profile both kept (`POST /api/sync/profiles`
-  with an id the server has) sends a create for every show they share, so its edits to them are lost.
 - **Smaller.**
   - Source names are unique per scope only where the routes check; Replace, full import and the toggle
     copy don't.

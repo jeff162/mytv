@@ -1,5 +1,5 @@
 {
-  "description": "Merge (additive) restore of a profile backup into a profile that already has data. The server's POST /api/import and Flutter's device restore must both turn `target` plus `backup` into `expected`. Rows match by media type and TMDB id together (shows, recommendations; a show without a TMDB id by row id, then by title ignoring case and surrounding spaces among shows of its media type), so the target's movies match none of the backup's TV titles; show titles and services are trimmed on the way in or by name ignoring case (sources, friends); a show from the backup replaces the profile's only when the backup's is newer. Expected rows leave out ids, which are new; links are given by source name, lists are sorted by title or name, ignoring case, then by media type. `expectedReplace` is the result of a Replace instead: the backup's rows alone, with a second same-named source folded into the first. Recommender rows follow their show, recommendation and friend to the row each matched or became, are given as parent title, friend name and name, sorted by parent title then name, and a row the profile already has is not added twice; one whose parent is not in the backup is dropped, and one whose friend is neither in the backup nor the profile keeps only the name. Episode marks follow their show, the newest edit of each wins whichever copy of the show did, and one whose show is missing or that has no known state is dropped.",
+  "description": "Merge (additive) restore of a profile backup into a profile that already has data. The server's POST /api/import and Flutter's device restore must both turn `target` plus `backup` into `expected`. Rows match by media type and TMDB id together (shows, recommendations; a show or recommendation without a TMDB id by row id, then by title ignoring case and surrounding spaces among those of its media type), so the target's movies match none of the backup's TV titles; show titles and services are trimmed on the way in or by name ignoring case (sources, friends); a show from the backup replaces the profile's only when the backup's is newer. Expected rows leave out ids, which are new; links are given by source name, lists are sorted by title or name, ignoring case, then by media type. `expectedReplace` is the result of a Replace instead: the backup's rows alone, with a second same-named source folded into the first. Recommender rows follow their show, recommendation and friend to the row each matched or became, are given as parent title, friend name and name, sorted by parent title then name, and a row the profile already has is not added twice; one whose parent is not in the backup is dropped, and one whose friend is neither in the backup nor the profile keeps only the name. Episode marks follow their show, the newest edit of each wins whichever copy of the show did, and one whose show is missing or that has no known state is dropped.",
   "target": {
     "shows": [
       {
@@ -191,6 +191,19 @@
         "createdAt": 900,
         "updatedAt": 1000,
         "mediaType": "movie"
+      },
+      {
+        "id": "t-garden",
+        "profileId": "backup-profile",
+        "title": "Garden Diary",
+        "notes": "Here",
+        "service": null,
+        "tmdbId": null,
+        "posterUrl": null,
+        "tmdbData": null,
+        "createdAt": 900,
+        "updatedAt": 1000,
+        "mediaType": "tv"
       }
     ],
     "contacts": [
@@ -532,6 +545,32 @@
         "tmdbData": null,
         "createdAt": 900,
         "updatedAt": 1000
+      },
+      {
+        "id": "b-garden",
+        "profileId": "backup-profile",
+        "title": "garden diary",
+        "notes": "From backup",
+        "service": null,
+        "tmdbId": null,
+        "posterUrl": null,
+        "tmdbData": null,
+        "createdAt": 900,
+        "updatedAt": 1000,
+        "mediaType": "tv"
+      },
+      {
+        "id": "b-pottery",
+        "profileId": "backup-profile",
+        "title": "Pottery Notes",
+        "notes": null,
+        "service": null,
+        "tmdbId": null,
+        "posterUrl": null,
+        "tmdbData": null,
+        "createdAt": 900,
+        "updatedAt": 1000,
+        "mediaType": "tv"
       }
     ],
     "contacts": [
@@ -666,7 +705,7 @@
         "updatedAt": 1500
       }
     ],
-    "integrityHash": "504124ccee5fed5993aaf4b1a9b09b237bf8a9ab51e69c3cbb96989e5bca5f96"
+    "integrityHash": "490da2595a554c14bae788a304b11a7c71948a7910b485cc9486df06669ed443"
   },
   "expected": {
     "shows": [
@@ -818,6 +857,18 @@
       }
     ],
     "recommendations": [
+      {
+        "title": "Garden Diary",
+        "mediaType": "tv",
+        "tmdbId": null,
+        "notes": "Here"
+      },
+      {
+        "title": "Pottery Notes",
+        "mediaType": "tv",
+        "tmdbId": null,
+        "notes": null
+      },
       {
         "title": "Ronin",
         "mediaType": "movie",
@@ -1044,6 +1095,18 @@
       }
     ],
     "recommendations": [
+      {
+        "title": "garden diary",
+        "mediaType": "tv",
+        "tmdbId": null,
+        "notes": "From backup"
+      },
+      {
+        "title": "Pottery Notes",
+        "mediaType": "tv",
+        "tmdbId": null,
+        "notes": null
+      },
       {
         "title": "Shogun",
         "mediaType": "tv",

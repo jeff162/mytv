@@ -15,7 +15,7 @@ import {
 import { isValidRating } from "../../src/lib/showRating";
 import { isShowStatus } from "../../src/lib/showStatus";
 import { readMediaType } from "../../src/lib/titleIdentity";
-import type { SourceRow } from "../db/types";
+import type { ShowRow, SourceRow } from "../db/types";
 import { normalizeSourceLinks, validateSourceLinks } from "../sourceRelations";
 import {
   changedSourceGroups,
@@ -248,6 +248,9 @@ function applyShowOperation(
     if (operationIsStaleAgainstTombstone(operation, context, id, context.profileId)) {
       return { status: "skipped", reason: "stale show create after delete" };
     }
+    if (existingShow) {
+      return applyShowCreateToExisting(id, payload, incomingUpdatedAt, context);
+    }
     const show = normalizeShowPayload(payload);
     const specials = specialsWatched(show.currentSeason, show.currentEpisode, incomingUpdatedAt);
     if (specials) Object.assign(show, { currentSeason: 1, currentEpisode: 0 });
@@ -298,6 +301,73 @@ function applyShowOperation(
   }
 
   return { status: "skipped", reason: `unsupported show action ${operation.action}` };
+}
+
+// A create for a show this profile already has: one sent again after its
+// response was lost, or a second device adding a profile the server kept
+// (`POST /api/sync/profiles`), which sends its copy of every show they share.
+// Its fields are judged as an update's are, newest winning field by field,
+// so neither copy is dropped unseen:
+// - Only the fields that differ from the server's are judged, so a create
+//   sent again changes nothing and reports nothing.
+// - A create carries the device's whole row with one time, its updatedAt,
+//   not a time per field. A field the server has an edit time for is judged
+//   against that, any other against the server row's updatedAt, so a field
+//   the device never changed does not undo a newer change made here.
+// - A field that loses is reported in lostFields, for the device to tell its
+//   user, as for an update.
+function applyShowCreateToExisting(
+  id: string,
+  payload: Record<string, unknown>,
+  incomingUpdatedAt: number,
+  context: ApplySyncOperationContext,
+): ApplySyncOperationResult {
+  const existing = db
+    .prepare("SELECT * FROM shows WHERE id = ? AND profileId = ?")
+    .get(id, context.profileId) as ShowRow;
+  const incoming = normalizeShowUpdatePayload(payload);
+  // As in an update: a position in the specials is marks, not a position.
+  const specials = specialsWatched(
+    incoming.currentSeason,
+    incoming.currentEpisode,
+    incomingUpdatedAt,
+  );
+  if (specials) {
+    delete incoming.currentSeason;
+    delete incoming.currentEpisode;
+    recordEpisodeMarks(context.profileId, id, specials);
+  }
+  const stored = existing as unknown as Record<string, unknown>;
+  const changed = Object.fromEntries(
+    Object.entries(incoming).filter(([field, value]) => value !== stored[field]),
+  );
+  const editTimes = fieldEditTimes(context.profileId, "show", id);
+  const kept = newerFields(
+    changed,
+    new Map(
+      Object.keys(changed).map((field) => [field, editTimes.get(field) ?? existing.updatedAt]),
+    ),
+    incomingUpdatedAt,
+  );
+  if (hasAnyKey(kept, ["currentSeason", "currentEpisode"])) {
+    kept.progressVersion = existing.progressVersion + 1;
+  }
+  const built = buildUpdateClause(SHOW_UPDATABLE_COLUMNS, kept);
+  if (built) {
+    applyNewerUpdate("shows", built, incomingUpdatedAt, id, context.profileId);
+    recordFieldEdits(
+      context.profileId,
+      "show",
+      id,
+      Object.keys(kept).filter((field) => field !== "progressVersion"),
+      incomingUpdatedAt,
+    );
+  }
+  return {
+    status: "applied",
+    canonicalPayload: showPayload(id, context.profileId),
+    lostFields: lostFields(changed, kept),
+  };
 }
 
 function applySourceOperation(

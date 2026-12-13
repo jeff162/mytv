@@ -502,6 +502,137 @@ test("a full-backup merge links restored sources to a same-named source already 
   });
 });
 
+test("a full-backup merge matches shows with no TMDB id and replaces no other show", async () => {
+  await withApp(async (baseUrl) => {
+    const profileId = await createProfile(baseUrl, "Hand-Entered Full Merge");
+    const insertShow = db.prepare(
+      `INSERT INTO shows (id, profileId, title, mediaType, tmdbId, comments, createdAt, updatedAt)
+       VALUES (?, ?, ?, 'tv', ?, ?, 500, ?)`,
+    );
+    insertShow.run("same-id", profileId, "Home Movies", null, "edited here", 3000);
+    insertShow.run("here-only", profileId, "Garden Diary", null, "here", 1000);
+    insertShow.run("taken-id", profileId, "Severance", 95396, "here", 1000);
+    const backupShow = (show: Record<string, unknown>) => ({
+      profileId,
+      mediaType: "tv",
+      tmdbId: null,
+      createdAt: 500,
+      ...show,
+    });
+    const payload = {
+      type: "mytv-backup-full",
+      backupFormat: BACKUP_FORMAT_VERSION,
+      exportedAt: 4000,
+      profiles: [],
+      shows: [
+        // The same row, from before it was edited here.
+        backupShow({ id: "same-id", title: "Home Movies", comments: "older", updatedAt: 2000 }),
+        // The same show under another id, edited since in the backup.
+        backupShow({ id: "other-id", title: " garden diary ", comments: "newer", updatedAt: 2000 }),
+        // Another show whose id is that of a different show here.
+        backupShow({ id: "taken-id", title: "Pottery Notes", comments: "backup", updatedAt: 2000 }),
+      ],
+    };
+    const backup = { ...payload, integrityHash: computeIntegrityHash(payload) };
+
+    const response = await importBackup(baseUrl, profileId, { backup, strategy: "additive" });
+
+    assert.equal(response.status, 200, await response.clone().text());
+    const rows = db
+      .prepare("SELECT id, title, tmdbId, comments FROM shows WHERE profileId = ? ORDER BY title")
+      .all(profileId) as Array<{
+      id: string;
+      title: string;
+      tmdbId: number | null;
+      comments: string;
+    }>;
+    assert.deepEqual(
+      rows.map(({ title, comments }) => ({ title, comments })),
+      [
+        { title: "Garden Diary", comments: "newer" },
+        { title: "Home Movies", comments: "edited here" },
+        { title: "Pottery Notes", comments: "backup" },
+        { title: "Severance", comments: "here" },
+      ],
+    );
+    assert.equal(rows.find((row) => row.title === "Garden Diary")!.id, "here-only");
+    assert.equal(rows.find((row) => row.title === "Severance")!.id, "taken-id");
+    assert.notEqual(rows.find((row) => row.title === "Pottery Notes")!.id, "taken-id");
+  });
+});
+
+test("a full-backup merge matches recommendations and friends and replaces no other row", async () => {
+  await withApp(async (baseUrl) => {
+    const profileId = await createProfile(baseUrl, "Recs And Friends Full Merge");
+    const otherProfileId = await createProfile(baseUrl, "Other Profile");
+    const insertRec = db.prepare(
+      `INSERT INTO recommendations (id, profileId, title, mediaType, tmdbId, notes, createdAt)
+       VALUES (?, ?, ?, 'tv', ?, ?, 500)`,
+    );
+    insertRec.run("rec-hand", profileId, "Garden Diary", null, "here");
+    insertRec.run("rec-tmdb", profileId, "Severance", 95396, "here");
+    const insertFriend = db.prepare(
+      "INSERT INTO contacts (id, profileId, name, friendProfileId) VALUES (?, ?, ?, NULL)",
+    );
+    insertFriend.run("friend-renamed", profileId, "Robin B.");
+    insertFriend.run("friend-elsewhere", otherProfileId, "Jordan");
+    const backupRec = (rec: Record<string, unknown>) => ({
+      profileId,
+      mediaType: "tv",
+      tmdbId: null,
+      createdAt: 500,
+      ...rec,
+    });
+    const payload = {
+      type: "mytv-backup-full",
+      backupFormat: BACKUP_FORMAT_VERSION,
+      exportedAt: 4000,
+      profiles: [],
+      recommendations: [
+        // The same recommendation under another id.
+        backupRec({ id: "rec-other", title: " garden diary ", notes: "backup" }),
+        // Another recommendation whose id is that of a different one here.
+        backupRec({ id: "rec-tmdb", title: "Pottery Notes", notes: "backup" }),
+      ],
+      contacts: [
+        // The same friend, from before it was renamed here.
+        { id: "friend-renamed", profileId, name: "Robin", friendProfileId: null },
+        // Another friend whose id is a friend's on another profile.
+        { id: "friend-elsewhere", profileId, name: "Alex", friendProfileId: null },
+      ],
+    };
+    const backup = { ...payload, integrityHash: computeIntegrityHash(payload) };
+
+    const response = await importBackup(baseUrl, profileId, { backup, strategy: "additive" });
+
+    assert.equal(response.status, 200, await response.clone().text());
+    const recs = db
+      .prepare("SELECT id, title, notes FROM recommendations WHERE profileId = ? ORDER BY title")
+      .all(profileId) as Array<{ id: string; title: string; notes: string }>;
+    assert.deepEqual(
+      recs.map(({ title, notes }) => ({ title, notes })),
+      [
+        { title: "Garden Diary", notes: "here" },
+        { title: "Pottery Notes", notes: "backup" },
+        { title: "Severance", notes: "here" },
+      ],
+    );
+    assert.equal(recs.find((rec) => rec.title === "Severance")!.id, "rec-tmdb");
+    const friends = db
+      .prepare("SELECT id, profileId, name FROM contacts WHERE profileId IN (?, ?) ORDER BY name")
+      .all(profileId, otherProfileId) as Array<{ id: string; profileId: string; name: string }>;
+    assert.deepEqual(
+      friends.map(({ profileId: owner, name }) => ({ owner, name })),
+      [
+        { owner: profileId, name: "Alex" },
+        { owner: otherProfileId, name: "Jordan" },
+        { owner: profileId, name: "Robin B." },
+      ],
+    );
+    assert.equal(friends.find((friend) => friend.name === "Jordan")!.id, "friend-elsewhere");
+  });
+});
+
 // The merge rules, shared with Flutter's device restore
 // (clients/flutter/test/backup_import_test.dart).
 const mergeFixture = JSON.parse(
@@ -767,6 +898,7 @@ function showsBackup(
   profileId: string,
   shows: Array<Record<string, unknown>>,
   sources: unknown[] = [],
+  contacts: unknown[] = [],
 ) {
   const payload = {
     type: "mytv-backup-all",
@@ -776,7 +908,7 @@ function showsBackup(
     shows,
     sources,
     recommendations: [],
-    contacts: [],
+    contacts,
   };
   return { ...payload, integrityHash: computeIntegrityHash(payload) };
 }
@@ -834,6 +966,33 @@ test("a merge matches a source whose name is not ASCII to the one here", async (
     assert.deepEqual(db.prepare("SELECT id FROM sources WHERE profileId = ?").all(profileId), [
       { id: "target-tele" },
     ]);
+  });
+});
+
+test("a profile merge matches a friend renamed here since the backup", async () => {
+  await withApp(async (baseUrl) => {
+    const profileId = await createProfile(baseUrl, "Merge Renamed Friend");
+    db.prepare(
+      "INSERT INTO contacts (id, profileId, name, friendProfileId) VALUES ('profile-friend-renamed', ?, 'Robin B.', NULL)",
+    ).run(profileId);
+    const backup = showsBackup(
+      profileId,
+      [],
+      [],
+      [
+        // The same friend, from before it was renamed here.
+        { id: "profile-friend-renamed", profileId, name: "Robin", friendProfileId: null },
+        { id: "profile-friend-new", profileId, name: "Alex", friendProfileId: null },
+      ],
+    );
+
+    const response = await importBackup(baseUrl, profileId, { backup, strategy: "additive" });
+
+    assert.equal(response.status, 200, await response.clone().text());
+    assert.deepEqual(
+      db.prepare("SELECT name FROM contacts WHERE profileId = ? ORDER BY name").all(profileId),
+      [{ name: "Alex" }, { name: "Robin B." }],
+    );
   });
 });
 

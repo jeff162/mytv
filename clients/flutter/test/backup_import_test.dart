@@ -364,7 +364,7 @@ void main() {
     expect(result.showsAdded, 2);
     expect(result.showsUpdated, 3);
     expect(result.sourcesAdded, 5);
-    expect(result.recommendationsAdded, 1);
+    expect(result.recommendationsAdded, 2);
     expect(result.friendsAdded, 1);
 
     final queued = await database.getQueuedOperations(profileId: profileId);
@@ -387,7 +387,7 @@ void main() {
     // are new or newer.
     expect(
       queued.where((op) => op.action == 'create').length,
-      2 + 5 + 1 + 1 + 5 + 3,
+      2 + 5 + 2 + 1 + 5 + 3,
     );
     for (final op in queued.where((op) => op.entityType == 'recommender')) {
       expect(op.createdAt, isNot(1000), reason: 'dated by the merge');
@@ -424,6 +424,41 @@ void main() {
       entityTypes: {'episode_mark'},
     );
     expect(marks, hasLength(3));
+  });
+
+  test('a friend renamed here since the backup is not added again', () async {
+    final profileId = 'renamed-${DateTime.now().microsecondsSinceEpoch}';
+    await database.upsertContact(
+      LocalContact(
+        id: 'friend-renamed-$profileId',
+        profileId: profileId,
+        name: 'Robin B.',
+        updatedAt: 1000,
+      ),
+    );
+
+    final result = await mergeBackupIntoProfile(
+      database: database,
+      profileId: profileId,
+      backup: {
+        'contacts': [
+          // The same friend, from before it was renamed here.
+          {
+            'id': 'friend-renamed-$profileId',
+            'name': 'Robin',
+            'updatedAt': 1000,
+          },
+          {'id': 'friend-new-$profileId', 'name': 'Alex', 'updatedAt': 1000},
+        ],
+      },
+    );
+
+    expect(result.friendsAdded, 1);
+    final names = [
+      for (final contact in await database.getContacts(profileId: profileId))
+        contact.name,
+    ]..sort();
+    expect(names, ['Alex', 'Robin B.']);
   });
 
   group('import as recommendations', () {
