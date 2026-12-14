@@ -18,6 +18,14 @@ test("a database from before the baseline is refused and left as it was", () => 
   assert.equal(db.pragma("user_version", { simple: true }), BASELINE_SCHEMA_VERSION - 1);
 });
 
+test("a database from a newer MyTV is refused and left as it was", () => {
+  const db = new Database(":memory:");
+  buildBaseSchema(db);
+  db.pragma(`user_version = ${LATEST_SCHEMA_VERSION + 1}`);
+  assert.throws(() => applyMigrations(db), /from a newer MyTV/);
+  assert.equal(db.pragma("user_version", { simple: true }), LATEST_SCHEMA_VERSION + 1);
+});
+
 // The tables, columns, keys, indexes and triggers, which a fresh install
 // and an upgraded database must agree on.
 function schemaShape(db: Database.Database) {

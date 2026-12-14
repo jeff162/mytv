@@ -64,6 +64,8 @@ import { buildShareCode } from "../services/share";
 import { computeIntegrityHash } from "../integrityHash";
 import { raiseSyncGeneration } from "../services/syncGenerations";
 import { deleteProfileRows } from "../services/profileDeletion";
+import { friendProfileIdFor } from "../friendLink";
+import { readSourceType } from "../sourceType";
 import { getSourceScopeId, HOUSEHOLD_SOURCE_SCOPE_ID, usesHouseholdSources } from "../sourceScope";
 import { dropHouseholdSourcesIfUnused } from "../services/householdSources";
 import { recordServerSyncOperation } from "../services/syncLog";
@@ -403,6 +405,15 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
   // profile. Branches early so the per-profile pipeline below
   // doesn't have to special-case the multi-profile shape.
   if (type === "mytv-backup-full") {
+    // Source rows use the household scope id where a profile id would go,
+    // so a profile with that id would own the household's sources. Profile
+    // creation refuses it; an edited backup could carry it.
+    if (
+      Array.isArray(backup.profiles) &&
+      backup.profiles.some((p: any) => p?.id === HOUSEHOLD_SOURCE_SCOPE_ID)
+    ) {
+      return res.status(400).json({ error: "This backup has a profile with a reserved id." });
+    }
     try {
       const result = importFullBackup(backup, strategy);
       if (strategy === "replace") compactDatabase();
@@ -682,10 +693,10 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
         // but it now means "owning profile" — so check field
         // presence (`in`) rather than truthiness to decide which
         // shape we're looking at.
-        const friendId =
-          "friendProfileId" in contact
-            ? (contact.friendProfileId ?? null)
-            : (contact.profileId ?? null);
+        const friendId = friendProfileIdFor(
+          req.profileId!,
+          "friendProfileId" in contact ? contact.friendProfileId : contact.profileId,
+        );
         const newContactId = crypto.randomUUID();
         if (contact.id) idsHere.contact.set(contact.id, newContactId);
         db.prepare(
@@ -839,7 +850,7 @@ function restoreSources(scopeId: string, sources: any[], strategy: string): void
       id,
       scopeId,
       src.name,
-      src.type,
+      readSourceType(src.type) ?? "streaming",
       src.isActive,
       src.networkName,
       remapSourceLink(src.aliasForSourceId, sourceIds),
@@ -1316,7 +1327,7 @@ function insertSourceRaw(s: any): void {
     s.id,
     s.profileId,
     s.name,
-    s.type,
+    readSourceType(s.type) ?? "streaming",
     s.isActive,
     s.networkName || null,
     s.aliasForSourceId || null,
@@ -1355,8 +1366,11 @@ function insertContactRaw(c: any): void {
   // Friend-id resolution disambiguates the v12+ format from the
   // legacy pre-v6 format where `profileId` meant the friend.
   const isLegacyFormat = !("friendProfileId" in c);
-  const friendId = isLegacyFormat ? (c.profileId ?? null) : (c.friendProfileId ?? null);
   const owningProfileId = isLegacyFormat ? null : (c.profileId ?? null);
+  const friendId = friendProfileIdFor(
+    owningProfileId,
+    isLegacyFormat ? c.profileId : c.friendProfileId,
+  );
   db.prepare(
     `
     INSERT OR REPLACE INTO contacts

@@ -502,6 +502,26 @@ test("a full-backup merge links restored sources to a same-named source already 
   });
 });
 
+test("a full backup with a profile whose id is the household scope's is refused", async () => {
+  await withApp(async (baseUrl) => {
+    const profileId = await createProfile(baseUrl, "Household Id");
+    const payload = {
+      type: "mytv-backup-full",
+      backupFormat: BACKUP_FORMAT_VERSION,
+      exportedAt: 1000,
+      profiles: [{ id: "__household__", name: "Edited" }],
+    };
+    const backup = { ...payload, integrityHash: computeIntegrityHash(payload) };
+
+    for (const strategy of ["additive", "replace"]) {
+      const response = await importBackup(baseUrl, profileId, { backup, strategy });
+      assert.equal(response.status, 400, await response.clone().text());
+    }
+    assert.equal(db.prepare("SELECT 1 FROM profiles WHERE id = '__household__'").get(), undefined);
+    assert.ok(db.prepare("SELECT 1 FROM profiles WHERE id = ?").get(profileId));
+  });
+});
+
 test("a full-backup merge matches shows with no TMDB id and replaces no other show", async () => {
   await withApp(async (baseUrl) => {
     const profileId = await createProfile(baseUrl, "Hand-Entered Full Merge");
@@ -992,6 +1012,78 @@ test("a profile merge matches a friend renamed here since the backup", async () 
     assert.deepEqual(
       db.prepare("SELECT name FROM contacts WHERE profileId = ? ORDER BY name").all(profileId),
       [{ name: "Alex" }, { name: "Robin B." }],
+    );
+  });
+});
+
+test("a restored friend linked to its own profile is kept by name alone", async () => {
+  await withApp(async (baseUrl) => {
+    const profileId = await createProfile(baseUrl, "Restore Self Friend");
+    const friend = { profileId, name: "Me", friendProfileId: profileId };
+    const profileResponse = await importBackup(baseUrl, profileId, {
+      backup: showsBackup(profileId, [], [], [{ id: "self-profile-restore", ...friend }]),
+      strategy: "additive",
+    });
+    assert.equal(profileResponse.status, 200, await profileResponse.clone().text());
+
+    const payload = {
+      type: "mytv-backup-full",
+      backupFormat: BACKUP_FORMAT_VERSION,
+      exportedAt: 1000,
+      profiles: [],
+      contacts: [{ id: "self-full-restore", ...friend, name: "Myself" }],
+    };
+    const fullResponse = await importBackup(baseUrl, profileId, {
+      backup: { ...payload, integrityHash: computeIntegrityHash(payload) },
+      strategy: "additive",
+    });
+    assert.equal(fullResponse.status, 200, await fullResponse.clone().text());
+
+    assert.deepEqual(
+      db
+        .prepare("SELECT name, friendProfileId FROM contacts WHERE profileId = ? ORDER BY name")
+        .all(profileId),
+      [
+        { name: "Me", friendProfileId: null },
+        { name: "Myself", friendProfileId: null },
+      ],
+    );
+  });
+});
+
+test("a restored source with an unknown type is restored as streaming", async () => {
+  await withApp(async (baseUrl) => {
+    const profileId = await createProfile(baseUrl, "Restore Source Type");
+    const source = { isActive: 1, updatedAt: 1000 };
+    const profileResponse = await importBackup(baseUrl, profileId, {
+      backup: showsBackup(
+        profileId,
+        [],
+        [{ ...source, id: "src-p", name: "Cable", type: "cable" }],
+      ),
+      strategy: "additive",
+    });
+    assert.equal(profileResponse.status, 200, await profileResponse.clone().text());
+
+    const payload = {
+      type: "mytv-backup-full",
+      backupFormat: BACKUP_FORMAT_VERSION,
+      exportedAt: 1000,
+      profiles: [],
+      sources: [{ ...source, id: "src-untyped-full", profileId, name: "Satellite" }],
+    };
+    const fullResponse = await importBackup(baseUrl, profileId, {
+      backup: { ...payload, integrityHash: computeIntegrityHash(payload) },
+      strategy: "additive",
+    });
+    assert.equal(fullResponse.status, 200, await fullResponse.clone().text());
+
+    assert.deepEqual(
+      db.prepare("SELECT name, type FROM sources WHERE profileId = ? ORDER BY name").all(profileId),
+      [
+        { name: "Cable", type: "streaming" },
+        { name: "Satellite", type: "streaming" },
+      ],
     );
   });
 });

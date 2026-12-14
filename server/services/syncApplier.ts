@@ -37,6 +37,8 @@ import {
 import { insertRecommender } from "./recommenders";
 import { episodeMarkId, readEpisodeMark, specialsWatched } from "../../src/lib/episodeMarks";
 import { isRecommenderParentKind } from "../../src/lib/recommenders";
+import { friendProfileIdFor } from "../friendLink";
+import { readSourceType } from "../sourceType";
 import { clearSyncTombstone, isStaleAgainstTombstone, recordSyncTombstone } from "./syncTombstones";
 import {
   clearFieldEdits,
@@ -410,6 +412,14 @@ function applySourceOperation(
     if (operationIsStaleAgainstTombstone(operation, context, id, scopeId)) {
       return { status: "skipped", reason: "stale source update after delete" };
     }
+    // Both columns are required, so writing either as null would throw and
+    // stop the rest of the push.
+    if (Object.hasOwn(updates, "name") && updates.name == null) {
+      return { status: "skipped", reason: "missing source name" };
+    }
+    if (Object.hasOwn(updates, "type") && !readSourceType(updates.type)) {
+      return { status: "skipped", reason: "invalid source type" };
+    }
     // Everything it would write is already there, so it is applied as is.
     if (existingSource && changedGroups.length === 0 && hasSourceField(payload)) {
       return { status: "applied", canonicalPayload: sourcePayload(id, scopeId) };
@@ -452,7 +462,8 @@ function applySourceOperation(
     if (operationIsStaleAgainstTombstone(operation, context, id, scopeId)) {
       return { status: "skipped", reason: "stale source create after delete" };
     }
-    const sourceType = normalizeSourceType(payload.type);
+    const sourceType = readSourceType(payload.type);
+    if (!sourceType) return { status: "skipped", reason: "invalid source type" };
     const isActive = normalizeSourceActive(payload.isActive);
     const trimmedName = payload.name.trim();
     if (!trimmedName) {
@@ -826,6 +837,9 @@ function applyContactOperation(
       typeof payload.name === "string" ? { ...payload, name: payload.name.trim() } : payload,
       CONTACT_UPDATABLE_COLUMNS,
     );
+    if (Object.hasOwn(updates, "friendProfileId")) {
+      updates.friendProfileId = friendProfileIdFor(context.profileId, updates.friendProfileId);
+    }
     if (Object.keys(updates).length === 0) {
       return { status: "skipped", reason: "no supported contact updates" };
     }
@@ -857,7 +871,7 @@ function applyContactOperation(
       id,
       context.profileId,
       payload.name.trim(),
-      nullableString(payload.friendProfileId),
+      friendProfileIdFor(context.profileId, payload.friendProfileId),
       incomingUpdatedAt,
     );
     clearOperationTombstone(operation, context, id, context.profileId);
@@ -1180,10 +1194,6 @@ function parseJsonPayload(value: unknown): unknown {
   } catch {
     return value;
   }
-}
-
-function normalizeSourceType(value: string): SourceRow["type"] {
-  return value === "ota" ? "ota" : "streaming";
 }
 
 function normalizeSourceActive(value: unknown): SourceRow["isActive"] {

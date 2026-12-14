@@ -239,6 +239,39 @@ test("applies source updates with boolean payload values", () => {
   assert.equal(row?.updatedAt, 1782043200000);
 });
 
+test("a synced source with no name or an unknown type is skipped", () => {
+  db.prepare(
+    "INSERT INTO sources (id, profileId, name, type, isActive, updatedAt) VALUES ('source-typed', 'profile-1', 'Typed', 'ota', 1, 1000)",
+  ).run();
+  const apply = (action: "create" | "update", id: string, fields: Record<string, unknown>) =>
+    applySyncOperation(
+      {
+        operationId: `op-${id}-${JSON.stringify(fields)}`,
+        profileId: "profile-1",
+        deviceId: "device-1",
+        entityType: "source",
+        entityId: id,
+        action,
+        payload: { id, updatedAt: 2000, ...fields },
+        createdAt: 2000,
+      },
+      { profileId: "profile-1" },
+    );
+
+  assert.deepEqual(apply("create", "source-cable", { name: "Cable", type: "cable" }), {
+    status: "skipped",
+    reason: "invalid source type",
+  });
+  assert.equal(db.prepare("SELECT 1 FROM sources WHERE id = 'source-cable'").get(), undefined);
+  assert.equal(apply("update", "source-typed", { type: null }).reason, "invalid source type");
+  assert.equal(apply("update", "source-typed", { type: "cable" }).reason, "invalid source type");
+  assert.equal(apply("update", "source-typed", { name: "  " }).reason, "missing source name");
+  assert.deepEqual(db.prepare("SELECT name, type FROM sources WHERE id = 'source-typed'").get(), {
+    name: "Typed",
+    type: "ota",
+  });
+});
+
 test("skips stale source availability version updates", () => {
   db.prepare(
     `
@@ -743,6 +776,35 @@ test("skips stale contact updates and preserves newer local data", () => {
   assert.equal(row?.name, "Local name");
   assert.equal(row?.friendProfileId, "friend-local");
   assert.equal(row?.updatedAt, 1782043200000);
+});
+
+test("a synced friend linked to its own profile is kept by name alone", () => {
+  const apply = (action: "create" | "update", friendProfileId: string, createdAt: number) =>
+    applySyncOperation(
+      {
+        operationId: `op-self-friend-${action}`,
+        profileId: "profile-1",
+        deviceId: "device-1",
+        entityType: "contact",
+        entityId: "self-friend",
+        action,
+        payload: { id: "self-friend", name: "Me", friendProfileId, updatedAt: createdAt },
+        createdAt,
+      },
+      { profileId: "profile-1" },
+    );
+  const link = () =>
+    (
+      db.prepare("SELECT friendProfileId FROM contacts WHERE id = 'self-friend'").get() as {
+        friendProfileId: string | null;
+      }
+    ).friendProfileId;
+
+  assert.equal(apply("create", "profile-1", 1000).status, "applied");
+  assert.equal(link(), null);
+  db.prepare("UPDATE contacts SET friendProfileId = 'pat-profile' WHERE id = 'self-friend'").run();
+  assert.equal(apply("update", "profile-1", 2000).status, "applied");
+  assert.equal(link(), null);
 });
 
 test("recommendation sync operations round-trip create, update, and delete", () => {

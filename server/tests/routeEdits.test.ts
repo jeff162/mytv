@@ -886,6 +886,35 @@ test("a web source edit from a version changed since is refused; the changes els
   }
 });
 
+test("a source route refuses a type that is not streaming or ota", async () => {
+  db.prepare(
+    "INSERT INTO sources (id, profileId, name, type, isActive, updatedAt) VALUES ('src-typed', 'primary-user', 'Antenna', 'ota', 1, 1000)",
+  ).run();
+  const { server, baseUrl } = await startApp([sourcesRoutes]);
+  const send = (method: string, url: string, body: Record<string, unknown>) =>
+    fetch(`${baseUrl}${url}`, {
+      method,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  try {
+    for (const type of [undefined, "cable"]) {
+      const created = await send("POST", "/api/sources", { name: "Cable Box", type });
+      assert.equal(created.status, 400);
+    }
+    assert.equal(db.prepare("SELECT 1 FROM sources WHERE name = 'Cable Box'").get(), undefined);
+    const edited = await send("PATCH", "/api/sources/src-typed", { type: "cable" });
+    assert.equal(edited.status, 400);
+    assert.deepEqual(db.prepare("SELECT type FROM sources WHERE id = 'src-typed'").get(), {
+      type: "ota",
+    });
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
 test("a source suspended elsewhere since is no conflict for another suspend", async () => {
   db.exec("DELETE FROM sources");
   db.prepare(
@@ -1195,6 +1224,45 @@ test("contact creation requires a name", async () => {
     }
     const count = db.prepare("SELECT COUNT(*) AS count FROM contacts").get() as { count: number };
     assert.equal(count.count, 0);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("a profile cannot add or edit itself as its own friend", async () => {
+  const { server, baseUrl } = await startApp([contactsRoutes]);
+  try {
+    const headers = { "content-type": "application/json", "x-profile-id": "self-friend" };
+    const createSelf = await fetch(`${baseUrl}/api/contacts`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ name: "Me", friendProfileId: " self-friend " }),
+    });
+    assert.equal(createSelf.status, 400);
+    assert.equal(
+      db.prepare("SELECT 1 FROM contacts WHERE profileId = 'self-friend'").get(),
+      undefined,
+    );
+
+    const created = (await (
+      await fetch(`${baseUrl}/api/contacts`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ name: "Pat", friendProfileId: "pat-profile" }),
+      })
+    ).json()) as { id: string };
+    const patchSelf = await fetch(`${baseUrl}/api/contacts/${created.id}`, {
+      method: "PATCH",
+      headers,
+      body: JSON.stringify({ friendProfileId: "self-friend" }),
+    });
+    assert.equal(patchSelf.status, 400);
+    assert.deepEqual(
+      db.prepare("SELECT friendProfileId FROM contacts WHERE id = ?").get(created.id),
+      { friendProfileId: "pat-profile" },
+    );
   } finally {
     await new Promise<void>((resolve, reject) =>
       server.close((error) => (error ? reject(error) : resolve())),

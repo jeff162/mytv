@@ -510,6 +510,15 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
     );
   }
 
+  // A newer MyTV has upgraded this database, and this one does not know
+  // its tables: writing to them could lose what the newer one stored.
+  if (version > LATEST_SCHEMA_VERSION) {
+    throw new Error(
+      `[DB] This database is at schema version ${version}, from a newer MyTV than this one ` +
+        `(${LATEST_SCHEMA_VERSION}). Install that version or newer to use it.`,
+    );
+  }
+
   const ceiling = targetVersion ?? LATEST_SCHEMA_VERSION;
   if (ceiling < BASELINE_SCHEMA_VERSION || ceiling > LATEST_SCHEMA_VERSION) {
     throw new Error(

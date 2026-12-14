@@ -28,6 +28,7 @@ import { getSourceScopeId } from "../sourceScope";
 import { recordServerSyncOperation } from "../services/syncLog";
 import { listSources, sourceSyncPayload } from "../services/profileSnapshot";
 import { findInvalidTimestampField } from "../timestamps";
+import { readSourceType, SOURCE_TYPES } from "../sourceType";
 import {
   changedSourceGroups,
   readSourceBaseVersions,
@@ -38,6 +39,8 @@ import {
 } from "../../src/lib/sourceVersions";
 
 const router = apiRouter();
+
+const SOURCE_TYPE_REQUIRED = `Source type must be ${SOURCE_TYPES.join(" or ")}.`;
 
 router.get("/api/sources", authMiddleware, (req: AuthedRequest, res) => {
   try {
@@ -63,6 +66,7 @@ router.post("/api/sources", authMiddleware, (req: AuthedRequest, res) => {
     const scopeId = getSourceScopeId(req.profileId);
     const trimmedName = String(name || "").trim();
     if (!trimmedName) return res.status(400).json({ error: "Source name is required." });
+    if (!readSourceType(type)) return res.status(400).json({ error: SOURCE_TYPE_REQUIRED });
 
     // The same create arriving again from an offline replay is answered with
     // the row it made, rather than refused for its own name.
@@ -172,6 +176,9 @@ router.patch("/api/sources/:id", authMiddleware, (req: AuthedRequest, res) => {
 
   const scopeId = getSourceScopeId(req.profileId);
 
+  if (updates.type !== undefined && !readSourceType(updates.type)) {
+    return res.status(400).json({ error: SOURCE_TYPE_REQUIRED });
+  }
   if (updates.name !== undefined) {
     const name = typeof updates.name === "string" ? updates.name.trim() : "";
     if (!name) return res.status(400).json({ error: "Source name is required." });

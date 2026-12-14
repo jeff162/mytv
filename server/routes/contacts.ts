@@ -11,6 +11,8 @@ import type { ContactRow } from "../db/types";
 import { buildUpdateClause, CONTACT_UPDATABLE_COLUMNS } from "../updateClause";
 import { recordServerSyncOperation } from "../services/syncLog";
 import { listContacts } from "../services/profileSnapshot";
+import { readFriendProfileId } from "../friendLink";
+import { SHARED_MESSAGES } from "../../src/lib/sharedMessages";
 import {
   editedFields,
   fieldEditTimes,
@@ -54,8 +56,10 @@ router.post("/api/contacts", authMiddleware, (req: AuthedRequest, res) => {
     return res.status(400).json({ error: "Contact name is required." });
   }
   const name = rawName.trim();
-  const friendId =
-    typeof friendProfileId === "string" && friendProfileId.trim() ? friendProfileId.trim() : null;
+  const friendId = readFriendProfileId(friendProfileId);
+  if (friendId === activeProfileId) {
+    return res.status(400).json({ error: SHARED_MESSAGES.friendSelf });
+  }
   const id = typeof requestedId === "string" && requestedId ? requestedId : crypto.randomUUID();
   // The same create arriving again from an offline replay changes nothing.
   if (selectContactForSync(id, activeProfileId)) {
@@ -95,10 +99,10 @@ router.patch("/api/contacts/:id", authMiddleware, (req: AuthedRequest, res) => {
     updates.name = typeof payload.name === "string" ? payload.name.trim() : payload.name;
   }
   if (payload.friendProfileId !== undefined) {
-    updates.friendProfileId =
-      typeof payload.friendProfileId === "string" && payload.friendProfileId.trim()
-        ? payload.friendProfileId.trim()
-        : null;
+    updates.friendProfileId = readFriendProfileId(payload.friendProfileId);
+    if (updates.friendProfileId === activeProfileId) {
+      return res.status(400).json({ error: SHARED_MESSAGES.friendSelf });
+    }
   }
 
   if (!selectContactForSync(req.params.id, activeProfileId)) {

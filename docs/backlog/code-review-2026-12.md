@@ -23,16 +23,10 @@ check its report gives before it is worth fixing.
 - **Smaller.**
   - Source names are unique per scope only where the routes check; Replace, full import and the toggle
     copy don't.
-  - "No profile is its own friend" is enforced only by the migration that cleaned it up.
-  - `POST /api/sources` stores `type` raw while sync normalizes it.
   - Accept builds the show's sync payload by hand, a third copy that already differs from the shared
     serializers; and the merge-import show insert has no fallback for a missing `createdAt`.
   - Five hand-written `INSERT INTO shows` with different column lists (sources and recommendations
     likewise); a new column needs adding in each.
-  - A server database newer than the code is not refused; `applyMigrations` skips it.
-  - Backup restore (both the full and the per-profile path in `dataIO.ts`) does not refuse the
-    `__household__` scope id as a profile id, so an edited backup can make a profile whose id is the
-    household source list's. The API paths refuse that id.
 
 ## 4. Flutter
 
