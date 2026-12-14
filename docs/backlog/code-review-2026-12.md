@@ -1,13 +1,13 @@
 # Code review findings, December 2026
 
-Six reviews of the whole codebase ran before the repository goes public. Each looked at one question:
+Six review criteria:
 
 1. Does the code do what `architecture.md` and `decisions.md` say?
 2. Where one place solved a problem carefully, do its siblings?
 3. Does the code follow the documented guidelines?
 4. Do the web app and the Flutter app agree?
 5. Does every sync scenario hold on every client, including interruptions?
-6. Security, against the trust model, before going public.
+6. Security, against the trust model
 
 This file is the work that came out of them, grouped by how much it matters and roughly in the order
 to do it. Duplicate findings are merged. Each item names the code by file and function rather than by
