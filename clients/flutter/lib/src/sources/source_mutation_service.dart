@@ -60,36 +60,38 @@ class SourceMutationService {
       'updatedAt': now,
     };
 
-    await database.upsertSource(
-      LocalSource(
-        id: sourceId,
-        profileId: profileId,
-        name: name,
-        type: type,
-        isActive: true,
-        networkName: networkName,
-        aliasForSourceId: normalizedAliasForSourceId,
-        providedBySourceId: normalizedProvidedBySourceId,
-        suspendedAt: suspendedAt,
-        detailsVersion: 1,
-        availabilityVersion: 1,
-        relationshipVersion: 1,
-        updatedAt: now,
-        rawJson: jsonEncode(payload),
-      ),
-    );
+    await database.transaction(() async {
+      await database.upsertSource(
+        LocalSource(
+          id: sourceId,
+          profileId: profileId,
+          name: name,
+          type: type,
+          isActive: true,
+          networkName: networkName,
+          aliasForSourceId: normalizedAliasForSourceId,
+          providedBySourceId: normalizedProvidedBySourceId,
+          suspendedAt: suspendedAt,
+          detailsVersion: 1,
+          availabilityVersion: 1,
+          relationshipVersion: 1,
+          updatedAt: now,
+          rawJson: jsonEncode(payload),
+        ),
+      );
 
-    await database.enqueueOperation(
-      LocalSyncQueueItem(
-        operationId: operationId,
-        profileId: profileId,
-        entityType: 'source',
-        entityId: sourceId,
-        action: 'create',
-        payloadJson: jsonEncode(payload),
-        createdAt: now,
-      ),
-    );
+      await database.enqueueOperation(
+        LocalSyncQueueItem(
+          operationId: operationId,
+          profileId: profileId,
+          entityType: 'source',
+          entityId: sourceId,
+          action: 'create',
+          payloadJson: jsonEncode(payload),
+          createdAt: now,
+        ),
+      );
+    });
   }
 
   Future<void> updateSource(
@@ -174,55 +176,59 @@ class SourceMutationService {
       'updatedAt': now,
     };
 
-    await database.upsertSource(
-      LocalSource(
-        id: source.id,
-        profileId: source.profileId,
-        name: name,
-        type: type,
-        isActive: isActive,
-        networkName: networkName,
-        aliasForSourceId: normalizedAliasForSourceId,
-        providedBySourceId: normalizedProvidedBySourceId,
-        suspendedAt: suspendedAt,
-        detailsVersion: nextDetailsVersion,
-        availabilityVersion: nextAvailabilityVersion,
-        relationshipVersion: nextRelationshipVersion,
-        updatedAt: now,
-        rawJson: jsonEncode(payload),
-      ),
-    );
+    await database.transaction(() async {
+      await database.upsertSource(
+        LocalSource(
+          id: source.id,
+          profileId: source.profileId,
+          name: name,
+          type: type,
+          isActive: isActive,
+          networkName: networkName,
+          aliasForSourceId: normalizedAliasForSourceId,
+          providedBySourceId: normalizedProvidedBySourceId,
+          suspendedAt: suspendedAt,
+          detailsVersion: nextDetailsVersion,
+          availabilityVersion: nextAvailabilityVersion,
+          relationshipVersion: nextRelationshipVersion,
+          updatedAt: now,
+          rawJson: jsonEncode(payload),
+        ),
+      );
 
-    await database.enqueueOperation(
-      LocalSyncQueueItem(
-        operationId: _uuid.v4(),
-        profileId: source.profileId,
-        entityType: 'source',
-        entityId: source.id,
-        action: 'update',
-        payloadJson: jsonEncode(operation),
-        createdAt: now,
-      ),
-    );
+      await database.enqueueOperation(
+        LocalSyncQueueItem(
+          operationId: _uuid.v4(),
+          profileId: source.profileId,
+          entityType: 'source',
+          entityId: source.id,
+          action: 'update',
+          payloadJson: jsonEncode(operation),
+          createdAt: now,
+        ),
+      );
+    });
   }
 
   Future<void> deleteSource(LocalSource source) async {
     final now = DateTime.now().millisecondsSinceEpoch;
-    await database.deleteEntity(table: 'sources', id: source.id);
-    await database.enqueueOperation(
-      LocalSyncQueueItem(
-        operationId: _uuid.v4(),
-        profileId: source.profileId,
-        entityType: 'source',
-        entityId: source.id,
-        action: 'delete',
-        payloadJson: jsonEncode({
-          'id': source.id,
-          'profileId': source.profileId,
-          'updatedAt': now,
-        }),
-        createdAt: now,
-      ),
-    );
+    await database.transaction(() async {
+      await database.deleteEntity(table: 'sources', id: source.id);
+      await database.enqueueOperation(
+        LocalSyncQueueItem(
+          operationId: _uuid.v4(),
+          profileId: source.profileId,
+          entityType: 'source',
+          entityId: source.id,
+          action: 'delete',
+          payloadJson: jsonEncode({
+            'id': source.id,
+            'profileId': source.profileId,
+            'updatedAt': now,
+          }),
+          createdAt: now,
+        ),
+      );
+    });
   }
 }

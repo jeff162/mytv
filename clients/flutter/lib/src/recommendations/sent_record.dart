@@ -63,32 +63,34 @@ class SentRecordService {
   }) async {
     final sentAt = DateTime.now().millisecondsSinceEpoch;
     final rows = <LocalSentRecommendation>[];
-    for (final friendProfileId in friendProfileIds.toSet()) {
-      for (final show in shows) {
-        final row = LocalSentRecommendation(
-          id: _uuid.v4(),
-          profileId: profileId,
-          friendProfileId: friendProfileId,
-          title: show.title,
-          sentAt: sentAt,
-          mediaType: show.mediaType,
-          tmdbId: show.tmdbId,
-        );
-        await database.insertSentRecommendation(row);
-        await database.enqueueOperation(
-          LocalSyncQueueItem(
-            operationId: _uuid.v4(),
+    await database.transaction(() async {
+      for (final friendProfileId in friendProfileIds.toSet()) {
+        for (final show in shows) {
+          final row = LocalSentRecommendation(
+            id: _uuid.v4(),
             profileId: profileId,
-            entityType: 'sent',
-            entityId: row.id,
-            action: 'create',
-            payloadJson: jsonEncode(row.toRow()),
-            createdAt: sentAt,
-          ),
-        );
-        rows.add(row);
+            friendProfileId: friendProfileId,
+            title: show.title,
+            sentAt: sentAt,
+            mediaType: show.mediaType,
+            tmdbId: show.tmdbId,
+          );
+          await database.insertSentRecommendation(row);
+          await database.enqueueOperation(
+            LocalSyncQueueItem(
+              operationId: _uuid.v4(),
+              profileId: profileId,
+              entityType: 'sent',
+              entityId: row.id,
+              action: 'create',
+              payloadJson: jsonEncode(row.toRow()),
+              createdAt: sentAt,
+            ),
+          );
+          rows.add(row);
+        }
       }
-    }
+    });
     return rows;
   }
 }

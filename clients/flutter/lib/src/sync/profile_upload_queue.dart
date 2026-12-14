@@ -41,30 +41,36 @@ Future<void> requeueProfileForUpload(
     );
   }
 
-  for (final show in await database.getShows(profileId: profileId)) {
-    await enqueue('show', show.id, showCreatePayload(show));
-    await marks.requeueForShow(profileId: profileId, showId: show.id, at: now);
-  }
-  for (final rec in await database.getRecommendations(profileId: profileId)) {
-    await enqueue('recommendation', rec.id, recommendationCreatePayload(rec));
-  }
-  for (final contact in await database.getContacts(profileId: profileId)) {
-    await enqueue('contact', contact.id, contactCreatePayload(contact));
-  }
-  // After the friends they link to.
-  final recommenders = RecommenderRows(database: database, uuid: uuid);
-  final parents = {
-    for (final row in await database.getRecommenders(profileId: profileId))
-      (row.parentKind, row.parentId),
-  };
-  for (final (parentKind, parentId) in parents) {
-    await recommenders.requeueForParent(
-      profileId: profileId,
-      parentKind: parentKind,
-      parentId: parentId,
-      at: now,
-    );
-  }
+  await database.transaction(() async {
+    for (final show in await database.getShows(profileId: profileId)) {
+      await enqueue('show', show.id, showCreatePayload(show));
+      await marks.requeueForShow(
+        profileId: profileId,
+        showId: show.id,
+        at: now,
+      );
+    }
+    for (final rec in await database.getRecommendations(profileId: profileId)) {
+      await enqueue('recommendation', rec.id, recommendationCreatePayload(rec));
+    }
+    for (final contact in await database.getContacts(profileId: profileId)) {
+      await enqueue('contact', contact.id, contactCreatePayload(contact));
+    }
+    // After the friends they link to.
+    final recommenders = RecommenderRows(database: database, uuid: uuid);
+    final parents = {
+      for (final row in await database.getRecommenders(profileId: profileId))
+        (row.parentKind, row.parentId),
+    };
+    for (final (parentKind, parentId) in parents) {
+      await recommenders.requeueForParent(
+        profileId: profileId,
+        parentKind: parentKind,
+        parentId: parentId,
+        at: now,
+      );
+    }
+  });
 }
 
 /// A create of this device's whole row from [table], as stored, or null

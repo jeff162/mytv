@@ -277,7 +277,9 @@ class LocalSyncService {
   /// the server will now accept (see `sync_collisions.dart`), sent on the
   /// next sync. Does nothing when nothing is held for it any more (a sync
   /// released it while the user was deciding).
-  Future<void> keepThisDevicesVersion(HeldRow row) async {
+  Future<void> keepThisDevicesVersion(
+    HeldRow row,
+  ) => database.transaction(() async {
     final held = await _heldFor(row);
     final table = _tableForEntityType(row.entityType);
     if (held.isEmpty || table == null) return;
@@ -337,7 +339,7 @@ class LocalSyncService {
         at: at + 1,
       );
     }
-  }
+  });
 
   /// "Use server's version" for [row]: its held changes are dropped and the
   /// server's version goes on this device. Does nothing when nothing is

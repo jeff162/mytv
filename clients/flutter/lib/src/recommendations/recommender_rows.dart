@@ -123,19 +123,21 @@ class RecommenderRows {
       name: rowName,
       createdAt: createdAt ?? now,
     );
-    if (!await database.insertRecommender(row)) return null;
-    await database.enqueueOperation(
-      LocalSyncQueueItem(
-        operationId: _uuid.v4(),
-        profileId: profileId,
-        entityType: 'recommender',
-        entityId: row.id,
-        action: 'create',
-        payloadJson: jsonEncode(row.toRow()),
-        createdAt: changedAt ?? now,
-      ),
-    );
-    return row;
+    return database.transaction(() async {
+      if (!await database.insertRecommender(row)) return null;
+      await database.enqueueOperation(
+        LocalSyncQueueItem(
+          operationId: _uuid.v4(),
+          profileId: profileId,
+          entityType: 'recommender',
+          entityId: row.id,
+          action: 'create',
+          payloadJson: jsonEncode(row.toRow()),
+          createdAt: changedAt ?? now,
+        ),
+      );
+      return row;
+    });
   }
 
   /// Queues a parent's rows again, for a server that lost them with the
@@ -170,18 +172,20 @@ class RecommenderRows {
   /// Removes [row] and queues the delete.
   Future<void> remove(LocalRecommender row, {int? changedAt}) async {
     final now = changedAt ?? DateTime.now().millisecondsSinceEpoch;
-    await database.deleteEntity(table: 'recommenders', id: row.id);
-    await database.enqueueOperation(
-      LocalSyncQueueItem(
-        operationId: _uuid.v4(),
-        profileId: row.profileId,
-        entityType: 'recommender',
-        entityId: row.id,
-        action: 'delete',
-        payloadJson: jsonEncode({'id': row.id, 'profileId': row.profileId}),
-        createdAt: now,
-      ),
-    );
+    await database.transaction(() async {
+      await database.deleteEntity(table: 'recommenders', id: row.id);
+      await database.enqueueOperation(
+        LocalSyncQueueItem(
+          operationId: _uuid.v4(),
+          profileId: row.profileId,
+          entityType: 'recommender',
+          entityId: row.id,
+          action: 'delete',
+          payloadJson: jsonEncode({'id': row.id, 'profileId': row.profileId}),
+          createdAt: now,
+        ),
+      );
+    });
   }
 
   /// Makes a parent's rows the people in [entries], as the "Recommended
@@ -206,23 +210,25 @@ class RecommenderRows {
           )] =
           resolved;
     }
-    final current = await database.getRecommenders(
-      profileId: profileId,
-      parentKind: parentKind,
-      parentId: parentId,
-    );
-    for (final row in current) {
-      if (wanted.remove(row.id) == null) await remove(row);
-    }
-    for (final entry in wanted.values) {
-      await add(
+    await database.transaction(() async {
+      final current = await database.getRecommenders(
         profileId: profileId,
         parentKind: parentKind,
         parentId: parentId,
-        contactId: entry.contactId,
-        name: entry.name,
       );
-    }
+      for (final row in current) {
+        if (wanted.remove(row.id) == null) await remove(row);
+      }
+      for (final entry in wanted.values) {
+        await add(
+          profileId: profileId,
+          parentKind: parentKind,
+          parentId: parentId,
+          contactId: entry.contactId,
+          name: entry.name,
+        );
+      }
+    });
   }
 
   /// Links [rows] to the friend [contactId], or with null keeps each as the
@@ -248,17 +254,19 @@ class RecommenderRows {
       );
       if (newId == row.id) continue;
       final now = DateTime.now().millisecondsSinceEpoch;
-      await remove(row, changedAt: now);
-      // After the remove, so a row going back to an id it had before is
-      // newer than the remove the server recorded.
-      await add(
-        profileId: row.profileId,
-        parentKind: row.parentKind,
-        parentId: row.parentId,
-        contactId: resolved.contactId,
-        name: resolved.name,
-        changedAt: now + 1,
-      );
+      await database.transaction(() async {
+        await remove(row, changedAt: now);
+        // After the remove, so a row going back to an id it had before is
+        // newer than the remove the server recorded.
+        await add(
+          profileId: row.profileId,
+          parentKind: row.parentKind,
+          parentId: row.parentId,
+          contactId: resolved.contactId,
+          name: resolved.name,
+          changedAt: now + 1,
+        );
+      });
     }
   }
 
@@ -290,19 +298,21 @@ class RecommenderRows {
     required String toKind,
     required String toId,
   }) async {
-    final rows = await database.getRecommenders(
-      profileId: profileId,
-      parentKind: fromKind,
-      parentId: fromId,
-    );
-    for (final row in rows) {
-      await add(
+    await database.transaction(() async {
+      final rows = await database.getRecommenders(
         profileId: profileId,
-        parentKind: toKind,
-        parentId: toId,
-        contactId: row.contactId,
-        name: row.name,
+        parentKind: fromKind,
+        parentId: fromId,
       );
-    }
+      for (final row in rows) {
+        await add(
+          profileId: profileId,
+          parentKind: toKind,
+          parentId: toId,
+          contactId: row.contactId,
+          name: row.name,
+        );
+      }
+    });
   }
 }

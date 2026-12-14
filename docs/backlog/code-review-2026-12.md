@@ -20,14 +20,12 @@ check its report gives before it is worth fixing.
 
 ## 4. Flutter
 
-- **A change and its queue entry are not written together.** `storeLocalEdit` makes a show edit atomic,
-  but show create and delete, sources, contacts, recommendations (Accept is four steps), recommender
-  rows, sent records, share import and `queueProfileForUpload` write the row and then queue it. Killed
-  in between, a create never syncs and a delete comes back.
 - **Edits that start from the caller's copy.** `ContactMutationService.updateContact` writes the copy
-  the friend sheet loaded, so a link pulled while the sheet was open is undone locally;
-  `ShowMutationService._storedShow` is the pattern. When the show was deleted meanwhile, `_storedShow`
-  falls back to the caller's copy and brings the row back.
+  the friend sheet loaded, so a link pulled while the sheet was open is undone locally. When the show
+  was deleted meanwhile, `ShowMutationService._storedShow` falls back to the caller's copy and brings
+  the row back. Approach: work out what changed by comparing against the caller's copy, write it onto
+  the stored row, and drop the edit when the row is gone. Read and write inside a
+  `LocalDatabase.transaction`.
 
 ## 5. Guards and tests
 

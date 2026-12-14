@@ -493,7 +493,7 @@ class SessionBootstrapService {
   static Future<AppProfile?> keepOnDeviceOnly(
     LocalDatabase database,
     String profileId,
-  ) async {
+  ) => database.transaction(() async {
     final serverProfiles = _parseProfiles(
       await database.getSetting(_serverProfilesKey),
     );
@@ -522,7 +522,7 @@ class SessionBootstrapService {
     );
     await requeueProfileForUpload(database, profileId);
     return profile.withPrivate(true);
-  }
+  });
 
   static Set<String> _deviceOnlyIds(
     List<AppProfile> localProfiles,
@@ -825,31 +825,33 @@ class SessionBootstrapService {
     int? at,
   }) async {
     final now = at ?? DateTime.now().millisecondsSinceEpoch;
-    final serverProfiles = _parseProfiles(
-      await database.getSetting(_serverProfilesKey),
-    );
-    await database.setSetting(
-      key: _serverProfilesKey,
-      value: jsonEncode([
-        for (final cached in serverProfiles)
-          (cached.id == updated.id ? updated : cached).toJson(),
-      ]),
-    );
-    await database.enqueueOperation(
-      LocalSyncQueueItem(
-        operationId: _uuid.v4(),
-        profileId: updated.id,
-        entityType: 'profile',
-        entityId: updated.id,
-        action: 'update',
-        payloadJson: jsonEncode({
-          'id': updated.id,
-          ...changes,
-          'updatedAt': now,
-        }),
-        createdAt: now,
-      ),
-    );
+    await database.transaction(() async {
+      final serverProfiles = _parseProfiles(
+        await database.getSetting(_serverProfilesKey),
+      );
+      await database.setSetting(
+        key: _serverProfilesKey,
+        value: jsonEncode([
+          for (final cached in serverProfiles)
+            (cached.id == updated.id ? updated : cached).toJson(),
+        ]),
+      );
+      await database.enqueueOperation(
+        LocalSyncQueueItem(
+          operationId: _uuid.v4(),
+          profileId: updated.id,
+          entityType: 'profile',
+          entityId: updated.id,
+          action: 'update',
+          payloadJson: jsonEncode({
+            'id': updated.id,
+            ...changes,
+            'updatedAt': now,
+          }),
+          createdAt: now,
+        ),
+      );
+    });
   }
 
   /// Takes a change to [profileId]'s settings pulled from its sync log

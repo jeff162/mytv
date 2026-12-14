@@ -91,13 +91,15 @@ class HouseholdSourcesService {
     // profile's own, replacing any copy here.
     final mergeHere =
         await holdsHouseholdList() && (await status(profile)).householdInUse;
-    if (mergeHere) await _mergeIntoHousehold(profile.id, now);
-    await bootstrapService.saveServerHouseholdSources(
-      profile,
-      use: true,
-      listsSent: mergeHere,
-      at: now,
-    );
+    await database.transaction(() async {
+      if (mergeHere) await _mergeIntoHousehold(profile.id, now);
+      await bootstrapService.saveServerHouseholdSources(
+        profile,
+        use: true,
+        listsSent: mergeHere,
+        at: now,
+      );
+    });
     return !mergeHere;
   }
 
@@ -106,14 +108,16 @@ class HouseholdSourcesService {
   Future<bool> leave(AppProfile profile, String leave) async {
     final now = DateTime.now().millisecondsSinceEpoch;
     final copyHere = leave == 'copy' && await holdsHouseholdList();
-    if (copyHere) await _copyHouseholdToOwn(profile.id, now);
-    await bootstrapService.saveServerHouseholdSources(
-      profile,
-      use: false,
-      leave: leave,
-      listsSent: copyHere,
-      at: now,
-    );
+    await database.transaction(() async {
+      if (copyHere) await _copyHouseholdToOwn(profile.id, now);
+      await bootstrapService.saveServerHouseholdSources(
+        profile,
+        use: false,
+        leave: leave,
+        listsSent: copyHere,
+        at: now,
+      );
+    });
     return leave == 'copy' && !copyHere;
   }
 

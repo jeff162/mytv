@@ -314,57 +314,61 @@ class ShareImportService {
     required String recommender,
     required List<ShareBundleShow> shows,
   }) async {
-    final context = await _context(profileId, senderId);
-    var imported = 0;
-    // The sender as a recommender: the friend when they are one, and
-    // otherwise the name, as on the server.
-    Future<void> recordSender(String parentKind, String parentId) =>
-        _recommenders.add(
-          profileId: profileId,
-          parentKind: parentKind,
-          parentId: parentId,
-          contactId: contactId.isEmpty ? null : contactId,
-          name: recommender,
-        );
+    // One transaction for the whole import: a partial one could not be
+    // finished by importing again, which skips what it added as duplicates.
+    return database.transaction(() async {
+      final context = await _context(profileId, senderId);
+      var imported = 0;
+      // The sender as a recommender: the friend when they are one, and
+      // otherwise the name, as on the server.
+      Future<void> recordSender(String parentKind, String parentId) =>
+          _recommenders.add(
+            profileId: profileId,
+            parentKind: parentKind,
+            parentId: parentId,
+            contactId: contactId.isEmpty ? null : contactId,
+            name: recommender,
+          );
 
-    for (final show in shows) {
-      // Classify before recording this receipt, so the show does not match
-      // its own row.
-      final kind = context.classify(show);
-      await _recordReceived(
-        LocalReceivedRecommendation(
-          id: _uuid.v4(),
-          profileId: profileId,
-          contactId: contactId,
-          friendProfileId: senderId,
-          receivedAt: DateTime.now().millisecondsSinceEpoch,
+      for (final show in shows) {
+        // Classify before recording this receipt, so the show does not match
+        // its own row.
+        final kind = context.classify(show);
+        await _recordReceived(
+          LocalReceivedRecommendation(
+            id: _uuid.v4(),
+            profileId: profileId,
+            contactId: contactId,
+            friendProfileId: senderId,
+            receivedAt: DateTime.now().millisecondsSinceEpoch,
+            mediaType: show.mediaType,
+            tmdbId: show.tmdbId,
+            title: show.title,
+          ),
+        );
+        if (kind == IncomingShowKind.duplicate) {
+          if (context.duplicateOf(show) case (:final kind, :final id)) {
+            await recordSender(kind, id);
+          }
+          continue;
+        }
+
+        // Share codes carry no notes.
+        final recommendationId = await recommendations.createRecommendation(
+          title: show.title,
+          service: show.service,
+          notes: null,
           mediaType: show.mediaType,
           tmdbId: show.tmdbId,
-          title: show.title,
-        ),
-      );
-      if (kind == IncomingShowKind.duplicate) {
-        if (context.duplicateOf(show) case (:final kind, :final id)) {
-          await recordSender(kind, id);
-        }
-        continue;
+          // The sender chose the address.
+          posterUrl: ShowPayloadHelper.readPosterUrl(show.posterUrl),
+        );
+        await recordSender('recommendation', recommendationId);
+        context.addRecommendation(show, recommendationId);
+        imported++;
       }
-
-      // Share codes carry no notes.
-      final recommendationId = await recommendations.createRecommendation(
-        title: show.title,
-        service: show.service,
-        notes: null,
-        mediaType: show.mediaType,
-        tmdbId: show.tmdbId,
-        // The sender chose the address.
-        posterUrl: ShowPayloadHelper.readPosterUrl(show.posterUrl),
-      );
-      await recordSender('recommendation', recommendationId);
-      context.addRecommendation(show, recommendationId);
-      imported++;
-    }
-    return imported;
+      return imported;
+    });
   }
 
   Future<void> _recordReceived(LocalReceivedRecommendation received) async {

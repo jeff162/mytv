@@ -183,8 +183,8 @@ class ShowMutationService {
       payloadUpdates: {'mediaType': mediaType.name, ...payloadUpdates},
     );
 
-    await database.upsertShow(
-      LocalShow(
+    await database.storeLocalEdit(
+      show: LocalShow(
         id: showId,
         profileId: profileId,
         title: ShowPayloadHelper.asStringValue(payload['title']) ?? title,
@@ -193,18 +193,17 @@ class ShowMutationService {
         service: ShowPayloadHelper.asStringValue(payload['service']),
         rawJson: jsonEncode(payload),
       ),
-    );
-
-    await database.enqueueOperation(
-      LocalSyncQueueItem(
-        operationId: operationId,
-        profileId: profileId,
-        entityType: 'show',
-        entityId: showId,
-        action: 'create',
-        payloadJson: jsonEncode(payload),
-        createdAt: now,
-      ),
+      operations: [
+        LocalSyncQueueItem(
+          operationId: operationId,
+          profileId: profileId,
+          entityType: 'show',
+          entityId: showId,
+          action: 'create',
+          payloadJson: jsonEncode(payload),
+          createdAt: now,
+        ),
+      ],
     );
     return showId;
   }
@@ -468,21 +467,23 @@ class ShowMutationService {
 
   Future<void> deleteShow(LocalShow show) async {
     final now = DateTime.now().millisecondsSinceEpoch;
-    await database.deleteEntity(table: 'shows', id: show.id);
-    await database.enqueueOperation(
-      LocalSyncQueueItem(
-        operationId: _uuid.v4(),
-        profileId: show.profileId,
-        entityType: 'show',
-        entityId: show.id,
-        action: 'delete',
-        payloadJson: jsonEncode({
-          'id': show.id,
-          'profileId': show.profileId,
-          'updatedAt': now,
-        }),
-        createdAt: now,
-      ),
-    );
+    await database.transaction(() async {
+      await database.deleteEntity(table: 'shows', id: show.id);
+      await database.enqueueOperation(
+        LocalSyncQueueItem(
+          operationId: _uuid.v4(),
+          profileId: show.profileId,
+          entityType: 'show',
+          entityId: show.id,
+          action: 'delete',
+          payloadJson: jsonEncode({
+            'id': show.id,
+            'profileId': show.profileId,
+            'updatedAt': now,
+          }),
+          createdAt: now,
+        ),
+      );
+    });
   }
 }

@@ -305,39 +305,41 @@ Future<BackupMergeResult> mergeBackupIntoProfile({
   Uuid uuid = const Uuid(),
   int? now,
 }) async {
-  final mergeTime = now ?? DateTime.now().millisecondsSinceEpoch;
-  backup = withoutSeasonZeroPositions(backup);
-  final writer = _MergeWriter(database, profileId, uuid, mergeTime);
-  final (showsAdded, showsUpdated) = await writer.mergeShows(
-    _list(backup['shows']),
-  );
-  final profile = await SessionBootstrapService.storedProfile(
-    database,
-    profileId,
-  );
-  var sourcesAdded = 0;
-  if (backup['type'] != DeviceBackupKind.showsOnly.type) {
-    for (final (scopeId, rows) in restoreSourceLists(
-      backupSourceLists(backup),
-      targetUsesHousehold: profile?.useHouseholdSources ?? false,
-      profileId: profileId,
-    )) {
-      sourcesAdded += await writer.mergeSources(rows, scopeId);
+  return database.transaction(() async {
+    final mergeTime = now ?? DateTime.now().millisecondsSinceEpoch;
+    backup = withoutSeasonZeroPositions(backup);
+    final writer = _MergeWriter(database, profileId, uuid, mergeTime);
+    final (showsAdded, showsUpdated) = await writer.mergeShows(
+      _list(backup['shows']),
+    );
+    final profile = await SessionBootstrapService.storedProfile(
+      database,
+      profileId,
+    );
+    var sourcesAdded = 0;
+    if (backup['type'] != DeviceBackupKind.showsOnly.type) {
+      for (final (scopeId, rows) in restoreSourceLists(
+        backupSourceLists(backup),
+        targetUsesHousehold: profile?.useHouseholdSources ?? false,
+        profileId: profileId,
+      )) {
+        sourcesAdded += await writer.mergeSources(rows, scopeId);
+      }
     }
-  }
-  final recommendationsAdded = await writer.mergeRecommendations(
-    _list(backup['recommendations']),
-  );
-  final friendsAdded = await writer.mergeContacts(_list(backup['contacts']));
-  await writer.mergeRecommenders(_list(backup['recommenders']));
-  await writer.mergeEpisodeMarks(_list(backup['episodeMarks']));
-  return BackupMergeResult(
-    showsAdded: showsAdded,
-    showsUpdated: showsUpdated,
-    sourcesAdded: sourcesAdded,
-    recommendationsAdded: recommendationsAdded,
-    friendsAdded: friendsAdded,
-  );
+    final recommendationsAdded = await writer.mergeRecommendations(
+      _list(backup['recommendations']),
+    );
+    final friendsAdded = await writer.mergeContacts(_list(backup['contacts']));
+    await writer.mergeRecommenders(_list(backup['recommenders']));
+    await writer.mergeEpisodeMarks(_list(backup['episodeMarks']));
+    return BackupMergeResult(
+      showsAdded: showsAdded,
+      showsUpdated: showsUpdated,
+      sourcesAdded: sourcesAdded,
+      recommendationsAdded: recommendationsAdded,
+      friendsAdded: friendsAdded,
+    );
+  });
 }
 
 /// The web's Recommender Name when none is given.
@@ -383,9 +385,11 @@ Future<RecommendationImportResult> importBackupAsRecommendations({
     uuid,
     now ?? DateTime.now().millisecondsSinceEpoch,
   );
-  return writer.importAsRecommendations(
-    _list(backup['shows']),
-    name.isEmpty ? defaultImportRecommenderName : name,
+  return database.transaction(
+    () => writer.importAsRecommendations(
+      _list(backup['shows']),
+      name.isEmpty ? defaultImportRecommenderName : name,
+    ),
   );
 }
 
@@ -408,7 +412,7 @@ Future<BackupMergeResult> replaceProfileOnDevice({
   required Map<String, Object?> backup,
   Uuid uuid = const Uuid(),
   int? now,
-}) async {
+}) => database.transaction(() async {
   await _eraseProfileData(
     database: database,
     profileId: profileId,
@@ -423,7 +427,7 @@ Future<BackupMergeResult> replaceProfileOnDevice({
     uuid: uuid,
     now: now,
   );
-}
+});
 
 /// Delete All My Data for a device-only profile, as the server's
 /// `DELETE /api/data`: the profile's shows, sources, recommendations and
@@ -434,13 +438,13 @@ Future<BackupMergeResult> replaceProfileOnDevice({
 Future<void> deleteProfileDataOnDevice({
   required LocalDatabase database,
   required String profileId,
-}) {
-  return _eraseProfileData(
+}) => database.transaction(
+  () => _eraseProfileData(
     database: database,
     profileId: profileId,
     showsOnly: false,
-  );
-}
+  ),
+);
 
 /// The erase step shared by device Replace and Delete All My Data. The
 /// profile is only on this device, so dropping the queued changes for the

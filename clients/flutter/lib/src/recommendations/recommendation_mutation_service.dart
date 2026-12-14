@@ -41,22 +41,24 @@ class RecommendationMutationService {
     String? posterUrl,
   }) async {
     final profileId = await profileIdProvider() ?? 'flutter-demo-profile';
-    final id = await _insertRecommendation(
-      profileId: profileId,
-      title: title,
-      service: service,
-      notes: notes,
-      mediaType: mediaType,
-      tmdbId: tmdbId,
-      posterUrl: posterUrl,
-    );
-    await _recommenders.setFor(
-      profileId: profileId,
-      parentKind: 'recommendation',
-      parentId: id,
-      entries: recommenders,
-    );
-    return id;
+    return database.transaction(() async {
+      final id = await _insertRecommendation(
+        profileId: profileId,
+        title: title,
+        service: service,
+        notes: notes,
+        mediaType: mediaType,
+        tmdbId: tmdbId,
+        posterUrl: posterUrl,
+      );
+      await _recommenders.setFor(
+        profileId: profileId,
+        parentKind: 'recommendation',
+        parentId: id,
+        entries: recommenders,
+      );
+      return id;
+    });
   }
 
   Future<String> _insertRecommendation({
@@ -84,53 +86,56 @@ class RecommendationMutationService {
       'updatedAt': now,
     };
 
-    await database.upsertRecommendation(
-      LocalRecommendation(
-        id: recommendationId,
-        profileId: profileId,
-        title: title,
-        updatedAt: now,
-        service: service,
-        notes: notes,
-        rawJson: jsonEncode(payload),
-      ),
-    );
-
-    await database.enqueueOperation(
-      LocalSyncQueueItem(
-        operationId: _uuid.v4(),
-        profileId: profileId,
-        entityType: 'recommendation',
-        entityId: recommendationId,
-        action: 'create',
-        payloadJson: jsonEncode(payload),
-        createdAt: now,
-      ),
-    );
+    await database.transaction(() async {
+      await database.upsertRecommendation(
+        LocalRecommendation(
+          id: recommendationId,
+          profileId: profileId,
+          title: title,
+          updatedAt: now,
+          service: service,
+          notes: notes,
+          rawJson: jsonEncode(payload),
+        ),
+      );
+      await database.enqueueOperation(
+        LocalSyncQueueItem(
+          operationId: _uuid.v4(),
+          profileId: profileId,
+          entityType: 'recommendation',
+          entityId: recommendationId,
+          action: 'create',
+          payloadJson: jsonEncode(payload),
+          createdAt: now,
+        ),
+      );
+    });
     return recommendationId;
   }
 
   Future<void> deleteRecommendation(LocalRecommendation recommendation) async {
     final now = DateTime.now().millisecondsSinceEpoch;
-    await database.deleteEntity(
-      table: 'recommendations',
-      id: recommendation.id,
-    );
-    await database.enqueueOperation(
-      LocalSyncQueueItem(
-        operationId: _uuid.v4(),
-        profileId: recommendation.profileId,
-        entityType: 'recommendation',
-        entityId: recommendation.id,
-        action: 'delete',
-        payloadJson: jsonEncode({
-          'id': recommendation.id,
-          'profileId': recommendation.profileId,
-          'updatedAt': now,
-        }),
-        createdAt: now,
-      ),
-    );
+    await database.transaction(() async {
+      await database.deleteEntity(
+        table: 'recommendations',
+        id: recommendation.id,
+      );
+      await database.enqueueOperation(
+        LocalSyncQueueItem(
+          operationId: _uuid.v4(),
+          profileId: recommendation.profileId,
+          entityType: 'recommendation',
+          entityId: recommendation.id,
+          action: 'delete',
+          payloadJson: jsonEncode({
+            'id': recommendation.id,
+            'profileId': recommendation.profileId,
+            'updatedAt': now,
+          }),
+          createdAt: now,
+        ),
+      );
+    });
   }
 
   /// Turns a recommendation into a watching show and deletes the
@@ -204,29 +209,32 @@ class RecommendationMutationService {
       rawJson: jsonEncode(showPayload),
     );
 
-    await database.upsertShow(show);
-    await database.enqueueOperation(
-      LocalSyncQueueItem(
-        operationId: _uuid.v4(),
+    await database.transaction(() async {
+      await database.storeLocalEdit(
+        show: show,
+        operations: [
+          LocalSyncQueueItem(
+            operationId: _uuid.v4(),
+            profileId: recommendation.profileId,
+            entityType: 'show',
+            entityId: showId,
+            action: 'create',
+            payloadJson: jsonEncode(showPayload),
+            createdAt: now,
+          ),
+        ],
+      );
+      // After the show's create, so the server has the show when its rows
+      // arrive, and before the delete, which takes the recommendation's.
+      await _recommenders.copy(
         profileId: recommendation.profileId,
-        entityType: 'show',
-        entityId: showId,
-        action: 'create',
-        payloadJson: jsonEncode(showPayload),
-        createdAt: now,
-      ),
-    );
-    // After the show's create, so the server has the show when its rows
-    // arrive, and before the delete, which takes the recommendation's.
-    await _recommenders.copy(
-      profileId: recommendation.profileId,
-      fromKind: 'recommendation',
-      fromId: recommendation.id,
-      toKind: 'show',
-      toId: showId,
-    );
-
-    await deleteRecommendation(recommendation);
+        fromKind: 'recommendation',
+        fromId: recommendation.id,
+        toKind: 'show',
+        toId: showId,
+      );
+      await deleteRecommendation(recommendation);
+    });
     return show;
   }
 
@@ -238,22 +246,24 @@ class RecommendationMutationService {
     List<RecommenderEntry> recommenders = const [],
   }) async {
     final raw = ShowPayloadHelper.decodeObjectMap(recommendation.rawJson);
-    final id = await _insertRecommendation(
-      profileId: recommendation.profileId,
-      title: recommendation.title,
-      service: recommendation.service,
-      notes: recommendation.notes,
-      mediaType: ShowPayloadHelper.mediaTypeOf(raw),
-      tmdbId: ShowPayloadHelper.asIntValue(raw['tmdbId']),
-      posterUrl: ShowPayloadHelper.asStringValue(raw['posterUrl']),
-      tmdbData: recommendation.tmdbData,
-    );
-    await _recommenders.setFor(
-      profileId: recommendation.profileId,
-      parentKind: 'recommendation',
-      parentId: id,
-      entries: recommenders,
-    );
+    await database.transaction(() async {
+      final id = await _insertRecommendation(
+        profileId: recommendation.profileId,
+        title: recommendation.title,
+        service: recommendation.service,
+        notes: recommendation.notes,
+        mediaType: ShowPayloadHelper.mediaTypeOf(raw),
+        tmdbId: ShowPayloadHelper.asIntValue(raw['tmdbId']),
+        posterUrl: ShowPayloadHelper.asStringValue(raw['posterUrl']),
+        tmdbData: recommendation.tmdbData,
+      );
+      await _recommenders.setFor(
+        profileId: recommendation.profileId,
+        parentKind: 'recommendation',
+        parentId: id,
+        entries: recommenders,
+      );
+    });
   }
 
   /// A parent's people, as the "Recommended by" field lists them.

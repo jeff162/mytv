@@ -44,19 +44,21 @@ class ContactMutationService {
       friendProfileId: friendProfileId,
       rawJson: jsonEncode(payload),
     );
-    await database.upsertContact(contact);
+    await database.transaction(() async {
+      await database.upsertContact(contact);
 
-    await database.enqueueOperation(
-      LocalSyncQueueItem(
-        operationId: operationId,
-        profileId: profileId,
-        entityType: 'contact',
-        entityId: contactId,
-        action: 'create',
-        payloadJson: jsonEncode(payload),
-        createdAt: now,
-      ),
-    );
+      await database.enqueueOperation(
+        LocalSyncQueueItem(
+          operationId: operationId,
+          profileId: profileId,
+          entityType: 'contact',
+          entityId: contactId,
+          action: 'create',
+          payloadJson: jsonEncode(payload),
+          createdAt: now,
+        ),
+      );
+    });
     return contact;
   }
 
@@ -89,48 +91,52 @@ class ContactMutationService {
       'updatedAt': now,
     };
 
-    await database.upsertContact(
-      LocalContact(
-        id: contact.id,
-        profileId: contact.profileId,
-        name: name,
-        updatedAt: now,
-        friendProfileId: friendProfileId,
-        rawJson: jsonEncode(payload),
-      ),
-    );
+    await database.transaction(() async {
+      await database.upsertContact(
+        LocalContact(
+          id: contact.id,
+          profileId: contact.profileId,
+          name: name,
+          updatedAt: now,
+          friendProfileId: friendProfileId,
+          rawJson: jsonEncode(payload),
+        ),
+      );
 
-    await database.enqueueOperation(
-      LocalSyncQueueItem(
-        operationId: _uuid.v4(),
-        profileId: contact.profileId,
-        entityType: 'contact',
-        entityId: contact.id,
-        action: 'update',
-        payloadJson: jsonEncode(operation),
-        createdAt: now,
-      ),
-    );
+      await database.enqueueOperation(
+        LocalSyncQueueItem(
+          operationId: _uuid.v4(),
+          profileId: contact.profileId,
+          entityType: 'contact',
+          entityId: contact.id,
+          action: 'update',
+          payloadJson: jsonEncode(operation),
+          createdAt: now,
+        ),
+      );
+    });
   }
 
   Future<void> deleteContact(LocalContact contact) async {
     final now = DateTime.now().millisecondsSinceEpoch;
-    await database.deleteEntity(table: 'contacts', id: contact.id);
-    await database.enqueueOperation(
-      LocalSyncQueueItem(
-        operationId: _uuid.v4(),
-        profileId: contact.profileId,
-        entityType: 'contact',
-        entityId: contact.id,
-        action: 'delete',
-        payloadJson: jsonEncode({
-          'id': contact.id,
-          'profileId': contact.profileId,
-          'updatedAt': now,
-        }),
-        createdAt: now,
-      ),
-    );
+    await database.transaction(() async {
+      await database.deleteEntity(table: 'contacts', id: contact.id);
+      await database.enqueueOperation(
+        LocalSyncQueueItem(
+          operationId: _uuid.v4(),
+          profileId: contact.profileId,
+          entityType: 'contact',
+          entityId: contact.id,
+          action: 'delete',
+          payloadJson: jsonEncode({
+            'id': contact.id,
+            'profileId': contact.profileId,
+            'updatedAt': now,
+          }),
+          createdAt: now,
+        ),
+      );
+    });
   }
 }
 

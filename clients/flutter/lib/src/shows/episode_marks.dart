@@ -24,11 +24,14 @@ class EpisodeMarks {
   /// [changedAt] dates the queued operation, for a restore, whose marks keep
   /// the backup's time. The caller checks the show exists. Returns whether it
   /// was stored.
-  Future<bool> store(LocalEpisodeMark mark, {int? changedAt}) async {
-    if (!await database.storeEpisodeMark(mark, orEqual: false)) return false;
-    await _enqueue(mark, changedAt ?? mark.updatedAt);
-    return true;
-  }
+  Future<bool> store(LocalEpisodeMark mark, {int? changedAt}) =>
+      database.transaction(() async {
+        if (!await database.storeEpisodeMark(mark, orEqual: false)) {
+          return false;
+        }
+        await _enqueue(mark, changedAt ?? mark.updatedAt);
+        return true;
+      });
 
   /// Queues a show's marks again, for a server that lost them with the show.
   /// [at] is after the show's own create, which they need.

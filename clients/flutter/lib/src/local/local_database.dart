@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // SPDX-FileCopyrightText: 2026 Jeffrey Orlin
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:sqflite/sqflite.dart';
@@ -301,10 +302,39 @@ class LocalDatabase {
     ''');
   }
 
-  Future<Database> _requireDb() async {
+  Future<Database> _open() async {
     await initialize();
     return _db!;
   }
+
+  /// The transaction [transaction] is running, or the database outside one.
+  Future<DatabaseExecutor> _requireDb() async =>
+      Zone.current[this] as Transaction? ?? await _open();
+
+  /// Runs [body] in one transaction, so a change and the queued operation
+  /// that sends it are stored together or not at all: a device killed
+  /// between them otherwise keeps a create that never syncs, or a deleted
+  /// row that comes back on the next pull.
+  ///
+  /// - Every method of this class called while [body] runs uses the
+  ///   transaction, found through a zone value, so the methods need no
+  ///   transaction argument. Called directly on the database instead, they
+  ///   would wait for the transaction to end, and it for them.
+  /// - Nested calls join the outermost transaction, which commits once; an
+  ///   exception anywhere in it rolls all of it back.
+  /// - [body] does local work only. Other database work waits while it
+  ///   runs, so it never waits on the network, and it starts nothing that
+  ///   outlives it, which would find the transaction closed.
+  Future<T> transaction<T>(Future<T> Function() body) async {
+    if (Zone.current[this] != null) return body();
+    final db = await _open();
+    return db.transaction((txn) => runZoned(body, zoneValues: {this: txn}));
+  }
+
+  /// [transaction], for a method here that needs the executor itself.
+  Future<T> _inTransaction<T>(
+    Future<T> Function(DatabaseExecutor txn) action,
+  ) => transaction(() async => action(await _requireDb()));
 
   Future<void> upsertShow(LocalShow show) async {
     final db = await _requireDb();
@@ -394,8 +424,7 @@ class LocalDatabase {
     required String id,
     required Map<String, Object?> tmdbData,
   }) async {
-    final db = await _requireDb();
-    return db.transaction((txn) async {
+    return _inTransaction((txn) async {
       final rows = await txn.query(
         'recommendations',
         columns: ['rawJson'],
@@ -454,8 +483,7 @@ class LocalDatabase {
     List<LocalEpisodeMark> episodeMarks = const [],
     required Map<String, String> settings,
   }) async {
-    final db = await _requireDb();
-    await db.transaction((txn) async {
+    await _inTransaction((txn) async {
       final batch = txn.batch();
       void replace(String table, Map<String, Object?> row) => batch.insert(
         table,
@@ -564,8 +592,7 @@ class LocalDatabase {
   /// change, and two devices adding the same person make the same id.
   /// Returns whether it was added.
   Future<bool> insertRecommender(LocalRecommender row) async {
-    final db = await _requireDb();
-    return db.transaction((txn) async {
+    return _inTransaction((txn) async {
       final existing = await txn.query(
         'recommenders',
         columns: ['id'],
@@ -607,19 +634,7 @@ class LocalDatabase {
     LocalEpisodeMark mark, {
     bool orEqual = true,
     bool force = false,
-  }) async {
-    final db = await _requireDb();
-    return db.transaction(
-      (txn) => _storeEpisodeMarkIn(txn, mark, orEqual: orEqual, force: force),
-    );
-  }
-
-  Future<bool> _storeEpisodeMarkIn(
-    DatabaseExecutor txn,
-    LocalEpisodeMark mark, {
-    required bool orEqual,
-    bool force = false,
-  }) async {
+  }) => _inTransaction((txn) async {
     final existing = await txn.query(
       'episode_marks',
       columns: ['updatedAt', 'tmdbEpisodeId'],
@@ -637,7 +652,7 @@ class LocalDatabase {
           mark.tmdbEpisodeId ?? existing.firstOrNull?['tmdbEpisodeId'],
     }, conflictAlgorithm: ConflictAlgorithm.replace);
     return true;
-  }
+  });
 
   /// Stores an edit made on this device in one transaction: [show] as edited
   /// (when it changed), the [marks] that change with it, and the queued
@@ -649,24 +664,13 @@ class LocalDatabase {
     List<LocalEpisodeMark> marks = const [],
     required List<LocalSyncQueueItem> operations,
   }) async {
-    final db = await _requireDb();
-    await db.transaction((txn) async {
-      if (show != null) {
-        await txn.insert(
-          'shows',
-          _showRow(show),
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
-      }
+    await transaction(() async {
+      if (show != null) await upsertShow(show);
       for (final mark in marks) {
-        await _storeEpisodeMarkIn(txn, mark, orEqual: false);
+        await storeEpisodeMark(mark, orEqual: false);
       }
       for (final item in operations) {
-        await txn.insert(
-          'sync_queue',
-          _queueRow(item),
-          conflictAlgorithm: ConflictAlgorithm.ignore,
-        );
+        await enqueueOperation(item);
       }
     });
   }
@@ -834,8 +838,7 @@ class LocalDatabase {
     List<String> operationIds,
     LocalSyncQueueItem replacement,
   ) async {
-    final db = await _requireDb();
-    await db.transaction((txn) async {
+    await _inTransaction((txn) async {
       if (operationIds.isNotEmpty) {
         final placeholders = List.filled(operationIds.length, '?').join(',');
         await txn.delete(
@@ -1046,8 +1049,7 @@ class LocalDatabase {
   /// (`sync.lastCursor.<server>.<id>`, `pageFilter.<id>`,
   /// `sync.lastRejectedOperations.<id>.count`).
   Future<void> deleteAllProfileData(String profileId) async {
-    final db = await _requireDb();
-    await db.transaction((txn) async {
+    await _inTransaction((txn) async {
       for (final table in const [
         'shows',
         'sources',
@@ -1282,8 +1284,7 @@ class LocalDatabase {
   }
 
   Future<void> resetAllData() async {
-    final db = await _requireDb();
-    await db.transaction((txn) async {
+    await _inTransaction((txn) async {
       await txn.delete('shows');
       await txn.delete('sources');
       await txn.delete('recommendations');
