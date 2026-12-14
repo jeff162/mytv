@@ -1165,6 +1165,117 @@ test("a full Replace keeps a recommendation's details and last change", async ()
   });
 });
 
+test("every restore keeps one source per name in a list", async () => {
+  await withApp(async (baseUrl) => {
+    const profileId = await createProfile(baseUrl, "Source Names");
+    const source = { type: "streaming", isActive: 1, updatedAt: 1000 };
+    // The second Netflix differs only in case and spaces; NFLX links to it.
+    const sources = (prefix: string) => [
+      { ...source, id: `${prefix}-netflix`, profileId, name: "Netflix" },
+      { ...source, id: `${prefix}-netflix-again`, profileId, name: " netflix " },
+      {
+        ...source,
+        id: `${prefix}-nflx`,
+        profileId,
+        name: "NFLX",
+        aliasForSourceId: `${prefix}-netflix-again`,
+      },
+    ];
+    const names = () =>
+      db
+        .prepare(
+          `SELECT s.name, a.name AS alias FROM sources s
+           LEFT JOIN sources a ON a.id = s.aliasForSourceId
+           WHERE s.profileId = ? ORDER BY s.name`,
+        )
+        .all(profileId);
+    const expected = [
+      { name: "NFLX", alias: "Netflix" },
+      { name: "Netflix", alias: null },
+    ];
+    const restore = async (backup: Record<string, unknown>, strategy: string) => {
+      const response = await importBackup(baseUrl, profileId, {
+        backup: { ...backup, integrityHash: computeIntegrityHash(backup) },
+        strategy,
+      });
+      assert.equal(response.status, 200, await response.clone().text());
+    };
+    const fullBackup = (prefix: string) => ({
+      type: "mytv-backup-full",
+      backupFormat: BACKUP_FORMAT_VERSION,
+      exportedAt: 1000,
+      profiles: [{ id: profileId, name: "Source Names" }],
+      sources: sources(prefix),
+    });
+
+    await restore(fullBackup("replace"), "replace");
+    assert.deepEqual(names(), expected, "full Replace");
+
+    db.prepare("DELETE FROM sources WHERE profileId = ?").run(profileId);
+    await restore(fullBackup("merge"), "additive");
+    assert.deepEqual(names(), expected, "full Merge");
+
+    const profileBackup = {
+      type: "mytv-backup-all",
+      backupFormat: BACKUP_FORMAT_VERSION,
+      exportedAt: 1000,
+      profileId,
+      shows: [],
+      sources: sources("profile"),
+      recommendations: [],
+      contacts: [],
+    };
+    await restore(profileBackup, "replace");
+    assert.deepEqual(names(), expected, "profile Replace");
+  });
+});
+
+test("a full-backup merge adds a source whose id is taken under a new id", async () => {
+  await withApp(async (baseUrl) => {
+    const profileId = await createProfile(baseUrl, "Source Id Taken");
+    const otherProfileId = await createProfile(baseUrl, "Source Id Owner");
+    db.prepare(
+      "INSERT INTO sources (id, profileId, name, type, isActive) VALUES ('taken-source', ?, 'Antenna', 'ota', 1)",
+    ).run(otherProfileId);
+    const payload = {
+      type: "mytv-backup-full",
+      backupFormat: BACKUP_FORMAT_VERSION,
+      exportedAt: 1000,
+      profiles: [],
+      sources: [
+        { id: "taken-source", profileId, name: "Netflix", type: "streaming", isActive: 1 },
+        {
+          id: "links-to-taken",
+          profileId,
+          name: "NFLX",
+          type: "streaming",
+          isActive: 1,
+          aliasForSourceId: "taken-source",
+        },
+      ],
+    };
+
+    const response = await importBackup(baseUrl, profileId, {
+      backup: { ...payload, integrityHash: computeIntegrityHash(payload) },
+      strategy: "additive",
+    });
+
+    assert.equal(response.status, 200, await response.clone().text());
+    assert.deepEqual(
+      db.prepare("SELECT profileId, name FROM sources WHERE id = 'taken-source'").get(),
+      { profileId: otherProfileId, name: "Antenna" },
+    );
+    const netflix = db
+      .prepare("SELECT id FROM sources WHERE profileId = ? AND name = 'Netflix'")
+      .get(profileId) as { id: string };
+    assert.notEqual(netflix.id, "taken-source");
+    assert.deepEqual(
+      db.prepare("SELECT aliasForSourceId FROM sources WHERE id = 'links-to-taken'").get(),
+      { aliasForSourceId: netflix.id },
+    );
+  });
+});
+
 test("a backup holding a show whose status is not a status is refused", async () => {
   await withApp(async (baseUrl) => {
     const profileId = await createProfileWithShow(baseUrl);

@@ -26,9 +26,13 @@ db.pragma("cache_size = -10000"); // 10MB cache
 
 // The key names and titles are matched by, ignoring case: trimmed and
 // lowercased as both clients do it. SQLite's LOWER() folds only ASCII, so
-// "É" would not match "é" here while it does on a device.
+// "É" would not match "é" here while it does on a device. `match_key` in
+// SQL, `matchKey` in code.
+export function matchKey(value: string): string {
+  return value.trim().toLowerCase();
+}
 db.function("match_key", { deterministic: true }, (value: unknown) =>
-  typeof value === "string" ? value.trim().toLowerCase() : value,
+  typeof value === "string" ? matchKey(value) : value,
 );
 
 // Pidfile lives next to the DB so it inherits the same configurable

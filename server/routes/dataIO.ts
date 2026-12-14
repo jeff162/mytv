@@ -55,7 +55,7 @@
 
 import { apiRouter } from "../apiRouter";
 import crypto from "crypto";
-import { compactDatabase, db } from "../db";
+import { compactDatabase, db, matchKey } from "../db";
 import { LATEST_SCHEMA_VERSION } from "../../database-migrations";
 import { BACKUP_FORMAT_VERSION, readBackupMediaTypes, upgradeBackupFormat } from "../backupFormat";
 import { authMiddleware, type AuthedRequest } from "../auth";
@@ -653,7 +653,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
         const newContactId = crypto.randomUUID();
         if (contact.id) idsHere.contact.set(contact.id, newContactId);
         db.prepare(
-          "INSERT OR REPLACE INTO contacts (id, profileId, name, friendProfileId, updatedAt) VALUES (?, ?, ?, ?, ?)",
+          "INSERT INTO contacts (id, profileId, name, friendProfileId, updatedAt) VALUES (?, ?, ?, ?, ?)",
         ).run(newContactId, req.profileId, contact.name, friendId, contact.updatedAt ?? Date.now());
       }
 
@@ -755,54 +755,71 @@ export function restoreSourceLists(
   ];
 }
 
-// Restores one list's sources into [scopeId].
+// Restores one list's sources into [scopeId], under new ids.
+function restoreSources(scopeId: string, sources: any[], strategy: string): void {
+  restoreSourceRows(
+    sources,
+    strategy,
+    () => scopeId,
+    () => crypto.randomUUID(),
+  );
+}
+
+// Restores a backup's sources, each into the list [scopeOf] names and
+// under the id [newId] gives it, keeping one source per name in a list.
 // Merge rules:
-//   - target wins on conflict (same lowercased name in scope),
+//   - target wins on conflict (same name in the list, ignoring case),
 //     including suspendedAt/isActive — the target system has
 //     more current information.
 //   - sources only in the backup are inserted with the
 //     backup's suspendedAt/isActive preserved.
-// Replace mode falls through the conflict check (the scope was
-// emptied first) and just inserts everything.
-//
-// Inserted sources get new ids, so "Same as" / "Provided by"
-// links are remapped: to the new id, or to the target's source
-// when the backup's one was skipped for it.
-function restoreSources(scopeId: string, sources: any[], strategy: string): void {
+// Replace emptied the lists first, so only the backup's own earlier
+// same-named source can match. A source skipped for another takes its
+// id, so "Same as" / "Provided by" links follow it there; a link that
+// would point a source at itself is dropped.
+function restoreSourceRows(
+  sources: any[],
+  strategy: string,
+  scopeOf: (src: any) => string,
+  newId: (src: any) => string,
+): void {
   const sourceIds = new Map<string, string>();
-  const sourcesToInsert: Array<{ src: any; id: string }> = [];
-  // A second same-named source in the backup merges into the first.
+  const sourcesToInsert: Array<{ src: any; id: string; scopeId: string }> = [];
   const plannedByName = new Map<string, string>();
   for (const src of sources) {
     if (typeof src?.name !== "string") continue;
-    // Replace emptied the scope, so only the backup's own earlier
-    // same-named source can match; names stay unique either way.
+    const scopeId = scopeOf(src);
+    const nameKey = `${scopeId}\u0000${matchKey(src.name)}`;
     const existing =
       strategy === "additive"
         ? (db
             .prepare(
               "SELECT id FROM sources WHERE profileId = ? AND match_key(name) = match_key(?)",
             )
-            .get(scopeId, src.name.toLowerCase()) as Pick<SourceRow, "id"> | undefined)
+            .get(scopeId, src.name) as Pick<SourceRow, "id"> | undefined)
         : undefined;
-    const existingId = existing?.id ?? plannedByName.get(src.name.toLowerCase());
+    const existingId = existing?.id ?? plannedByName.get(nameKey);
     if (existingId) {
       if (src.id) sourceIds.set(src.id, existingId);
-      continue; // target wins entirely
+      continue;
     }
-    const id = crypto.randomUUID();
+    const id = newId(src);
     if (src.id) sourceIds.set(src.id, id);
-    plannedByName.set(src.name.toLowerCase(), id);
-    sourcesToInsert.push({ src, id });
+    plannedByName.set(nameKey, id);
+    sourcesToInsert.push({ src, id, scopeId });
   }
 
-  for (const { src, id } of sourcesToInsert) {
+  for (const { src, id, scopeId } of sourcesToInsert) {
+    const link = (target: unknown) => {
+      const remapped = remapSourceLink(target, sourceIds);
+      return remapped === id ? null : remapped;
+    };
     insertBackupSource({
       ...src,
       id,
       profileId: scopeId,
-      aliasForSourceId: remapSourceLink(src.aliasForSourceId, sourceIds),
-      providedBySourceId: remapSourceLink(src.providedBySourceId, sourceIds),
+      aliasForSourceId: link(src.aliasForSourceId),
+      providedBySourceId: link(src.providedBySourceId),
     });
   }
 }
@@ -964,7 +981,12 @@ function importFullBackup(
 
       for (const p of profiles) insertProfile(p);
       for (const s of shows) insertBackupShow(s);
-      for (const s of sources) insertBackupSource(s);
+      restoreSourceRows(
+        sources,
+        "replace",
+        (src) => src.profileId,
+        (src) => src.id,
+      );
       for (const r of recommendations) insertBackupRecommendation(r);
       for (const c of contacts) insertContactRaw(c);
       // Every row keeps its id, so the backup's rows name them as they are.
@@ -1040,10 +1062,11 @@ function importFullBackup(
       return matches;
     };
     // A row that matched nothing here is another one even where its id is
-    // taken (by a row here that is another title or friend, or one in
-    // another profile), so it is added under a new id rather than replacing
-    // that row.
-    const unusedId = (table: "shows" | "recommendations" | "contacts", id: string) =>
+    // taken (by a row here that is another title, source or friend, or one
+    // in another profile), so it is added under a new id. The inserts
+    // never replace a row, so one that missed this would fail the merge
+    // rather than overwrite that row.
+    const unusedId = (table: "shows" | "sources" | "recommendations" | "contacts", id: string) =>
       db.prepare(`SELECT 1 FROM ${table} WHERE id = ?`).get(id) ? crypto.randomUUID() : id;
 
     const handEnteredMatches = matchHandEntered("shows", shows);
@@ -1071,34 +1094,14 @@ function importFullBackup(
       insertBackupShow({ ...show, id });
     }
 
-    // Sources keep their ids here, but one skipped for a same-named
-    // source already on the target has that source's id instead, and
-    // links to it must follow.
-    const sourceIds = new Map<string, string>();
-    const sourcesToInsert: any[] = [];
-    const plannedByName = new Map<string, string>();
-    for (const src of sources) {
-      const nameKey = `${src.profileId}\u0000${String(src.name || "").toLowerCase()}`;
-      const existing = db
-        .prepare("SELECT id FROM sources WHERE profileId = ? AND match_key(name) = match_key(?)")
-        .get(src.profileId, String(src.name || "").toLowerCase()) as
-        Pick<SourceRow, "id"> | undefined;
-      const existingId = existing?.id ?? plannedByName.get(nameKey);
-      if (existingId) {
-        if (src.id) sourceIds.set(src.id, existingId);
-        continue; // target wins on source conflict (mirrors per-profile additive)
-      }
-      if (src.id) sourceIds.set(src.id, src.id);
-      plannedByName.set(nameKey, src.id);
-      sourcesToInsert.push(src);
-    }
-    for (const src of sourcesToInsert) {
-      insertBackupSource({
-        ...src,
-        aliasForSourceId: remapSourceLink(src.aliasForSourceId, sourceIds),
-        providedBySourceId: remapSourceLink(src.providedBySourceId, sourceIds),
-      });
-    }
+    // Sources keep their ids where they can, as the rows above do; one
+    // skipped for a same-named source takes that source's id.
+    restoreSourceRows(
+      sources,
+      "additive",
+      (src) => src.profileId,
+      (src) => unusedId("sources", src.id),
+    );
 
     const handEnteredRecs = matchHandEntered("recommendations", recommendations);
     for (const rec of recommendations) {
@@ -1211,41 +1214,39 @@ function mergeBackupShow(id: string, profileId: string, show: any, editedAt: num
 
 // --- Backup rows, as both importers insert them ---
 // The full importer keeps the backup's ids (so references between rows in
-// the backup stay valid after the restore); the per-profile importer
-// passes new ones, because it always inserts into the active profile,
-// where there's no graph to preserve.
+// the backup stay valid after the restore), except where a merge finds one
+// taken; the per-profile importer passes new ones, because it always
+// inserts into the active profile, where there's no graph to preserve. An
+// insert whose id is taken fails the restore rather than replace that row.
 
 function insertBackupShow(s: any): void {
-  insertShow(
-    {
-      id: s.id,
-      profileId: s.profileId,
-      title: s.title,
-      service: s.service,
-      mediaType: s.mediaType,
-      tmdbId: s.tmdbId,
-      currentSeason: s.currentSeason,
-      currentEpisode: s.currentEpisode,
-      status: s.status,
-      posterUrl: s.posterUrl,
-      nextEpisodeReleaseDate: s.nextEpisodeReleaseDate,
-      lastAiredDate: s.lastAiredDate,
-      totalSeasons: s.totalSeasons,
-      totalEpisodes: s.totalEpisodes,
-      tmdbData: s.tmdbData,
-      isArchived: s.isArchived,
-      lastAcknowledgedEpisode: s.lastAcknowledgedEpisode,
-      rating: s.rating,
-      suggestToOthers: backupFlag(s.suggestToOthers),
-      comments: s.comments,
-      lastWatchedAt: s.lastWatchedAt,
-      createdAt: s.createdAt,
-      updatedAt: s.updatedAt,
-      availableSince: s.availableSince,
-      watchingSpecials: backupFlag(s.watchingSpecials),
-    },
-    "replace",
-  );
+  insertShow({
+    id: s.id,
+    profileId: s.profileId,
+    title: s.title,
+    service: s.service,
+    mediaType: s.mediaType,
+    tmdbId: s.tmdbId,
+    currentSeason: s.currentSeason,
+    currentEpisode: s.currentEpisode,
+    status: s.status,
+    posterUrl: s.posterUrl,
+    nextEpisodeReleaseDate: s.nextEpisodeReleaseDate,
+    lastAiredDate: s.lastAiredDate,
+    totalSeasons: s.totalSeasons,
+    totalEpisodes: s.totalEpisodes,
+    tmdbData: s.tmdbData,
+    isArchived: s.isArchived,
+    lastAcknowledgedEpisode: s.lastAcknowledgedEpisode,
+    rating: s.rating,
+    suggestToOthers: backupFlag(s.suggestToOthers),
+    comments: s.comments,
+    lastWatchedAt: s.lastWatchedAt,
+    createdAt: s.createdAt,
+    updatedAt: s.updatedAt,
+    availableSince: s.availableSince,
+    watchingSpecials: backupFlag(s.watchingSpecials),
+  });
 }
 
 // Where a "Same as" / "Provided by" link points after an import, given
@@ -1256,43 +1257,37 @@ function remapSourceLink(link: unknown, sourceIds: Map<string, string>): string 
 }
 
 function insertBackupSource(s: any): void {
-  insertSource(
-    {
-      id: s.id,
-      profileId: s.profileId,
-      name: s.name,
-      type: readSourceType(s.type) ?? "streaming",
-      isActive: s.isActive,
-      networkName: s.networkName || null,
-      aliasForSourceId: s.aliasForSourceId || null,
-      providedBySourceId: s.providedBySourceId || null,
-      suspendedAt: s.suspendedAt || null,
-      detailsVersion: s.detailsVersion || null,
-      availabilityVersion: s.availabilityVersion || null,
-      relationshipVersion: s.relationshipVersion || null,
-      updatedAt: s.updatedAt,
-    },
-    "replace",
-  );
+  insertSource({
+    id: s.id,
+    profileId: s.profileId,
+    name: s.name,
+    type: readSourceType(s.type) ?? "streaming",
+    isActive: s.isActive,
+    networkName: s.networkName || null,
+    aliasForSourceId: s.aliasForSourceId || null,
+    providedBySourceId: s.providedBySourceId || null,
+    suspendedAt: s.suspendedAt || null,
+    detailsVersion: s.detailsVersion || null,
+    availabilityVersion: s.availabilityVersion || null,
+    relationshipVersion: s.relationshipVersion || null,
+    updatedAt: s.updatedAt,
+  });
 }
 
 function insertBackupRecommendation(r: any): void {
-  insertRecommendation(
-    {
-      id: r.id,
-      profileId: r.profileId,
-      title: r.title,
-      notes: r.notes,
-      service: r.service,
-      mediaType: r.mediaType,
-      tmdbId: r.tmdbId,
-      posterUrl: r.posterUrl,
-      tmdbData: typeof r.tmdbData === "string" ? r.tmdbData : null,
-      createdAt: r.createdAt,
-      updatedAt: r.updatedAt,
-    },
-    "replace",
-  );
+  insertRecommendation({
+    id: r.id,
+    profileId: r.profileId,
+    title: r.title,
+    notes: r.notes,
+    service: r.service,
+    mediaType: r.mediaType,
+    tmdbId: r.tmdbId,
+    posterUrl: r.posterUrl,
+    tmdbData: typeof r.tmdbData === "string" ? r.tmdbData : null,
+    createdAt: r.createdAt,
+    updatedAt: r.updatedAt,
+  });
 }
 
 function insertContactRaw(c: any): void {
@@ -1308,7 +1303,7 @@ function insertContactRaw(c: any): void {
   );
   db.prepare(
     `
-    INSERT OR REPLACE INTO contacts
+    INSERT INTO contacts
     (id, profileId, name, friendProfileId, updatedAt)
     VALUES (?, ?, ?, ?, ?)
   `,

@@ -18,12 +18,6 @@ repository in `notes/reviews/2026-12/`; the prompts that produced them are kept 
 Remove an item when it is done, and the file when it is empty. An item marked _unconfirmed_ needs the
 check its report gives before it is worth fixing.
 
-## 3. Server write paths
-
-- **Smaller.**
-  - Source names are unique per scope only where the routes check; Replace, full import and the toggle
-    copy don't.
-
 ## 4. Flutter
 
 - **Add Title with I'm Caught Up on a show whose only aired episodes are specials.**

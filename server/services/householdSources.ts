@@ -35,7 +35,7 @@
 // they follow from who uses it when the change arrives.
 
 import crypto from "crypto";
-import { db } from "../db";
+import { db, matchKey } from "../db";
 import type { SourceRow } from "../db/types";
 import { HOUSEHOLD_SOURCE_SCOPE_ID, usesHouseholdSources } from "../sourceScope";
 import { insertSource } from "../rowInserts";
@@ -246,32 +246,48 @@ function copyHouseholdToOwn(profileId: string): void {
 
 // Copies [rows] into [scopeId] under new ids, since a source's id is
 // unique across lists. A link to a copied row follows it to its copy, one
-// in [linkTo] goes where it says, and any other is dropped.
+// in [linkTo] goes where it says, and any other is dropped. A row named as
+// an earlier one is not copied, and links to it follow the earlier one's
+// copy, so the list keeps one source per name. Returns the copies.
 function insertCopies(
   scopeId: string,
   rows: SourceRow[],
   linkTo: Map<string, string>,
 ): SourceRow[] {
   const ids = new Map(linkTo);
-  for (const row of rows) ids.set(row.id, crypto.randomUUID());
+  const copyByName = new Map<string, string>();
+  const copied: SourceRow[] = [];
+  for (const row of rows) {
+    const earlier = copyByName.get(matchKey(row.name));
+    if (earlier) {
+      ids.set(row.id, earlier);
+      continue;
+    }
+    const id = crypto.randomUUID();
+    ids.set(row.id, id);
+    copyByName.set(matchKey(row.name), id);
+    copied.push(row);
+  }
   const link = (id: string | null) => (id ? (ids.get(id) ?? null) : null);
   const now = Date.now();
-  for (const row of rows) {
+  for (const row of copied) {
+    const id = ids.get(row.id)!;
+    const notSelf = (target: string | null) => (target === id ? null : target);
     insertSource({
-      id: ids.get(row.id)!,
+      id,
       profileId: scopeId,
       name: row.name,
       type: row.type,
       isActive: row.isActive,
       networkName: row.networkName,
-      aliasForSourceId: link(row.aliasForSourceId),
-      providedBySourceId: link(row.providedBySourceId),
+      aliasForSourceId: notSelf(link(row.aliasForSourceId)),
+      providedBySourceId: notSelf(link(row.providedBySourceId)),
       suspendedAt: row.suspendedAt,
       updatedAt: now,
     });
   }
   const select = db.prepare("SELECT * FROM sources WHERE id = ?");
-  return rows.map((row) => select.get(ids.get(row.id)) as SourceRow);
+  return copied.map((row) => select.get(ids.get(row.id)) as SourceRow);
 }
 
 function sourceList(scopeId: string): SourceRow[] {

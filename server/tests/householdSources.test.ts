@@ -301,6 +301,24 @@ test("the first profile to join starts the household list as a copy of its own",
   });
 });
 
+test("a list copied with two sources of one name keeps one of them", async () => {
+  await withApp(async (api) => {
+    const jo = await api.createProfile("Jo");
+    seedSources(jo, [
+      { name: "Netflix" },
+      { name: " netflix" },
+      { name: "NFLX", alias: " netflix" },
+    ]);
+
+    await api.join(jo);
+
+    assert.deepEqual(list(HOUSEHOLD), {
+      NFLX: { alias: "Netflix", providedBy: null },
+      Netflix: { alias: null, providedBy: null },
+    });
+  });
+});
+
 test("joining a list in use merges by name, keeping the household's version", async () => {
   await withApp(async (api) => {
     const jo = await api.createProfile("Jo");

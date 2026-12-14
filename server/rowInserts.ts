@@ -13,8 +13,12 @@ import type { RunResult } from "better-sqlite3";
 import { db } from "./db";
 import type { RecommendationRow, ShowRow, SourceRow } from "./db/types";
 
-/** What to do when the id is already taken: fail, keep that row, or replace it. */
-export type OnConflict = "fail" | "ignore" | "replace";
+/**
+ * What to do when the id is already taken: fail, or keep that row. There is
+ * no replacing it: a write that means to change a row updates it, so an
+ * insert whose id turns out to be another row's never overwrites that row.
+ */
+export type OnConflict = "fail" | "ignore";
 
 type NewRow<Row, Required extends keyof Row> = Pick<Row, Required> & {
   [Column in Exclude<keyof Row, Required>]?: Row[Column] | null;
@@ -104,7 +108,6 @@ export function insertRecommendation(
 const VERBS: Record<OnConflict, string> = {
   fail: "INSERT",
   ignore: "INSERT OR IGNORE",
-  replace: "INSERT OR REPLACE",
 };
 
 const statements = new Map<string, ReturnType<typeof db.prepare>>();
