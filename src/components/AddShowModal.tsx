@@ -24,7 +24,7 @@ import {
   withoutSpecials,
 } from "../lib/utils";
 import type { SearchResult, TmdbSearchSuggestion, TmdbSeasonDetails } from "../lib/types";
-import { addedStatus } from "../lib/showStatus";
+import { addedPosition, addedStatus } from "../lib/showStatus";
 import ServicePicker from "./ServicePicker";
 import RecommendedByField from "./RecommendedByField";
 import { useRecs } from "../lib/RecsContext";
@@ -281,37 +281,27 @@ export default function AddShowModal({
 
       const selectedService = isMovie ? "" : customInfo.service.trim();
 
-      let finalSeason = customInfo.season;
-      let finalEpisode = customInfo.episode;
       let lastAcknowledged = null;
 
       // For ai-mode results without nested tmdbData, fall back to
       // the search result itself (it carries `seasons` directly).
       const dataForLatest = picked?.tmdbData ? parseTmdbData(picked.tmdbData) : (picked ?? null);
+      const latest = getLatestEpisodeFromData(dataForLatest);
+      const firstSeason = firstRegularSeason(withoutSpecials(details?.seasons)) ?? 1;
 
-      // A movie keeps the default position, which nothing reads, whatever
-      // the form held for an earlier TV result.
-      if (isMovie) {
-        finalSeason = EMPTY_CUSTOM_INFO.season;
-        finalEpisode = EMPTY_CUSTOM_INFO.episode;
-      }
-
-      // When "Caught Up" is clicked, ensure we set the currently watched progress to the latest
       const caughtUp = !isMovie && customInfo.caughtUp;
-      if (caughtUp) {
-        const latest = getLatestEpisodeFromData(dataForLatest);
-        if (latest) {
-          finalSeason = latest.season;
-          finalEpisode = latest.episode;
-        }
-      }
+      const { season: finalSeason, episode: finalEpisode } = addedPosition({
+        isMovie,
+        caughtUp,
+        latest,
+        season: customInfo.season,
+        episode: customInfo.episode,
+        firstSeason,
+      });
 
       // Also set the lastAcknowledgedEpisode to the latest to suppress immediate notifications
-      if (picked && !isMovie) {
-        const latest = getLatestEpisodeFromData(dataForLatest);
-        if (latest) {
-          lastAcknowledged = `S${latest.season}E${latest.episode}`;
-        }
+      if (picked && !isMovie && latest) {
+        lastAcknowledged = `S${latest.season}E${latest.episode}`;
       }
 
       // Auto-add new source if it doesn't exist. Reads sources from
@@ -335,10 +325,10 @@ export default function AddShowModal({
           isMovie,
           start,
           caughtUp,
-          hasAired: !!getLatestEpisodeFromData(dataForLatest),
+          hasAired: !!latest,
           season: finalSeason,
           episode: finalEpisode,
-          firstSeason: firstRegularSeason(withoutSpecials(details?.seasons)) ?? 1,
+          firstSeason,
         }),
         posterUrl: picked?.posterUrl || "",
         nextEpisodeReleaseDate: picked?.nextEpisodeReleaseDate || null,

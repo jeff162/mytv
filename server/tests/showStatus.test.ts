@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { addedStatus, statusAfterProgress } from "../../src/lib/showStatus";
+import { addedPosition, addedStatus, statusAfterProgress } from "../../src/lib/showStatus";
 
 type Row = Record<string, unknown>;
 const fixture = JSON.parse(
@@ -10,6 +10,7 @@ const fixture = JSON.parse(
 ) as {
   added: Array<{ id: string; added: Row; expected: string }>;
   progress: Array<{ id: string; progress: Row; expected: string }>;
+  addedPosition: Array<{ id: string; added: Row; expected: { season: number; episode: number } }>;
 };
 
 test("show status: added", () => {
@@ -25,6 +26,21 @@ test("show status: added", () => {
       ...added,
     };
     assert.equal(addedStatus(input), expected, id);
+  }
+});
+
+test("show status: where an added title starts", () => {
+  for (const { id, added, expected } of fixture.addedPosition) {
+    const input = {
+      isMovie: false,
+      caughtUp: false,
+      latest: null,
+      season: 1,
+      episode: 0,
+      firstSeason: 1,
+      ...added,
+    };
+    assert.deepEqual(addedPosition(input as Parameters<typeof addedPosition>[0]), expected, id);
   }
 });
 

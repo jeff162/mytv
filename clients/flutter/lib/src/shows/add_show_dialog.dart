@@ -81,8 +81,8 @@ String trackedShowLabel(String status) {
 ///   [libraryTitles] (ignoring case and surrounding spaces) is pointed out
 ///   but can still be added, since titles can repeat.
 ///
-/// On save, "I'm Caught Up" moves the position to the latest aired episode,
-/// and a show found on TMDB acknowledges that episode, so it does not show as
+/// On save, "I'm Caught Up" moves the position to the latest aired episode
+/// unless that is a special ([ShowStatus.addedPosition]), and a show found on TMDB acknowledges that episode, so it does not show as
 /// new straight away. A movie keeps the default position, which nothing
 /// reads. Difference from the web: a new show starts at its first regular
 /// season rather than at Specials, which the season list puts first.
@@ -464,14 +464,14 @@ class _AddShowDialogState extends State<_AddShowDialog> {
         ? null
         : ShowPayloadHelper.latestAiredEpisode(tmdbData);
     final caughtUp = _caughtUp && !isMovie;
-    if (caughtUp && latest != null) {
-      season = latest.season;
-      episode = latest.episode;
-    }
-    if (isMovie) {
-      season = 1;
-      episode = 0;
-    }
+    (season: season, episode: episode) = ShowStatus.addedPosition(
+      isMovie: isMovie,
+      caughtUp: caughtUp,
+      latest: latest,
+      season: season,
+      episode: episode,
+      firstSeason: _firstSeason,
+    );
 
     final service = isMovie ? '' : _service.trim();
     final notes = _notesController.text.trim();

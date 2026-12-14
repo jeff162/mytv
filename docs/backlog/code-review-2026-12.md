@@ -20,11 +20,6 @@ check its report gives before it is worth fixing.
 
 ## 4. Flutter
 
-- **Add Title with I'm Caught Up on a show whose only aired episodes are specials.**
-  `add_show_dialog.dart` clamps season 0 to 1 and keeps the episode, storing S1 E_N_, so when season 1
-  airs its first _N_ episodes are already watched. The web stores the specials as watched instead.
-  Update Progress has the guard (`latest.season > 0`); Add Title needs it, and a fixture case for the
-  position Add Title writes.
 - **A change and its queue entry are not written together.** `storeLocalEdit` makes a show edit atomic,
   but show create and delete, sources, contacts, recommendations (Accept is four steps), recommender
   rows, sent records, share import and `queueProfileForUpload` write the row and then queue it. Killed
@@ -33,8 +28,6 @@ check its report gives before it is worth fixing.
   the friend sheet loaded, so a link pulled while the sheet was open is undone locally;
   `ShowMutationService._storedShow` is the pattern. When the show was deleted meanwhile, `_storedShow`
   falls back to the caller's copy and brings the row back.
-- **Archiving doesn't set `lastWatchedAt`.** The web, the server's PATCH and sync all do, so Finished
-  Early orders differently on the device (permanently for a private profile).
 
 ## 5. Guards and tests
 

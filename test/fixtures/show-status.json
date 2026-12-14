@@ -110,5 +110,93 @@
       },
       "expected": "archived"
     }
+  ],
+  "addedPosition": [
+    {
+      "id": "where its user put it",
+      "added": {
+        "season": 2,
+        "episode": 3
+      },
+      "expected": {
+        "season": 2,
+        "episode": 3
+      }
+    },
+    {
+      "id": "caught up moves to the latest aired episode",
+      "added": {
+        "caughtUp": true,
+        "latest": {
+          "season": 3,
+          "episode": 5
+        },
+        "season": 1,
+        "episode": 2
+      },
+      "expected": {
+        "season": 3,
+        "episode": 5
+      }
+    },
+    {
+      "id": "caught up with only specials aired starts at the first regular season",
+      "added": {
+        "caughtUp": true,
+        "latest": {
+          "season": 0,
+          "episode": 4
+        }
+      },
+      "expected": {
+        "season": 1,
+        "episode": 0
+      }
+    },
+    {
+      "id": "caught up with only specials aired, first regular season not 1",
+      "added": {
+        "caughtUp": true,
+        "latest": {
+          "season": 0,
+          "episode": 4
+        },
+        "firstSeason": 2,
+        "season": 2
+      },
+      "expected": {
+        "season": 2,
+        "episode": 0
+      }
+    },
+    {
+      "id": "caught up with nothing known to have aired keeps the form's position",
+      "added": {
+        "caughtUp": true,
+        "season": 2,
+        "episode": 1
+      },
+      "expected": {
+        "season": 2,
+        "episode": 1
+      }
+    },
+    {
+      "id": "a movie, whatever the form holds",
+      "added": {
+        "isMovie": true,
+        "caughtUp": true,
+        "latest": {
+          "season": 2,
+          "episode": 4
+        },
+        "season": 3,
+        "episode": 2
+      },
+      "expected": {
+        "season": 1,
+        "episode": 0
+      }
+    }
   ]
 }

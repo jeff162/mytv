@@ -29,6 +29,34 @@ void main() {
     }
   });
 
+  test('show status fixture: where an added title starts', () {
+    for (final row in rows('addedPosition')) {
+      final added = row['added'] as Map<String, dynamic>;
+      final latest = added['latest'] as Map<String, dynamic>?;
+      final expected = row['expected'] as Map<String, dynamic>;
+      expect(
+        ShowStatus.addedPosition(
+          isMovie: added['isMovie'] as bool? ?? false,
+          caughtUp: added['caughtUp'] as bool? ?? false,
+          latest: latest == null
+              ? null
+              : (
+                  season: latest['season'] as int,
+                  episode: latest['episode'] as int,
+                ),
+          season: added['season'] as int? ?? 1,
+          episode: added['episode'] as int? ?? 0,
+          firstSeason: added['firstSeason'] as int? ?? 1,
+        ),
+        (
+          season: expected['season'] as int,
+          episode: expected['episode'] as int,
+        ),
+        reason: row['id'] as String,
+      );
+    }
+  });
+
   test('show status fixture: after Update Progress', () {
     for (final row in rows('progress')) {
       final progress = row['progress'] as Map<String, dynamic>;

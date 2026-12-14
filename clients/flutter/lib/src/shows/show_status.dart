@@ -42,6 +42,26 @@ class ShowStatus {
         : wantToWatch;
   }
 
+  /// Where a title being added starts: where its user put it, or the
+  /// latest aired episode when they are caught up. A special never moves
+  /// the position, so caught up on a show with only specials aired starts
+  /// at the first regular season; being caught up records the special,
+  /// which sets them aside. A movie keeps the default, which nothing reads.
+  static ({int season, int episode}) addedPosition({
+    bool isMovie = false,
+    bool caughtUp = false,
+    ({int season, int episode})? latest,
+    int season = 1,
+    int episode = 0,
+    int firstSeason = 1,
+  }) {
+    if (isMovie) return (season: 1, episode: 0);
+    if (caughtUp && latest != null) {
+      return latest.season > 0 ? latest : (season: firstSeason, episode: 0);
+    }
+    return (season: season, episode: episode);
+  }
+
   static String afterProgress({
     required String status,
     bool isArchived = false,

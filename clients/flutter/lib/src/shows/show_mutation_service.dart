@@ -361,6 +361,14 @@ class ShowMutationService {
     int? now,
   }) async {
     final at = now ?? DateTime.now().millisecondsSinceEpoch;
+    // Archiving sets `lastWatchedAt`, as the web, the server's PATCH and
+    // sync do, unless the change says it.
+    final updates =
+        isArchived &&
+            !show.isArchived &&
+            !payloadUpdates.containsKey('lastWatchedAt')
+        ? {...payloadUpdates, 'lastWatchedAt': at}
+        : payloadUpdates;
     final existingPayload = ShowPayloadHelper.decodeObjectMap(show.rawJson);
     final payload = ShowPayloadHelper.buildShowPayload(
       id: show.id,
@@ -371,7 +379,7 @@ class ShowMutationService {
       isArchived: isArchived,
       updatedAt: at,
       existingPayload: existingPayload,
-      payloadUpdates: payloadUpdates,
+      payloadUpdates: updates,
     );
     final operation = ShowPayloadHelper.showUpdateOperation(
       before: existingPayload,

@@ -402,6 +402,86 @@ void main() {
       },
     );
 
+    group('archiving sets lastWatchedAt', () {
+      Future<(LocalShow, ShowMutationService)> storeShow({
+        required bool isArchived,
+      }) async {
+        final suffix = DateTime.now().microsecondsSinceEpoch.toString();
+        final profileId = 'profile-$suffix';
+        final status = isArchived ? 'archived' : 'watching';
+        final show = LocalShow(
+          id: 'show-$suffix',
+          profileId: profileId,
+          title: 'Archived Show',
+          status: status,
+          isArchived: isArchived,
+          updatedAt: 1782043200000,
+          rawJson: jsonEncode({
+            'id': 'show-$suffix',
+            'profileId': profileId,
+            'title': 'Archived Show',
+            'status': status,
+            'isArchived': isArchived,
+            'currentSeason': 1,
+            'currentEpisode': 3,
+            'lastWatchedAt': 1000,
+            'updatedAt': 1782043200000,
+          }),
+        );
+        await database.upsertShow(show);
+        return (
+          show,
+          ShowMutationService(
+            database: database,
+            tmdbService: TmdbService(database: database),
+            profileIdProvider: () async => profileId,
+          ),
+        );
+      }
+
+      test('when the show becomes archived', () async {
+        final (show, service) = await storeShow(isArchived: false);
+        final before = DateTime.now().millisecondsSinceEpoch;
+
+        await service.updateShow(
+          show,
+          title: show.title,
+          service: show.service,
+          status: 'archived',
+          isArchived: true,
+        );
+
+        final stored = ShowPayloadHelper.decodeObjectMap(
+          (await database.getShows(profileId: show.profileId)).single.rawJson,
+        );
+        final queued = jsonDecode(
+          (await database.getQueuedOperations(
+            profileId: show.profileId,
+          )).single.payloadJson!,
+        );
+        expect(stored['lastWatchedAt'], greaterThanOrEqualTo(before));
+        expect(queued['lastWatchedAt'], stored['lastWatchedAt']);
+      });
+
+      test('not on a review of a show already archived', () async {
+        final (show, service) = await storeShow(isArchived: true);
+
+        await service.updateShow(
+          show,
+          title: show.title,
+          service: show.service,
+          status: 'archived',
+          isArchived: true,
+          payloadUpdates: const {'rating': 4},
+        );
+
+        final stored = ShowPayloadHelper.decodeObjectMap(
+          (await database.getShows(profileId: show.profileId)).single.rawJson,
+        );
+        expect(stored['lastWatchedAt'], 1000);
+      });
+    });
+
     group('episode marks', () {
       const profileId = 'marks-profile';
       const showId = 'marks-show';

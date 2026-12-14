@@ -54,6 +54,29 @@ export function addedStatus(added: {
   return "want-to-watch";
 }
 
+// Where a title being added starts: where its user put it, or the latest
+// aired episode when they are caught up. A special never moves the position
+// (docs/architecture.md, Specials), so caught up on a show with only
+// specials aired starts at the first regular season; being caught up records
+// the special, which sets them aside. A movie keeps the default, which
+// nothing reads, whatever the form held for an earlier TV result.
+export function addedPosition(added: {
+  isMovie: boolean;
+  caughtUp: boolean;
+  latest: { season: number; episode: number } | null;
+  season: number;
+  episode: number;
+  firstSeason: number;
+}): { season: number; episode: number } {
+  if (added.isMovie) return { season: 1, episode: 0 };
+  if (added.caughtUp && added.latest) {
+    return added.latest.season > 0
+      ? { season: added.latest.season, episode: added.latest.episode }
+      : { season: added.firstSeason, episode: 0 };
+  }
+  return { season: added.season, episode: added.episode };
+}
+
 // Update Progress: a new position starts a show not being watched, and says
 // there is more of one with nothing aired known. An archived show keeps its
 // status, which says how it was archived.
