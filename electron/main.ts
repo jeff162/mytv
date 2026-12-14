@@ -543,7 +543,7 @@ function createWindow() {
               <div>${escapeHtml(messages.deviceSetupScan)}</div>
               <div id="device-setup-address" style="margin-top: 4px; color: #fafafa; font-family: monospace; font-size: 13px; word-break: break-all;"></div>
               <div id="device-setup-fingerprint" style="display: none; margin-top: 8px;">
-                Certificate fingerprint, to compare with the one a device shows for the certificate it installed:
+                Certificate fingerprint for comparison with what the device reports:
                 <div id="device-setup-sha256" style="font-family: monospace; font-size: 11px; color: #d4d4d8; word-break: break-all;"></div>
               </div>
             </div>

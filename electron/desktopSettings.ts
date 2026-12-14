@@ -79,7 +79,7 @@ export const DESKTOP_SETTINGS: DesktopSetting[] = [
   {
     key: "MYTV_SERVER_NAME",
     label: "Server name",
-    help: "The name devices show for this server.",
+    help: "Server's display name.",
     kind: "text",
     tab: "advanced",
     placeholder: "MyTV",
@@ -89,7 +89,7 @@ export const DESKTOP_SETTINGS: DesktopSetting[] = [
   {
     key: "MDNS_NAME",
     label: "Network name",
-    help: "This server's address on the home network is http://<name>.local. Each server needs its own.",
+    help: "The server is reachable on the home network at http://<name>.local:<port>",
     kind: "text",
     tab: "advanced",
     placeholder: "mytv",
@@ -114,8 +114,8 @@ export const DESKTOP_SETTINGS: DesktopSetting[] = [
   },
   {
     key: "RUN_BUNDLED_CADDY",
-    label: "Run MyTV's own Caddy",
-    help: "Gives phones the HTTPS address they install the app from. Turn this off only if another Caddy on this computer serves MyTV.",
+    label: "Start Caddy Server",
+    help: "Serves MyTV over HTTPS . Turn this something else on this computer serves MyTV.",
     kind: "checkbox",
     tab: "advanced",
     live: false,
