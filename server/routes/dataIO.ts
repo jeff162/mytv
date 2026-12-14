@@ -66,6 +66,7 @@ import { raiseSyncGeneration } from "../services/syncGenerations";
 import { deleteProfileRows } from "../services/profileDeletion";
 import { friendProfileIdFor } from "../friendLink";
 import { readSourceType } from "../sourceType";
+import { insertRecommendation, insertShow, insertSource } from "../rowInserts";
 import { getSourceScopeId, HOUSEHOLD_SOURCE_SCOPE_ID, usesHouseholdSources } from "../sourceScope";
 import { dropHouseholdSourcesIfUnused } from "../services/householdSources";
 import { recordServerSyncOperation } from "../services/syncLog";
@@ -473,10 +474,6 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
       }
 
       if (strategy === "recommendations") {
-        const insertRec = db.prepare(`
-          INSERT INTO recommendations (id, profileId, title, notes, service, mediaType, tmdbId, posterUrl, createdAt, updatedAt)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `);
         const importedAt = Date.now();
         // The name means a friend when exactly one friend has it, as the
         // "Recommended by" field and the conversion of old text decide.
@@ -515,18 +512,18 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
           }
 
           const recId = crypto.randomUUID();
-          insertRec.run(
-            recId,
-            req.profileId,
-            show.title,
-            show.comments || "",
-            show.service,
-            show.mediaType,
-            show.tmdbId,
-            show.posterUrl,
-            importedAt,
-            importedAt,
-          );
+          insertRecommendation({
+            id: recId,
+            profileId: req.profileId!,
+            title: show.title,
+            notes: show.comments || "",
+            service: show.service,
+            mediaType: show.mediaType,
+            tmdbId: show.tmdbId,
+            posterUrl: show.posterUrl,
+            createdAt: importedAt,
+            updatedAt: importedAt,
+          });
           addRecommender(recId);
         }
         return; // Stop here, don't import the rest
@@ -576,40 +573,9 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
         }
 
         // If replace, or additive and it's missing:
-        const insertStmt = db.prepare(`
-          INSERT OR REPLACE INTO shows
-          (id, profileId, title, service, mediaType, tmdbId, currentSeason, currentEpisode, status, posterUrl, nextEpisodeReleaseDate, lastAiredDate, totalSeasons, totalEpisodes, tmdbData, isArchived, lastAcknowledgedEpisode, rating, suggestToOthers, comments, lastWatchedAt, createdAt, updatedAt, availableSince, watchingSpecials)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `);
         const newShowId = crypto.randomUUID();
         if (show.id) idsHere.show.set(show.id, newShowId);
-        insertStmt.run(
-          newShowId,
-          req.profileId,
-          show.title,
-          show.service,
-          show.mediaType,
-          show.tmdbId,
-          show.currentSeason,
-          show.currentEpisode,
-          show.status ?? "watching",
-          show.posterUrl,
-          show.nextEpisodeReleaseDate,
-          show.lastAiredDate,
-          show.totalSeasons,
-          show.totalEpisodes,
-          show.tmdbData,
-          show.isArchived,
-          show.lastAcknowledgedEpisode,
-          show.rating,
-          backupFlag(show.suggestToOthers),
-          show.comments,
-          show.lastWatchedAt,
-          show.createdAt,
-          show.updatedAt ?? Date.now(),
-          show.availableSince ?? null,
-          backupFlag(show.watchingSpecials),
-        );
+        insertBackupShow({ ...show, id: newShowId, profileId: req.profileId });
       }
 
       for (const { scopeId, rows } of sourceLists) {
@@ -646,20 +612,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
         }
         const newRecId = crypto.randomUUID();
         if (rec.id) idsHere.recommendation.set(rec.id, newRecId);
-        db.prepare(
-          "INSERT OR REPLACE INTO recommendations (id, profileId, title, notes, service, mediaType, tmdbId, posterUrl, tmdbData, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        ).run(
-          newRecId,
-          req.profileId,
-          rec.title,
-          rec.notes,
-          rec.service,
-          rec.mediaType,
-          rec.tmdbId,
-          rec.posterUrl,
-          typeof rec.tmdbData === "string" ? rec.tmdbData : null,
-          rec.createdAt,
-        );
+        insertBackupRecommendation({ ...rec, id: newRecId, profileId: req.profileId });
       }
 
       // Migrate contacts. Per-profile import always lands the
@@ -844,23 +797,13 @@ function restoreSources(scopeId: string, sources: any[], strategy: string): void
   }
 
   for (const { src, id } of sourcesToInsert) {
-    db.prepare(
-      "INSERT OR REPLACE INTO sources (id, profileId, name, type, isActive, networkName, aliasForSourceId, providedBySourceId, suspendedAt, detailsVersion, availabilityVersion, relationshipVersion, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    ).run(
+    insertBackupSource({
+      ...src,
       id,
-      scopeId,
-      src.name,
-      readSourceType(src.type) ?? "streaming",
-      src.isActive,
-      src.networkName,
-      remapSourceLink(src.aliasForSourceId, sourceIds),
-      remapSourceLink(src.providedBySourceId, sourceIds),
-      src.suspendedAt || null,
-      src.detailsVersion || 1,
-      src.availabilityVersion || 1,
-      src.relationshipVersion || 1,
-      src.updatedAt ?? Date.now(),
-    );
+      profileId: scopeId,
+      aliasForSourceId: remapSourceLink(src.aliasForSourceId, sourceIds),
+      providedBySourceId: remapSourceLink(src.providedBySourceId, sourceIds),
+    });
   }
 }
 
@@ -1020,9 +963,9 @@ function importFullBackup(
       }
 
       for (const p of profiles) insertProfile(p);
-      for (const s of shows) insertShowRaw(s);
-      for (const s of sources) insertSourceRaw(s);
-      for (const r of recommendations) insertRecommendationRaw(r);
+      for (const s of shows) insertBackupShow(s);
+      for (const s of sources) insertBackupSource(s);
+      for (const r of recommendations) insertBackupRecommendation(r);
       for (const c of contacts) insertContactRaw(c);
       // Every row keeps its id, so the backup's rows name them as they are.
       const sameIds = {
@@ -1125,7 +1068,7 @@ function importFullBackup(
       }
       const id = unusedId("shows", show.id);
       idsHere.show.set(show.id, id);
-      insertShowRaw({ ...show, id });
+      insertBackupShow({ ...show, id });
     }
 
     // Sources keep their ids here, but one skipped for a same-named
@@ -1150,7 +1093,7 @@ function importFullBackup(
       sourcesToInsert.push(src);
     }
     for (const src of sourcesToInsert) {
-      insertSourceRaw({
+      insertBackupSource({
         ...src,
         aliasForSourceId: remapSourceLink(src.aliasForSourceId, sourceIds),
         providedBySourceId: remapSourceLink(src.providedBySourceId, sourceIds),
@@ -1174,7 +1117,7 @@ function importFullBackup(
       }
       const id = unusedId("recommendations", rec.id);
       idsHere.recommendation.set(rec.id, id);
-      insertRecommendationRaw({ ...rec, id });
+      insertBackupRecommendation({ ...rec, id });
     }
 
     for (const c of contacts) {
@@ -1266,46 +1209,42 @@ function mergeBackupShow(id: string, profileId: string, show: any, editedAt: num
   recordFieldEdits(profileId, "show", id, MERGED_SHOW_FIELDS, editedAt);
 }
 
-// --- Verbatim insert helpers used by the full importer ---
-// These differ from the per-profile importer above in that they
-// preserve the backup's id columns (so FK references between rows
-// in the backup remain valid post-restore). The per-profile path
-// mints fresh UUIDs because it always inserts into the active
-// profile, where there's no graph to preserve.
+// --- Backup rows, as both importers insert them ---
+// The full importer keeps the backup's ids (so references between rows in
+// the backup stay valid after the restore); the per-profile importer
+// passes new ones, because it always inserts into the active profile,
+// where there's no graph to preserve.
 
-function insertShowRaw(s: any): void {
-  db.prepare(
-    `
-    INSERT OR REPLACE INTO shows
-    (id, profileId, title, service, mediaType, tmdbId, currentSeason, currentEpisode, status, posterUrl, nextEpisodeReleaseDate, lastAiredDate, totalSeasons, totalEpisodes, tmdbData, isArchived, lastAcknowledgedEpisode, rating, suggestToOthers, comments, lastWatchedAt, createdAt, updatedAt, availableSince, watchingSpecials)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `,
-  ).run(
-    s.id,
-    s.profileId,
-    s.title,
-    s.service,
-    s.mediaType,
-    s.tmdbId,
-    s.currentSeason,
-    s.currentEpisode,
-    s.status ?? "watching",
-    s.posterUrl,
-    s.nextEpisodeReleaseDate,
-    s.lastAiredDate,
-    s.totalSeasons,
-    s.totalEpisodes,
-    s.tmdbData,
-    s.isArchived,
-    s.lastAcknowledgedEpisode,
-    s.rating,
-    backupFlag(s.suggestToOthers),
-    s.comments,
-    s.lastWatchedAt,
-    s.createdAt ?? Date.now(),
-    s.updatedAt ?? Date.now(),
-    s.availableSince ?? null,
-    backupFlag(s.watchingSpecials),
+function insertBackupShow(s: any): void {
+  insertShow(
+    {
+      id: s.id,
+      profileId: s.profileId,
+      title: s.title,
+      service: s.service,
+      mediaType: s.mediaType,
+      tmdbId: s.tmdbId,
+      currentSeason: s.currentSeason,
+      currentEpisode: s.currentEpisode,
+      status: s.status,
+      posterUrl: s.posterUrl,
+      nextEpisodeReleaseDate: s.nextEpisodeReleaseDate,
+      lastAiredDate: s.lastAiredDate,
+      totalSeasons: s.totalSeasons,
+      totalEpisodes: s.totalEpisodes,
+      tmdbData: s.tmdbData,
+      isArchived: s.isArchived,
+      lastAcknowledgedEpisode: s.lastAcknowledgedEpisode,
+      rating: s.rating,
+      suggestToOthers: backupFlag(s.suggestToOthers),
+      comments: s.comments,
+      lastWatchedAt: s.lastWatchedAt,
+      createdAt: s.createdAt,
+      updatedAt: s.updatedAt,
+      availableSince: s.availableSince,
+      watchingSpecials: backupFlag(s.watchingSpecials),
+    },
+    "replace",
   );
 }
 
@@ -1316,47 +1255,43 @@ function remapSourceLink(link: unknown, sourceIds: Map<string, string>): string 
   return typeof link === "string" && link ? (sourceIds.get(link) ?? null) : null;
 }
 
-function insertSourceRaw(s: any): void {
-  db.prepare(
-    `
-    INSERT OR REPLACE INTO sources
-    (id, profileId, name, type, isActive, networkName, aliasForSourceId, providedBySourceId, suspendedAt, detailsVersion, availabilityVersion, relationshipVersion, updatedAt)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `,
-  ).run(
-    s.id,
-    s.profileId,
-    s.name,
-    readSourceType(s.type) ?? "streaming",
-    s.isActive,
-    s.networkName || null,
-    s.aliasForSourceId || null,
-    s.providedBySourceId || null,
-    s.suspendedAt || null,
-    s.detailsVersion || 1,
-    s.availabilityVersion || 1,
-    s.relationshipVersion || 1,
-    s.updatedAt ?? Date.now(),
+function insertBackupSource(s: any): void {
+  insertSource(
+    {
+      id: s.id,
+      profileId: s.profileId,
+      name: s.name,
+      type: readSourceType(s.type) ?? "streaming",
+      isActive: s.isActive,
+      networkName: s.networkName || null,
+      aliasForSourceId: s.aliasForSourceId || null,
+      providedBySourceId: s.providedBySourceId || null,
+      suspendedAt: s.suspendedAt || null,
+      detailsVersion: s.detailsVersion || null,
+      availabilityVersion: s.availabilityVersion || null,
+      relationshipVersion: s.relationshipVersion || null,
+      updatedAt: s.updatedAt,
+    },
+    "replace",
   );
 }
 
-function insertRecommendationRaw(r: any): void {
-  db.prepare(
-    `
-    INSERT OR REPLACE INTO recommendations
-    (id, profileId, title, notes, service, mediaType, tmdbId, posterUrl, createdAt)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `,
-  ).run(
-    r.id,
-    r.profileId,
-    r.title,
-    r.notes,
-    r.service,
-    r.mediaType,
-    r.tmdbId,
-    r.posterUrl,
-    r.createdAt ?? Date.now(),
+function insertBackupRecommendation(r: any): void {
+  insertRecommendation(
+    {
+      id: r.id,
+      profileId: r.profileId,
+      title: r.title,
+      notes: r.notes,
+      service: r.service,
+      mediaType: r.mediaType,
+      tmdbId: r.tmdbId,
+      posterUrl: r.posterUrl,
+      tmdbData: typeof r.tmdbData === "string" ? r.tmdbData : null,
+      createdAt: r.createdAt,
+      updatedAt: r.updatedAt,
+    },
+    "replace",
   );
 }
 

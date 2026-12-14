@@ -283,6 +283,16 @@ test("Accept carries the recommendation's recommenders to the new show", async (
       { entityType: "recommender", action: "create" },
       { entityType: "recommendation", action: "delete" },
     ]);
+    // The show is sent as every other show is: its flags as booleans.
+    const [{ payload }] = rows(
+      "SELECT payload FROM sync_operations WHERE entityType = 'show' AND entityId = ?",
+      showId,
+    ) as Array<{ payload: string }>;
+    const show = JSON.parse(payload);
+    assert.deepEqual(
+      [show.isArchived, show.suggestToOthers, show.watchingSpecials],
+      [false, false, false],
+    );
   } finally {
     server.close();
   }

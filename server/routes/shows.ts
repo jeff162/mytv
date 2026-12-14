@@ -18,7 +18,7 @@ import {
   readEpisodeMarkEdits,
   recordEpisodeMarks,
 } from "../services/episodeMarks";
-import { listShows, listSources } from "../services/profileSnapshot";
+import { listShows, listSources, showSyncPayload } from "../services/profileSnapshot";
 import { availableSinceAfterRefresh } from "../../src/lib/movieAvailability";
 import { todayCalendarDate } from "../../src/lib/utils";
 import {
@@ -32,6 +32,7 @@ import type { ShowRow } from "../db/types";
 import { specialsWatched, type EpisodeMark } from "../../src/lib/episodeMarks";
 import type { Source } from "../../src/lib/types";
 import { findInvalidTimestampField } from "../timestamps";
+import { insertShow } from "../rowInserts";
 import {
   isStaleShowProgressEdit,
   isStaleWatchLater,
@@ -198,40 +199,30 @@ router.post("/api/shows", authMiddleware, (req: AuthedRequest, res) => {
 
   const now = Date.now();
   const specials = specialsWatched(currentSeason, currentEpisode, now);
-  // Every column is stated, because an upgraded database keeps the defaults
-  // it was created with.
-  const stmt = db.prepare(`
-    INSERT INTO shows (id, profileId, title, service, mediaType, tmdbId, currentSeason, currentEpisode, progressVersion, status, posterUrl, nextEpisodeReleaseDate, lastAiredDate, totalSeasons, totalEpisodes, tmdbData, isArchived, lastAcknowledgedEpisode, rating, suggestToOthers, comments, lastWatchedAt, createdAt, updatedAt, availableSince, watchingSpecials)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-  stmt.run(
+  insertShow({
     id,
-    req.profileId,
+    profileId: req.profileId!,
     title,
     service,
     mediaType,
     tmdbId,
-    specials ? 1 : (currentSeason ?? 1),
-    specials ? 0 : (currentEpisode ?? 0),
-    1,
-    status ?? "watching",
-    posterProxy,
+    currentSeason: specials ? 1 : currentSeason,
+    currentEpisode: specials ? 0 : currentEpisode,
+    status,
+    posterUrl: posterProxy,
     nextEpisodeReleaseDate,
-    lastAiredDate || null,
-    totalSeasons || null,
-    totalEpisodes || null,
-    tmdbData ? JSON.stringify(tmdbData) : null,
-    isArchived ? 1 : 0,
-    lastAcknowledgedEpisode || null,
-    rating || null,
-    suggestToOthers ? 1 : 0,
-    comments || null,
-    null,
-    now,
-    now,
-    null,
-    0,
-  );
+    lastAiredDate: lastAiredDate || null,
+    totalSeasons: totalSeasons || null,
+    totalEpisodes: totalEpisodes || null,
+    tmdbData: tmdbData ? JSON.stringify(tmdbData) : null,
+    isArchived: isArchived ? 1 : 0,
+    lastAcknowledgedEpisode: lastAcknowledgedEpisode || null,
+    rating: rating || null,
+    suggestToOthers: suggestToOthers ? 1 : 0,
+    comments: comments || null,
+    createdAt: now,
+    updatedAt: now,
+  });
   const row = selectShowForSync(id, req.profileId);
   if (row) {
     recordServerSyncOperation({
@@ -409,29 +400,10 @@ function selectShowForSync(id: string, profileId: string | undefined): ShowRow |
   );
 }
 
-function showSyncPayload(row: ShowRow): Record<string, unknown> {
-  return {
-    ...row,
-    isArchived: row.isArchived === 1,
-    suggestToOthers: row.suggestToOthers === 1,
-    watchingSpecials: row.watchingSpecials === 1,
-    tmdbData: parseJsonColumn(row.tmdbData),
-  };
-}
-
 function readBaseProgressVersion(baseVersions: unknown): number | null {
   if (!baseVersions || typeof baseVersions !== "object") return null;
   const progress = (baseVersions as { progress?: unknown }).progress;
   return typeof progress === "number" && Number.isFinite(progress) ? progress : null;
-}
-
-function parseJsonColumn(value: string | null): unknown {
-  if (!value) return null;
-  try {
-    return JSON.parse(value);
-  } catch {
-    return value;
-  }
 }
 
 export default router;

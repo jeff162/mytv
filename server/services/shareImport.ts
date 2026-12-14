@@ -17,6 +17,7 @@ import { recommendationPayload } from "./recommendationDetails";
 import { recordRecommender } from "./recommenders";
 import type { ShareBundleData } from "./share";
 import { recordServerSyncOperation } from "./syncLog";
+import { insertRecommendation } from "../rowInserts";
 import { readPosterUrl } from "../../src/lib/posterUrl";
 import { readMediaType, type MediaType } from "../../src/lib/titleIdentity";
 
@@ -123,10 +124,6 @@ export interface ImportIncomingShowsInput {
  */
 export function importIncomingShows(input: ImportIncomingShowsInput): number {
   const { profileId, senderProfileId, contactId } = input;
-  const insertRec = db.prepare(`
-    INSERT INTO recommendations (id, profileId, title, notes, service, mediaType, tmdbId, posterUrl)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-  `);
   const insertReceived = db.prepare(`
     INSERT INTO received_recommendations (id, profileId, mediaType, tmdbId, contactId, receivedAt, friendProfileId, title)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -195,17 +192,16 @@ export function importIncomingShows(input: ImportIncomingShowsInput): number {
 
     // Incoming shows carry no notes, so notes stay empty.
     const recId = crypto.randomUUID();
-    insertRec.run(
-      recId,
+    insertRecommendation({
+      id: recId,
       profileId,
-      show.title,
-      null,
-      show.service ?? null,
-      show.mediaType,
-      show.tmdbId ?? null,
+      title: show.title,
+      service: show.service,
+      mediaType: show.mediaType,
+      tmdbId: show.tmdbId,
       // The sender chose the address (src/lib/posterUrl.ts).
-      readPosterUrl(show.posterUrl),
-    );
+      posterUrl: readPosterUrl(show.posterUrl),
+    });
     const row = db.prepare("SELECT * FROM recommendations WHERE id = ?").get(recId) as
       RecommendationRow | undefined;
     if (row) logCreate("recommendation", recId, recommendationPayload(row));

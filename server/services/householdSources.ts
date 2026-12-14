@@ -38,6 +38,7 @@ import crypto from "crypto";
 import { db } from "../db";
 import type { SourceRow } from "../db/types";
 import { HOUSEHOLD_SOURCE_SCOPE_ID, usesHouseholdSources } from "../sourceScope";
+import { insertSource } from "../rowInserts";
 import { fieldEditTimes, recordFieldEdits } from "./fieldEdits";
 import { sourceSyncPayload } from "./profileSnapshot";
 import { raiseSyncGeneration } from "./syncGenerations";
@@ -254,24 +255,20 @@ function insertCopies(
   const ids = new Map(linkTo);
   for (const row of rows) ids.set(row.id, crypto.randomUUID());
   const link = (id: string | null) => (id ? (ids.get(id) ?? null) : null);
-  const insert = db.prepare(`
-    INSERT INTO sources (id, profileId, name, type, isActive, networkName, aliasForSourceId, providedBySourceId, suspendedAt, updatedAt)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
   const now = Date.now();
   for (const row of rows) {
-    insert.run(
-      ids.get(row.id),
-      scopeId,
-      row.name,
-      row.type,
-      row.isActive,
-      row.networkName,
-      link(row.aliasForSourceId),
-      link(row.providedBySourceId),
-      row.suspendedAt,
-      now,
-    );
+    insertSource({
+      id: ids.get(row.id)!,
+      profileId: scopeId,
+      name: row.name,
+      type: row.type,
+      isActive: row.isActive,
+      networkName: row.networkName,
+      aliasForSourceId: link(row.aliasForSourceId),
+      providedBySourceId: link(row.providedBySourceId),
+      suspendedAt: row.suspendedAt,
+      updatedAt: now,
+    });
   }
   const select = db.prepare("SELECT * FROM sources WHERE id = ?");
   return rows.map((row) => select.get(ids.get(row.id)) as SourceRow);

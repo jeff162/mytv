@@ -1088,6 +1088,83 @@ test("a restored source with an unknown type is restored as streaming", async ()
   });
 });
 
+test("a restored show or recommendation without its creation time is dated by its last change", async () => {
+  await withApp(async (baseUrl) => {
+    const profileId = await createProfile(baseUrl, "Restore Created");
+    const payload = {
+      type: "mytv-backup-all",
+      backupFormat: BACKUP_FORMAT_VERSION,
+      exportedAt: 1000,
+      profileId,
+      shows: [{ id: "undated-show", title: "Undated Show", mediaType: "tv", updatedAt: 5000 }],
+      sources: [],
+      recommendations: [
+        {
+          id: "undated-rec",
+          title: "Undated Rec",
+          mediaType: "tv",
+          tmdbData: '{"name":"Undated Rec"}',
+          updatedAt: 6000,
+        },
+      ],
+      contacts: [],
+    };
+
+    const response = await importBackup(baseUrl, profileId, {
+      backup: { ...payload, integrityHash: computeIntegrityHash(payload) },
+      strategy: "additive",
+    });
+
+    assert.equal(response.status, 200, await response.clone().text());
+    assert.deepEqual(
+      db.prepare("SELECT createdAt, updatedAt FROM shows WHERE profileId = ?").get(profileId),
+      { createdAt: 5000, updatedAt: 5000 },
+    );
+    assert.deepEqual(
+      db
+        .prepare("SELECT createdAt, updatedAt, tmdbData FROM recommendations WHERE profileId = ?")
+        .get(profileId),
+      { createdAt: 6000, updatedAt: 6000, tmdbData: '{"name":"Undated Rec"}' },
+    );
+  });
+});
+
+test("a full Replace keeps a recommendation's details and last change", async () => {
+  await withApp(async (baseUrl) => {
+    const profileId = await createProfile(baseUrl, "Full Rec Details");
+    const payload = {
+      type: "mytv-backup-full",
+      backupFormat: BACKUP_FORMAT_VERSION,
+      exportedAt: 1000,
+      profiles: [{ id: profileId, name: "Full Rec Details" }],
+      recommendations: [
+        {
+          id: "full-rec",
+          profileId,
+          title: "Detailed Rec",
+          mediaType: "tv",
+          tmdbData: '{"name":"Detailed Rec"}',
+          createdAt: 2000,
+          updatedAt: 3000,
+        },
+      ],
+    };
+
+    const response = await importBackup(baseUrl, profileId, {
+      backup: { ...payload, integrityHash: computeIntegrityHash(payload) },
+      strategy: "replace",
+    });
+
+    assert.equal(response.status, 200, await response.clone().text());
+    assert.deepEqual(
+      db
+        .prepare("SELECT createdAt, updatedAt, tmdbData FROM recommendations WHERE id = 'full-rec'")
+        .get(),
+      { createdAt: 2000, updatedAt: 3000, tmdbData: '{"name":"Detailed Rec"}' },
+    );
+  });
+});
+
 test("a backup holding a show whose status is not a status is refused", async () => {
   await withApp(async (baseUrl) => {
     const profileId = await createProfileWithShow(baseUrl);

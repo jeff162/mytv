@@ -23,10 +23,6 @@ check its report gives before it is worth fixing.
 - **Smaller.**
   - Source names are unique per scope only where the routes check; Replace, full import and the toggle
     copy don't.
-  - Accept builds the show's sync payload by hand, a third copy that already differs from the shared
-    serializers; and the merge-import show insert has no fallback for a missing `createdAt`.
-  - Five hand-written `INSERT INTO shows` with different column lists (sources and recommendations
-    likewise); a new column needs adding in each.
 
 ## 4. Flutter
 

@@ -13,7 +13,7 @@ import type { RecommendationRow, ShowRow } from "../db/types";
 import { buildUpdateClause, RECOMMENDATION_UPDATABLE_COLUMNS } from "../updateClause";
 import { recordServerSyncOperation } from "../services/syncLog";
 import { recommendersOf, recordRecommender } from "../services/recommenders";
-import { listRecommendations } from "../services/profileSnapshot";
+import { listRecommendations, showSyncPayload } from "../services/profileSnapshot";
 import {
   editedFields,
   fieldEditTimes,
@@ -25,6 +25,7 @@ import {
   fillRecommendationDetails,
   recommendationPayload,
 } from "../services/recommendationDetails";
+import { insertRecommendation, insertShow } from "../rowInserts";
 import { readMediaType } from "../../src/lib/titleIdentity";
 
 const router = apiRouter();
@@ -61,20 +62,16 @@ router.post("/api/recommendations", authMiddleware, (req: AuthedRequest, res) =>
   if (selectRecommendationForSync(id, activeProfileId)) {
     return res.json({ id, ...req.body, mediaType });
   }
-  const stmt = db.prepare(`
-    INSERT INTO recommendations (id, profileId, title, notes, service, mediaType, tmdbId, posterUrl)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-  stmt.run(
+  insertRecommendation({
     id,
-    activeProfileId,
+    profileId: activeProfileId,
     title,
     notes,
     service,
     mediaType,
-    tmdbId || null,
-    posterUrl || null,
-  );
+    tmdbId: tmdbId || null,
+    posterUrl: posterUrl || null,
+  });
   const row = selectRecommendationForSync(id, activeProfileId);
   if (row) {
     recordServerSyncOperation({
@@ -219,29 +216,22 @@ router.post("/api/recommendations/:id/accept", authMiddleware, async (req: Authe
   }
 
   const newShowId = crypto.randomUUID();
-  db.prepare(
-    `
-    INSERT INTO shows (id, profileId, title, service, mediaType, tmdbId, currentSeason, currentEpisode, status, posterUrl, tmdbData, nextEpisodeReleaseDate, lastAiredDate, totalSeasons, totalEpisodes, comments)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `,
-  ).run(
-    newShowId,
-    activeProfileId,
-    rec.title,
+  insertShow({
+    id: newShowId,
+    profileId: activeProfileId,
+    title: rec.title,
     service,
-    rec.mediaType,
-    rec.tmdbId || null,
-    1,
-    0,
-    "want-to-watch",
-    rec.posterUrl || null,
-    tmdbDataStr,
-    nextEpisodeDate,
+    mediaType: rec.mediaType,
+    tmdbId: rec.tmdbId || null,
+    status: "want-to-watch",
+    posterUrl: rec.posterUrl || null,
+    tmdbData: tmdbDataStr,
+    nextEpisodeReleaseDate: nextEpisodeDate,
     lastAiredDate,
     totalSeasons,
     totalEpisodes,
-    rec.notes?.trim() ? rec.notes : null,
-  );
+    comments: rec.notes?.trim() ? rec.notes : null,
+  });
 
   // Read before the delete, which takes them with the recommendation.
   const recommenders = recommendersOf(activeProfileId, "recommendation", recId);
@@ -258,11 +248,7 @@ router.post("/api/recommendations/:id/accept", authMiddleware, async (req: Authe
       entityType: "show",
       entityId: newShowId,
       action: "create",
-      payload: {
-        ...show,
-        isArchived: show.isArchived === 1,
-        tmdbData: parseJsonColumn(show.tmdbData),
-      },
+      payload: showSyncPayload(show),
       createdAt: show.updatedAt,
       requestMethod: req.method,
       requestUrl: req.originalUrl,

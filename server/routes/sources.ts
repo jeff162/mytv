@@ -29,6 +29,7 @@ import { recordServerSyncOperation } from "../services/syncLog";
 import { listSources, sourceSyncPayload } from "../services/profileSnapshot";
 import { findInvalidTimestampField } from "../timestamps";
 import { readSourceType, SOURCE_TYPES } from "../sourceType";
+import { insertSource } from "../rowInserts";
 import {
   changedSourceGroups,
   readSourceBaseVersions,
@@ -111,19 +112,16 @@ router.post("/api/sources", authMiddleware, (req: AuthedRequest, res) => {
     );
     if (validationError) return res.status(400).json({ error: validationError });
 
-    db.prepare(
-      "INSERT INTO sources (id, profileId, name, type, isActive, networkName, aliasForSourceId, providedBySourceId, suspendedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    ).run(
+    insertSource({
       id,
-      scopeId,
-      trimmedName,
+      profileId: scopeId,
+      name: trimmedName,
       type,
-      isActive ?? 1,
-      networkName || null,
-      aliasForSourceId || null,
-      aliasForSourceId ? null : providedBySourceId || null,
-      null,
-    );
+      isActive,
+      networkName: networkName || null,
+      aliasForSourceId: aliasForSourceId || null,
+      providedBySourceId: aliasForSourceId ? null : providedBySourceId || null,
+    });
     const row = selectSourceForSync(id, scopeId);
     if (row) {
       recordServerSyncOperation({

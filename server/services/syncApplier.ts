@@ -39,6 +39,8 @@ import { episodeMarkId, readEpisodeMark, specialsWatched } from "../../src/lib/e
 import { isRecommenderParentKind } from "../../src/lib/recommenders";
 import { friendProfileIdFor } from "../friendLink";
 import { readSourceType } from "../sourceType";
+import { insertRecommendation, insertShow, insertSource } from "../rowInserts";
+import { showSyncPayload } from "./profileSnapshot";
 import { clearSyncTombstone, isStaleAgainstTombstone, recordSyncTombstone } from "./syncTombstones";
 import {
   clearFieldEdits,
@@ -256,45 +258,37 @@ function applyShowOperation(
     const show = normalizeShowPayload(payload);
     const specials = specialsWatched(show.currentSeason, show.currentEpisode, incomingUpdatedAt);
     if (specials) Object.assign(show, { currentSeason: 1, currentEpisode: 0 });
-    const inserted = db
-      .prepare(
-        `
-      INSERT OR IGNORE INTO shows (
-        id, profileId, title, service, mediaType, tmdbId, currentSeason, currentEpisode,
-        progressVersion, status, posterUrl, nextEpisodeReleaseDate, lastAiredDate, totalSeasons,
-        totalEpisodes, tmdbData, isArchived, lastAcknowledgedEpisode, rating,
-        suggestToOthers, comments, lastWatchedAt, createdAt, updatedAt, watchingSpecials
-      )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `,
-      )
-      .run(
+    const inserted = insertShow(
+      {
         id,
-        context.profileId,
-        show.title,
-        nullableString(show.service),
+        profileId: context.profileId,
+        title: show.title as string,
+        service: nullableString(show.service),
         mediaType,
-        nullableNumber(show.tmdbId),
-        nullableNumber(show.currentSeason) ?? 1,
-        nullableNumber(show.currentEpisode) ?? 0,
-        nullableNumber(show.progressVersion) ?? 1,
-        nullableString(show.status) ?? "watching",
-        nullableString(show.posterUrl),
-        nullableString(show.nextEpisodeReleaseDate),
-        nullableString(show.lastAiredDate),
-        nullableNumber(show.totalSeasons),
-        nullableNumber(show.totalEpisodes),
-        normalizeJsonText(show.tmdbData),
-        booleanToSqliteInteger(show.isArchived) ?? nullableNumber(show.isArchived) ?? 0,
-        nullableString(show.lastAcknowledgedEpisode),
-        nullableNumber(show.rating),
-        flagToSqliteInteger(show.suggestToOthers),
-        nullableString(show.comments),
-        nullableNumber(show.lastWatchedAt),
-        operation.createdAt,
-        incomingUpdatedAt,
-        flagToSqliteInteger(show.watchingSpecials),
-      );
+        tmdbId: nullableNumber(show.tmdbId),
+        currentSeason: nullableNumber(show.currentSeason),
+        currentEpisode: nullableNumber(show.currentEpisode),
+        progressVersion: nullableNumber(show.progressVersion),
+        status: nullableString(show.status),
+        posterUrl: nullableString(show.posterUrl),
+        nextEpisodeReleaseDate: nullableString(show.nextEpisodeReleaseDate),
+        lastAiredDate: nullableString(show.lastAiredDate),
+        totalSeasons: nullableNumber(show.totalSeasons),
+        totalEpisodes: nullableNumber(show.totalEpisodes),
+        tmdbData: normalizeJsonText(show.tmdbData),
+        isArchived: (booleanToSqliteInteger(show.isArchived) ?? nullableNumber(show.isArchived)) as
+          ShowRow["isArchived"] | null,
+        lastAcknowledgedEpisode: nullableString(show.lastAcknowledgedEpisode),
+        rating: nullableNumber(show.rating),
+        suggestToOthers: flagToSqliteInteger(show.suggestToOthers),
+        comments: nullableString(show.comments),
+        lastWatchedAt: nullableNumber(show.lastWatchedAt),
+        createdAt: operation.createdAt,
+        updatedAt: incomingUpdatedAt,
+        watchingSpecials: flagToSqliteInteger(show.watchingSpecials),
+      },
+      "ignore",
+    );
     clearOperationTombstone(operation, context, id, context.profileId);
     if (specials && inserted.changes > 0) {
       recordEpisodeMarks(context.profileId, id, specials);
@@ -503,29 +497,25 @@ function applySourceOperation(
     if (validationError) {
       return { status: "skipped", reason: `invalid source relationship: ${validationError}` };
     }
-    db.prepare(
-      `
-      INSERT OR IGNORE INTO sources (
-        id, profileId, name, type, isActive, networkName,
-        aliasForSourceId, providedBySourceId, suspendedAt,
-        detailsVersion, availabilityVersion, relationshipVersion, updatedAt
-      )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `,
-    ).run(
-      id,
-      scopeId,
-      trimmedName,
-      sourceType,
-      isActive,
-      nullableString(payload.networkName),
-      normalizedLinks.aliasForSourceId,
-      normalizedLinks.aliasForSourceId ? null : normalizedLinks.providedBySourceId,
-      nullableNumber(payload.suspendedAt),
-      nullableNumber(payload.detailsVersion) ?? 1,
-      nullableNumber(payload.availabilityVersion) ?? 1,
-      nullableNumber(payload.relationshipVersion) ?? 1,
-      incomingUpdatedAt,
+    insertSource(
+      {
+        id,
+        profileId: scopeId,
+        name: trimmedName,
+        type: sourceType,
+        isActive,
+        networkName: nullableString(payload.networkName),
+        aliasForSourceId: normalizedLinks.aliasForSourceId,
+        providedBySourceId: normalizedLinks.aliasForSourceId
+          ? null
+          : normalizedLinks.providedBySourceId,
+        suspendedAt: nullableNumber(payload.suspendedAt),
+        detailsVersion: nullableNumber(payload.detailsVersion),
+        availabilityVersion: nullableNumber(payload.availabilityVersion),
+        relationshipVersion: nullableNumber(payload.relationshipVersion),
+        updatedAt: incomingUpdatedAt,
+      },
+      "ignore",
     );
     clearOperationTombstone(operation, context, id, scopeId);
     return { status: "applied", canonicalPayload: sourcePayload(id, scopeId) };
@@ -570,25 +560,21 @@ function applyRecommendationOperation(
     if (operationIsStaleAgainstTombstone(operation, context, id, context.profileId)) {
       return { status: "skipped", reason: "stale recommendation create after delete" };
     }
-    db.prepare(
-      `
-      INSERT OR IGNORE INTO recommendations (
-        id, profileId, title, notes, service, mediaType, tmdbId, posterUrl, tmdbData, createdAt, updatedAt
-      )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `,
-    ).run(
-      id,
-      context.profileId,
-      payload.title,
-      nullableString(payload.notes),
-      nullableString(payload.service),
-      mediaType,
-      nullableNumber(payload.tmdbId),
-      nullableString(payload.posterUrl),
-      normalizeJsonText(payload.tmdbData),
-      operation.createdAt,
-      incomingUpdatedAt,
+    insertRecommendation(
+      {
+        id,
+        profileId: context.profileId,
+        title: payload.title,
+        notes: nullableString(payload.notes),
+        service: nullableString(payload.service),
+        mediaType,
+        tmdbId: nullableNumber(payload.tmdbId),
+        posterUrl: nullableString(payload.posterUrl),
+        tmdbData: normalizeJsonText(payload.tmdbData),
+        createdAt: operation.createdAt,
+        updatedAt: incomingUpdatedAt,
+      },
+      "ignore",
     );
     clearOperationTombstone(operation, context, id, context.profileId);
     return { status: "applied" };
@@ -1106,15 +1092,8 @@ function getShowRow(id: string, profileId: string): ShowProgressRow | null {
 function showPayload(id: string, profileId: string): Record<string, unknown> | undefined {
   const row = db
     .prepare("SELECT * FROM shows WHERE id = ? AND profileId = ?")
-    .get(id, profileId) as Record<string, unknown> | undefined;
-  if (!row) return undefined;
-  return {
-    ...row,
-    isArchived: row.isArchived === 1,
-    suggestToOthers: row.suggestToOthers === 1,
-    watchingSpecials: row.watchingSpecials === 1,
-    tmdbData: parseJsonPayload(row.tmdbData),
-  };
+    .get(id, profileId) as ShowRow | undefined;
+  return row ? showSyncPayload(row) : undefined;
 }
 
 interface ShowProgressRow {
@@ -1185,15 +1164,6 @@ interface SourceVersionRow {
 function normalizeJsonText(value: unknown): string | null {
   if (value == null || value === "") return null;
   return typeof value === "string" ? value : JSON.stringify(value);
-}
-
-function parseJsonPayload(value: unknown): unknown {
-  if (typeof value !== "string" || value.length === 0) return value ?? null;
-  try {
-    return JSON.parse(value);
-  } catch {
-    return value;
-  }
 }
 
 function normalizeSourceActive(value: unknown): SourceRow["isActive"] {

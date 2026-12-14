@@ -9,7 +9,7 @@
 // every sync return.
 
 import { db } from "../db";
-import type { RecommendationRow, SourceRow } from "../db/types";
+import type { RecommendationRow, ShowRow, SourceRow } from "../db/types";
 import { getSourceScopeId } from "../sourceScope";
 import { recommendationPayload } from "./recommendationDetails";
 
@@ -17,6 +17,30 @@ export function listShows(profileId: string | undefined): unknown[] {
   return db
     .prepare("SELECT * FROM shows WHERE profileId = ? ORDER BY updatedAt DESC")
     .all(profileId);
+}
+
+/**
+ * A show row as a sync operation and a push's answer carry it: its flags as
+ * booleans and its TMDB details parsed.
+ */
+export function showSyncPayload(row: ShowRow): Record<string, unknown> {
+  return {
+    ...row,
+    isArchived: row.isArchived === 1,
+    suggestToOthers: row.suggestToOthers === 1,
+    watchingSpecials: row.watchingSpecials === 1,
+    tmdbData: parseJsonText(row.tmdbData),
+  };
+}
+
+// Details that do not parse are passed on as the text they are.
+function parseJsonText(value: string | null): unknown {
+  if (!value) return null;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return value;
+  }
 }
 
 /** The profile's sources: the household list while the profile uses it. */
