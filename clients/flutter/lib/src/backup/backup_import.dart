@@ -1029,6 +1029,11 @@ class _MergeWriter {
       idByName[name.toLowerCase()] = id;
       // Backups from before friends belonged to a profile kept the
       // friend's id in `profileId`, as the server's import allows for.
+      // Unlike the server's import, this does not drop a link to the
+      // profile itself: neither app lets a profile add itself as a friend,
+      // so only an edited backup could carry one. The server saves that
+      // friend by name alone, and the device keeps the link until it next
+      // pulls the friend.
       final friendProfileId = ShowPayloadHelper.asStringValue(
         row.containsKey('friendProfileId')
             ? row['friendProfileId']
