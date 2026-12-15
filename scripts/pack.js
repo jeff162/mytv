@@ -19,6 +19,9 @@
 // - The desktop packages run electron-builder from here rather than from the npm script, because
 //   an option after `--` would otherwise reach electron-builder, which refuses options it does not
 //   know. Its beforePack hook (scripts/electronPack.js) still fetches Caddy and writes the notices.
+// - electron-builder runs with --publish never. On CI it otherwise uploads to the GitHub release
+//   for the package.json version, replacing that release's files with whatever this run built.
+//   The workflow attaches files to a release itself, and only for a tag.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -122,7 +125,7 @@ async function main() {
         throw new Error(`${file} not found. Build it, or run without --skip-build.`);
       }
     }
-    run("npx", ["electron-builder", `--${target}`]);
+    run("npx", ["electron-builder", `--${target}`, "--publish", "never"]);
   }
 }
 
