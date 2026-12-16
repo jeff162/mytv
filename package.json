@@ -41,7 +41,8 @@
     "run:flutter": "node scripts/flutter-stamped.js run",
     "pack:mac": "node --import tsx scripts/pack.js mac",
     "pack:win": "node --import tsx scripts/pack.js win",
-    "pack:linux": "node --import tsx scripts/pack.js linux"
+    "pack:linux": "node --import tsx scripts/pack.js linux",
+    "release": "node scripts/release.js"
   },
   "build": {
     "appId": "com.mytv.app",

@@ -1,0 +1,15 @@
+# Changelog
+
+Notable changes in each MyTV release, newest first. Changes waiting for the next release go under Unreleased.
+
+## Unreleased
+
+## 0.6.0
+
+The first release of MyTV, a personal show tracker: follow the shows you are watching, get notified when new episodes and seasons arrive, and share recommendations with friends.
+
+- **Desktop app** for Windows (installed or portable), macOS and Linux (AppImage or `.deb`). It runs the server, which can either simply provision or act as a server to phones, tablets and browsers on the local network.
+- **Linux server packages** (`.deb` or tarball, for x64 and arm64) for running a 'headless' (no display) server.
+- **Flutter web build** as a tarball, for a household server set up by hand.
+
+See the [User Setup Guide](https://github.com/jeff162/mytv/blob/main/docs/USER_GUIDE.md) to get started.

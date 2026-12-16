@@ -963,18 +963,11 @@ The server's first log line gives the same version and `__APP_BUILD__` stamp (`s
 
 Type declarations live in `src/vite-env.d.ts`. Adding another constant means three coordinated edits: the `define` block (and, for one the server reads, the main process's and `vite.server.config.ts`'s), the `.d.ts`, and the `package.json` field. Don't hardcode versions or repo URLs in JSX — extend this list instead so `package.json` stays the single source of truth.
 
-The Flutter client uses the same product metadata through a checked-in generated file at `clients/flutter/lib/src/generated/app_metadata.dart`. Run `npm run gen:flutter-metadata` after changing `package.json` version or homepage values; the generator rewrites that Dart file from the root package metadata. The file is committed so direct `flutter run` from `clients/flutter` continues to work without an npm step, while release/build scripts still have a simple way to refresh it before packaging.
+The Flutter client uses the same product metadata through a checked-in generated file at `clients/flutter/lib/src/generated/app_metadata.dart`. Run `npm run gen:flutter-metadata` after changing `package.json` version or homepage values; the generator rewrites that Dart file from the root package metadata, and `flutterMetadata.test.ts` fails until you do. The file is committed so direct `flutter run` from `clients/flutter` continues to work without an npm step. `npm run release` regenerates it when it sets the version.
 
 **Shared messages**: messages the server, the web app and Flutter must word the same live in `shared/messages.json`: the share import refusals and unknown-sender prompt, the Add Friend refusals, and the backup restore refusals. The server and web import the JSON through `src/lib/sharedMessages.ts`, whose `fillMessage` fills `{name}` placeholders. Flutter reads the committed `clients/flutter/lib/src/generated/shared_messages.dart` (`SharedMessages`). After editing the JSON, run `npm run gen:shared-messages`; `shared_messages_test.dart` fails until you do. Only messages that must match belong there: each client words its own screens.
 
-**Release pipeline coupling**: `.github/workflows/build-electron.yml` fires on tags matching `v*`, so the conventional cut-a-release ritual is:
-
-1. Bump `pkg.version` in `package.json`.
-2. Run `npm run gen:flutter-metadata` so Flutter's checked-in product metadata matches the package version.
-3. Commit and tag (`git tag v0.X.Y`).
-4. Push the tag — CI builds Electron installers for macOS / Windows / Linux and attaches them to a GitHub Release.
-
-Because Vite reads `pkg.version` at build time, every installer in that release reports the matching `__APP_VERSION__` in the About modal. Skipping the `package.json` bump but pushing a tag works mechanically (the workflow only checks the tag) but produces installers that disagree with their release name, so don't.
+**Release pipeline coupling**: `.github/workflows/build-electron.yml` fires on tags matching `v*` and builds every package into a draft GitHub release. Cut a release with `npm run release` ([RELEASE.md](RELEASE.md)), which sets `pkg.version`, regenerates Flutter's metadata and tags the same commit, because Vite reads `pkg.version` at build time: a tag pushed without the version bump builds installers that disagree with their release name.
 
 ### Pull-to-refresh and portal'd modals
 

@@ -68,13 +68,21 @@ jobs:
           path: release/*.tar.gz
           retention-days: 7
 
-      # This job runs before the others that attach files, so it creates the release and is the
-      # only one that generates its notes: each job that asks for notes adds another copy.
+      # The release's text is the tag's section of CHANGELOG.md (scripts/changelog.js), which also
+      # stops a tag with no notes before the release is created.
+      - name: Write Release Notes
+        if: startsWith(github.ref, 'refs/tags/')
+        run: node scripts/changelog.js notes "$GITHUB_REF_NAME" > release-notes.md
+
+      # This job runs before the others that attach files, so it creates the release, as a draft
+      # to try before publishing. Every step that attaches files says draft: true, because the
+      # action publishes a draft once its files are attached unless it is told otherwise.
       - name: Attach Flutter Web Tarball to Release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v3
         with:
-          generate_release_notes: true
+          draft: true
+          body_path: release-notes.md
           files: release/*.tar.gz
 
   # The headless Linux household server (docs/architecture.md → "Headless Linux server packages"):
@@ -121,6 +129,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v3
         with:
+          draft: true
           files: |
             release/mytv-server-*.tar.gz
             release/mytv-server_*.deb
@@ -128,8 +137,6 @@ jobs:
   build:
     needs: [test, flutter-web]
     runs-on: ${{ matrix.os }}
-    env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     strategy:
       # This runs the job 3 times in parallel, once on each OS natively
       matrix:
@@ -188,9 +195,45 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v3
         with:
+          draft: true
           files: |
             release/*.exe
             release/*.dmg
             release/*.zip
             release/*.AppImage
             release/*.deb
+
+  # Every package the release should carry, by the name GitHub gives it (spaces become dots), so a
+  # build that quietly produced nothing, or a renamed file, is caught before the draft is published.
+  check-release:
+    needs: [server-packages, build]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Check the Release's Files
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          # A draft is not served by the release-by-tag endpoint, so look the release up in the list.
+          gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
+            --jq ".[] | select(.tag_name == \"$GITHUB_REF_NAME\") | .assets[].name" > assets.txt
+          missing=0
+          for name in \
+            "mytv-flutter-web-$version.tar.gz" \
+            "mytv-server-$version-linux-x64.tar.gz" \
+            "mytv-server-$version-linux-arm64.tar.gz" \
+            "mytv-server_${version}_amd64.deb" \
+            "mytv-server_${version}_arm64.deb" \
+            "MyTV.Setup.$version.exe" \
+            "MyTV.$version.exe" \
+            "MyTV-$version-arm64.dmg" \
+            "MyTV-$version-arm64-mac.zip" \
+            "MyTV-$version.AppImage" \
+            "mytv_${version}_amd64.deb"; do
+            if ! grep -qxF "$name" assets.txt; then
+              echo "::error::The release is missing $name"
+              missing=1
+            fi
+          done
+          exit $missing

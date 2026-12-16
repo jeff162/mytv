@@ -226,3 +226,12 @@ or the server returns a 504. On other server errors the call now throws and Auth
 but failing" — but worth knowing if it surfaces. Cleanest fix would be a `cacheOnError: true` option on
 `fetchWithAuth` so the broader fallback can be opted into per-call. Surfaced during item #5 of the May
 2026 review; deferred as low-priority.
+
+### Distributing through app stores
+
+Releases reach households only from GitHub and the household server. Publishing the Flutter app to the
+App Store or Google Play is a possible later path, wanted if installing from the server proves too hard
+for a household. It needs application IDs, signing certificates and store listings; a check that the
+PolyForm Noncommercial license and third-party notices allow that channel; privacy disclosures covering
+local storage, household-server traffic and TMDB; and a plan for updates, rollback, support and data
+migration for builds that outlive the release they came from.

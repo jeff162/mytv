@@ -18,7 +18,7 @@ Companion documents serve different maintenance needs:
   manual validation and test planning.
 - [decisions.md](decisions.md) records durable architecture decisions and why
   they were made.
-- [RELEASE.md](RELEASE.md) is the release and distribution checklist.
+- [RELEASE.md](RELEASE.md) says how to cut and check a release.
 
 ## Product Goal
 
