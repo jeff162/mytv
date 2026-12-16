@@ -36,7 +36,7 @@ The server comes in two versions:
 On Windows and Linux, each version comes two ways (on macOS the desktop app is simply installed):
 
 - **Installed**: installed like any other program, and removed the same way.
-- **Portable**: nothing to install. The file runs from any folder, a USB drive for example. On Windows the portable version keeps its data in a folder next to it.
+- **Portable**: nothing to install. The file runs from any folder, a USB drive for example. The desktop app's portable version keeps its data in a `mytv-data` folder next to it.
 
 | Machine | Installed | Portable |
 | --- | --- | --- |
@@ -146,8 +146,8 @@ Settings are saved in a `.env` file in the data folder, which can also be edited
 
 - **Windows**: `%APPDATA%\mytv\.env`
 - **macOS**: `~/Library/Application Support/mytv/.env`
-- **Linux**: `~/.config/mytv/.env`
-- **Windows Portable**: `mytv-data\.env` alongside the executable. A `.env` next to the executable is read too, but the one in `mytv-data` wins.
+- **Linux (`.deb`)**: `~/.config/mytv/.env`
+- **Portable (Windows `.exe` or Linux AppImage)**: `mytv-data/.env` alongside the program. A `.env` next to the program is read too, but the one in `mytv-data` wins.
 
 A setting set in the system environment wins over the file, and Settings shows it without letting it be changed. The database and poster cache are always kept in the data folder, so `DB_NAME` isn't needed.
 
@@ -199,8 +199,8 @@ Show data lives in the `mytv.db` SQLite file and posters are cached in `cache/`.
 - **Desktop App (Installed)**: Securely stored in your system's user data directory:
   - **Windows**: `%APPDATA%\mytv` (e.g., `C:\Users\<user>\AppData\Roaming\mytv`)
   - **macOS**: `~/Library/Application Support/mytv`
-  - **Linux**: `~/.config/mytv`
-- **Desktop App (Windows Portable)**: A `mytv-data/` folder is created directly alongside the executable. This prevents conflicts with installed versions, allows you to cleanly run testing builds side-by-side with live versions, and makes application cleanup as simple as deleting the folder.
+  - **Linux (`.deb`)**: `~/.config/mytv`
+- **Desktop App (Portable: Windows `.exe` or Linux AppImage)**: A `mytv-data/` folder is created directly alongside the program, and a new version placed in the same folder keeps using it. This prevents conflicts with installed versions, allows you to cleanly run testing builds side-by-side with live versions, and makes application cleanup as simple as deleting the folder.
 
 **Managing Backups:**
 

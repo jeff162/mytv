@@ -669,14 +669,13 @@ ipcMain.on("restart-app", () => {
     if (!(key in startupEnv)) delete process.env[key];
   }
   Object.assign(process.env, startupEnv);
-  // The new instance waits for this one to release its ports. The portable build runs from a
-  // temporary copy that is deleted on exit, so it is relaunched from the exe the user started.
+  // The new instance waits for this one to release its ports. The portable builds run from a copy
+  // that goes away on exit (the Windows exe's temporary unpacked copy, the AppImage's mount), so they
+  // are relaunched from the file the user started.
   process.env.MYTV_RELAUNCHED = "1";
-  app.relaunch(
-    process.env.PORTABLE_EXECUTABLE_FILE
-      ? { execPath: process.env.PORTABLE_EXECUTABLE_FILE }
-      : undefined,
-  );
+  const launchedFile =
+    process.env.PORTABLE_EXECUTABLE_FILE ?? (portableFolder() ? process.env.APPIMAGE : undefined);
+  app.relaunch(launchedFile ? { execPath: launchedFile } : undefined);
   app.exit(0);
 });
 
@@ -733,6 +732,24 @@ ipcMain.on("open-external-url", (_event, url: string) => {
   }
 });
 
+/**
+ * The folder a portable build runs from, whose `mytv-data` holds its data, or null for an installed
+ * app. The Windows portable exe and the Linux AppImage are both portable: each keeps its data beside
+ * itself, so it survives an upgrade dropped into the same folder and never mixes with an installed
+ * app's data. The AppImage runtime names the file in APPIMAGE and its mount in APPDIR. Programs it
+ * starts inherit both (an editor shipped as an AppImage passes them to a terminal), so APPIMAGE
+ * counts only when this process runs from that mount, or the `.deb` started from such a terminal
+ * would keep its data next to another program.
+ */
+function portableFolder(): string | null {
+  if (process.env.PORTABLE_EXECUTABLE_DIR) return process.env.PORTABLE_EXECUTABLE_DIR;
+  const { APPIMAGE, APPDIR } = process.env;
+  if (APPIMAGE && APPDIR && process.execPath.startsWith(APPDIR + path.sep)) {
+    return path.dirname(APPIMAGE);
+  }
+  return null;
+}
+
 async function startApp() {
   try {
     process.env.NODE_ENV = app.isPackaged ? "production" : process.env.NODE_ENV || "development";
@@ -740,17 +757,27 @@ async function startApp() {
     process.env.APP_ROOT_PATH = path.resolve(__dirname, "..");
 
     userDataPath = app.getPath("userData");
-    if (process.env.PORTABLE_EXECUTABLE_DIR) {
-      userDataPath = path.join(process.env.PORTABLE_EXECUTABLE_DIR, "mytv-data");
+    const portableDir = portableFolder();
+    if (portableDir) {
+      userDataPath = path.join(portableDir, "mytv-data");
       app.setPath("userData", userDataPath);
     }
-    if (!fs.existsSync(userDataPath)) fs.mkdirSync(userDataPath, { recursive: true });
+    try {
+      fs.mkdirSync(userDataPath, { recursive: true });
+      fs.accessSync(userDataPath, fs.constants.W_OK);
+    } catch (err: any) {
+      // Without this a folder MyTV cannot write to failed later, as a database error naming no
+      // folder. The data never falls back to the installed app's folder.
+      throw new Error(
+        portableDir
+          ? `MyTV keeps its data in ${userDataPath}, next to the program, and cannot write there. Move MyTV to a folder you can write to.`
+          : `MyTV cannot write to its data folder, ${userDataPath}: ${err.message}`,
+      );
+    }
 
     const envPaths = [
       path.join(userDataPath, ".env"),
-      process.env.PORTABLE_EXECUTABLE_DIR
-        ? path.join(process.env.PORTABLE_EXECUTABLE_DIR, ".env")
-        : null,
+      portableDir ? path.join(portableDir, ".env") : null,
       path.join(process.cwd(), ".env"),
     ].filter((value): value is string => Boolean(value));
 

@@ -77,6 +77,8 @@ Download either the portable `.AppImage` or the installable `.deb` package from 
 
 3. If you see a "FUSE" error when running, install `libfuse2`: `sudo apt update && sudo apt install libfuse2`.
 
+A `mytv-data` folder is created next to the AppImage to hold the database and cache. To upgrade, put the new AppImage in the same folder and it keeps using that data.
+
 ### Installable (.deb)
 
 1. Install the package: `sudo apt install ./mytv_<version>_amd64.deb`.
@@ -163,7 +165,9 @@ By default, this is located at:
 
 - **macOS:** `~/Library/Application Support/mytv`
 
-- **Linux:** `~/.config/mytv`
+- **Linux (`.deb`):** `~/.config/mytv`
+
+- **Linux (AppImage):** A `mytv-data` folder next to the AppImage.
 
 - **Linux server package:** `/var/lib/mytv` for the `.deb` (settings in `/etc/mytv/mytv.env`), or `~/.local/share/mytv` for the tarball.
 
