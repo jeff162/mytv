@@ -85,8 +85,8 @@ the build is stale when a later commit, or an uncommitted edit made after the bu
 `clients/flutter`'s `lib`, `web`, `assets` or pubspec files, or when the commit cannot be found in this
 branch's history or the build names none. (`pack:flutter-web` without `--skip-build` builds it fresh,
 so it is not checked.) A stale build stops the pack, with the command to rebuild and the one to pack anyway;
-a missing build always stops it. Packing on a machine that cannot build Flutter, with a release's
-tarball while the checkout is past that release, is the case `--allow-stale-flutter-web` is for.
+a missing build always stops it. Packing on a machine that cannot build Flutter, with a tarball
+packed elsewhere from an earlier commit, is the case `--allow-stale-flutter-web` is for.
 
 ### Trying the desktop app without packaging
 
@@ -230,8 +230,7 @@ npm run pack:flutter-web -- --skip-build  # pack the build already there, if it 
 ```
 
 This writes `release/mytv-flutter-web-<version>.tar.gz`, with MyTV's `LICENSE` and a `README.txt`
-saying where to unpack it (`scripts/packFlutterWeb.js`). The release workflow makes its tarball the
-same way.
+saying where to unpack it (`scripts/packFlutterWeb.js`).
 
 A phone installs it from an HTTPS address only; see
 [architecture](architecture.md#flutter-web-build) for how the build differs.

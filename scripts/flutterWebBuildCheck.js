@@ -168,7 +168,7 @@ export function checkFlutterWebBuild(repoRoot, { allowStale, rebuild, packAnyway
   if (result.state === "missing") {
     throw new Error(
       `No Flutter web build in ${WEB_DIR}, so the package would have no phone app. ` +
-        `Run ${rebuild}, or unpack a release's mytv-flutter-web tarball into clients/flutter/build.`,
+        `Run ${rebuild}, or unpack a tarball made elsewhere with npm run pack:flutter-web into clients/flutter/build.`,
     );
   }
   if (result.state === "current") {

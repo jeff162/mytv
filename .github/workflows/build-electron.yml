@@ -16,9 +16,9 @@ jobs:
   test:
     uses: ./.github/workflows/test.yml
 
-  # The Flutter web build is the same on every platform, so it is built once: attached to the release
-  # as a tarball for a household server to unpack (a Raspberry Pi cannot build Flutter), and carried
-  # in each Electron package, which serves it from its resources.
+  # The Flutter web build is the same on every platform, so it is built once and carried in each
+  # package: the Electron packages serve it from their resources, the server packages from their
+  # own folder.
   flutter-web:
     needs: test
     runs-on: ubuntu-latest
@@ -29,14 +29,11 @@ jobs:
           # Full history and tags, for the build stamp (see scripts/build-stamp.js).
           fetch-depth: 0
 
+      # For the build's npm script and the release notes, which need only Node itself.
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
           node-version: 24
-
-      # For the pack step, which runs through tsx.
-      - name: Install Dependencies
-        run: npm ci
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
@@ -48,24 +45,15 @@ jobs:
         working-directory: clients/flutter
         run: flutter pub get
 
-      # Builds the web build and packs it, with MyTV's LICENSE and a README.txt, as
-      # release/mytv-flutter-web-<version>.tar.gz. The build carries its third-party notices in
-      # assets/NOTICES.
-      - name: Build and Package Flutter Web
-        run: npm run pack:flutter-web
+      # The build carries its third-party notices in assets/NOTICES.
+      - name: Build Flutter Web
+        run: npm run build:flutter-web
 
       - name: Upload Flutter Web Build
         uses: actions/upload-artifact@v7
         with:
           name: flutter-web
           path: clients/flutter/build/web
-          retention-days: 7
-
-      - name: Upload Flutter Web Tarball
-        uses: actions/upload-artifact@v7
-        with:
-          name: mytv-flutter-web
-          path: release/*.tar.gz
           retention-days: 7
 
       # The release's text is the tag's section of CHANGELOG.md (scripts/changelog.js), which also
@@ -77,13 +65,12 @@ jobs:
       # This job runs before the others that attach files, so it creates the release, as a draft
       # to try before publishing. Every step that attaches files says draft: true, because the
       # action publishes a draft once its files are attached unless it is told otherwise.
-      - name: Attach Flutter Web Tarball to Release
+      - name: Create Draft Release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v3
         with:
           draft: true
           body_path: release-notes.md
-          files: release/*.tar.gz
 
   # The headless Linux household server (docs/architecture.md → "Headless Linux server packages"):
   # a .deb and a tarball for x64 and for arm64, both built on one runner, since Node and Caddy are
@@ -203,8 +190,8 @@ jobs:
             release/*.AppImage
             release/*.deb
 
-  # Every package the release should carry, by the name GitHub gives it (spaces become dots), so a
-  # build that quietly produced nothing, or a renamed file, is caught before the draft is published.
+  # Every package the release should carry, so a build that quietly produced nothing, or a renamed
+  # file, is caught before the draft is published.
   check-release:
     needs: [server-packages, build]
     if: startsWith(github.ref, 'refs/tags/')
@@ -220,13 +207,12 @@ jobs:
             --jq ".[] | select(.tag_name == \"$GITHUB_REF_NAME\") | .assets[].name" > assets.txt
           missing=0
           for name in \
-            "mytv-flutter-web-$version.tar.gz" \
             "mytv-server-$version-linux-x64.tar.gz" \
             "mytv-server-$version-linux-arm64.tar.gz" \
             "mytv-server_${version}_amd64.deb" \
             "mytv-server_${version}_arm64.deb" \
-            "MyTV.Setup.$version.exe" \
-            "MyTV.$version.exe" \
+            "MyTV-Setup-$version.exe" \
+            "MyTV-$version-Portable.exe" \
             "MyTV-$version-arm64.dmg" \
             "MyTV-$version-arm64-mac.zip" \
             "MyTV-$version.AppImage" \

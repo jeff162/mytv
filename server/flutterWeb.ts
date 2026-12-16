@@ -58,13 +58,13 @@ export function findFlutterWebDir(rootPath: string): string | null {
 export function missingFlutterWebBuildMessage(): string {
   const configured = process.env.MYTV_FLUTTER_WEB_DIR?.trim();
   if (!configured) {
-    return "📱 No Flutter web build found, so the phone app is not served. Build it with `npm run build:flutter-web`, or unpack a release's mytv-flutter-web tarball into clients/flutter/build (see the README).";
+    return "📱 No Flutter web build found, so the phone app is not served. Build it with `npm run build:flutter-web`, or on a machine that cannot build Flutter, unpack a tarball made elsewhere with `npm run pack:flutter-web` into clients/flutter/build (see the README).";
   }
   const dir = path.resolve(configured);
   if (fs.existsSync(path.join(dir, "web", "index.html"))) {
     return `📱 The Flutter web build is in ${path.join(dir, "web")}, one folder below MYTV_FLUTTER_WEB_DIR (${dir}), so the phone app is not served. Unpack the tarball with \`tar -xzf <tarball> -C ${dir} --strip-components=1\`, or point MYTV_FLUTTER_WEB_DIR at the web folder.`;
   }
-  return `📱 No Flutter web build in MYTV_FLUTTER_WEB_DIR (${dir}), so the phone app is not served. Unpack a release's mytv-flutter-web tarball there with \`tar -xzf <tarball> -C ${dir} --strip-components=1\` (see the README).`;
+  return `📱 No Flutter web build in MYTV_FLUTTER_WEB_DIR (${dir}), so the phone app is not served. Unpack a tarball made with \`npm run pack:flutter-web\` there with \`tar -xzf <tarball> -C ${dir} --strip-components=1\` (see the README).`;
 }
 
 // Which build is in `dir`, from the build.json `npm run build:flutter-web` writes beside it

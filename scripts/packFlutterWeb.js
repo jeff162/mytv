@@ -4,9 +4,9 @@
  */
 
 // `npm run pack:flutter-web` (through scripts/pack.js, which builds or checks the build first): packs
-// the Flutter web build as `release/mytv-flutter-web-<version>.tar.gz`, the tarball a household
-// server unpacks (a Raspberry Pi cannot build Flutter). The release workflow runs this too, so a
-// local tarball and a released one are made the same way.
+// the Flutter web build as `release/mytv-flutter-web-<version>.tar.gz`, to copy to a server running
+// from a checkout that cannot build Flutter (a Raspberry Pi). Releases do not carry it: every
+// package there has the build inside.
 //
 // The tarball holds a `web` folder, so unpacking it in clients/flutter/build puts it where the server
 // looks. MyTV's LICENSE and a README.txt go inside it; the build carries the other software's

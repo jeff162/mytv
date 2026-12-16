@@ -533,8 +533,9 @@ platform pieces swapped at compile time (`*_io.dart` / `*_web.dart` pairs behind
   manifest and service worker, where the server answers old React installs with a worker that removes
   itself. The port is bound to localhost: plain HTTP is no use to a phone, and a phone that opened
   it would make an install that cannot open offline. Caddy on the same machine gives phones the HTTPS
-  address. Each release attaches the build as a tarball (`npm run pack:flutter-web`, `scripts/packFlutterWeb.js`), so a household never needs Flutter, and the
-  Electron packages carry it.
+  address. Every release package carries the build, so a household never needs Flutter.
+  Running from a checkout needs a local build, or a tarball of one packed elsewhere
+  (`npm run pack:flutter-web`, `scripts/packFlutterWeb.js`).
 - **Storage that may be cleared.** A browser may clear a site's storage, the database included, when
   the device runs low on space, unless it has granted the site persistent storage. The app asks for it
   at launch (`requestPersistentStorage` in `browser_web.dart`). Whether it is granted is the browser's

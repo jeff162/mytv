@@ -91,6 +91,7 @@
       ]
     },
     "nsis": {
+      "artifactName": "${productName}-Setup-${version}.${ext}",
       "oneClick": false,
       "perMachine": true,
       "allowToChangeInstallationDirectory": true,
@@ -98,6 +99,9 @@
       "createStartMenuShortcut": true,
       "shortcutName": "MyTV",
       "uninstallDisplayName": "MyTV"
+    },
+    "portable": {
+      "artifactName": "${productName}-${version}-Portable.${ext}"
     },
     "linux": {
       "target": [

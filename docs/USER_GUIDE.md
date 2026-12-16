@@ -22,21 +22,21 @@
 
 ### Portable Version (Recommended for USBs/Secondary Drives)
 
-The portable version (`MyTV-...-Portable.exe` or `MyTV-...-win.zip`) keeps everything in one directory.
+The portable version (`MyTV-<version>-Portable.exe`) keeps everything in one directory.
 
 1. Download the portable version from the [Releases](https://github.com/jeff162/mytv/releases/latest) page.
 
-2. Place the `.exe` in a dedicated folder (e.g., `D:\\\\\\\\MyTV`).
+2. Place the `.exe` in a dedicated folder (e.g., `D:\MyTV`).
 
 3. Create a `.env` file in the same folder as the `.exe` (see [Configuration](#configuration)).
 
 4. Double-click the `.exe` to run. A `mytv-data` directory will be created next to it to hold the database and cache.
 
-### Installer Version (`MyTV-...-Setup.exe`)
+### Installer Version (`MyTV-Setup-<version>.exe`)
 
 The installer version acts like a standard application and stores its data in your user profile directory tree.
 
-1. Download the `-Setup.exe` from the [Releases](https://github.com/jeff162/mytv/releases/latest) page.
+1. Download `MyTV-Setup-<version>.exe` from the [Releases](https://github.com/jeff162/mytv/releases/latest) page.
 
 2. Run the installer and open MyTV.
 
