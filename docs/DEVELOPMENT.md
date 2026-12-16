@@ -5,7 +5,7 @@
 ## Prerequisites
 
 - Node.js (v22.12+)
-- A TMDB key from [https://www.themoviedb.org/](https://www.themoviedb.org/) -or- a Google Cloud Project with the Gemini API enabled.
+- A TMDB key from [https://www.themoviedb.org/](https://www.themoviedb.org/).
 - A machine to run the server.
 
 ## Local Setup
@@ -25,9 +25,6 @@
 
    # Optional: Region used for TMDB watch-provider suggestions
    TMDB_WATCH_REGION=US
-
-   # Optional: Try to Gemini if TMDB is not available
-   GEMINI_API_KEY="your_gemini_api_key"
    ```
 
    When adding a new server environment variable, add it to `.env.example`

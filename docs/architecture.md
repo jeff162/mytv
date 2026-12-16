@@ -69,7 +69,7 @@ so TV 1234 and movie 1234 are unrelated: a TMDB id names a title only together w
   TMDB's first result of either kind, and the confirm step's badge shows which it found.
 - **A title typed in by hand says which it is.** Manual entry, and a recommendation saved without a
   picked suggestion, offer a TV / Movie choice starting at TV, because nothing else can tell and a
-  silent default would misfile movies. The AI fallback used without a TMDB key finds TV only.
+  silent default would misfile movies.
 - **Movie details** come from `/movie/:id` with `release_dates` and `watch/providers` appended, one
   request. A movie stores the watch region's release dates and providers only, the providers under the
   `watch_region` and `watch_providers` keys TV details use, and no `service`, because its availability

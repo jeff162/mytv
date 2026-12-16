@@ -157,9 +157,6 @@ TMDB_API_KEY="[your key from https://www.themoviedb.org/]"
 # Optional: Region used for TMDB watch-provider suggestions      
 TMDB_WATCH_REGION=US      
       
-# Optional: Try Gemini if TMDB is not available      
-GEMINI_API_KEY="your_gemini_api_key"      
-      
 # Optional: Set a custom mDNS name (default is mytv.local)      
 #MDNS_NAME="mytv"      
       

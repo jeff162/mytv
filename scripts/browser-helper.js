@@ -109,7 +109,6 @@ async function startServer(dir) {
         MDNS_NAME: `mytv-browser-helper-${process.pid}`,
         MYTV_SERVER_NAME: "MyTV browser helper",
         TMDB_API_KEY: "",
-        GEMINI_API_KEY: "",
       },
     },
   );

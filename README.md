@@ -139,7 +139,6 @@ The Flutter-specific README covers the client's code layout and local setup in m
 
 - **Frontend**: React 19, Tailwind CSS 4, Motion (Animations), Lucide Icons.
 - **Backend**: Node.js (Express), SQLite (`better-sqlite3`).
-- **AI**: (Optional) Google Gemini API for fallback show metadata lookup.
 
 ## Local Network Access
 
@@ -239,7 +238,7 @@ MyTV includes built-in support for packaging as a standalone Desktop application
 Click **Settings** in the desktop app's window to set the TMDB API key. The window opens to Settings when no key is set, since show search doesn't work without one.
 
 - **TMDB tab**: the key, with a link to TMDB's page for getting a free one and a **Test** button that asks TMDB whether it accepts the key (a newly saved key is checked automatically). Also the watch region and whether devices can copy the key. These apply as soon as they're saved.
-- **Advanced tab**: server name, network name, port, whether to run MyTV's own Caddy, and Gemini key. The defaults work, and changes apply after **Restart MyTV**.
+- **Advanced tab**: server name, network name, port, and whether to run MyTV's own Caddy. The defaults work, and changes apply after **Restart MyTV**.
 
 Settings are saved in a `.env` file in the data folder, which can also be edited by hand for any setting in [.env.example](./.env.example):
 
@@ -290,8 +289,6 @@ This project is source-available under the **PolyForm Noncommercial 1.0.0** lice
 ## Acknowledgements
 
 This product uses the **[TMDB](https://www.themoviedb.org/) API** but is not endorsed or certified by TMDB. Show metadata, posters, watch-provider information, and air-date data are sourced from TMDB. You'll need your own TMDB API key (free, see [Development Docs](./docs/DEVELOPMENT.md)) to run MyTV.
-
-(Optional) Google Gemini is used as a fallback for show metadata when TMDB has no match.
 
 ## Requirements & Platform Support
 

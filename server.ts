@@ -14,8 +14,8 @@
 //
 // This file is the entry point only. It settles which process owns the
 // installation, then loads the server (`server/main.ts`), whose module-level
-// setup (database, image cache, AI client) happens at import time in
-// `server/db.ts`, `server/imageCache.ts`, `server/ai.ts`. Per-route logic
+// setup (database, image cache) happens at import time in `server/db.ts` and
+// `server/imageCache.ts`. Per-route logic
 // lives under `server/routes/` (one Express.Router per resource) with shared
 // business logic in `server/services/`.
 

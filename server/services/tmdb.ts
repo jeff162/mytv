@@ -15,8 +15,7 @@
 //
 // `tmdbApiKey()` is exposed so route handlers can quickly check
 // whether TMDB is configured without re-reading `process.env`
-// repeatedly. The unconfigured path falls back to the Gemini AI in
-// `/api/search`; the other routes 400 out.
+// repeatedly; the routes answer 400 without a key.
 
 import type { MediaType } from "../../src/lib/titleIdentity";
 import { TMDB_IMAGE_BASE } from "../../src/lib/posterUrl";

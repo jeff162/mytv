@@ -115,21 +115,11 @@ export const DESKTOP_SETTINGS: DesktopSetting[] = [
   {
     key: "RUN_BUNDLED_CADDY",
     label: "Start Caddy Server",
-    help: "Serves MyTV over HTTPS . Turn this something else on this computer serves MyTV.",
+    help: "Serves MyTV over HTTPS . Disable if a server already exists.",
     kind: "checkbox",
     tab: "advanced",
     live: false,
     defaultOn: true,
-  },
-  {
-    key: "GEMINI_API_KEY",
-    label: "Gemini API key",
-    help: "Optional. Used to look up a show when TMDB has no match.",
-    kind: "secret",
-    tab: "advanced",
-    live: false,
-    validate: (v) =>
-      API_KEY.test(v) ? null : "A Gemini key has only letters, digits, '.', '-' and '_'.",
   },
 ];
 

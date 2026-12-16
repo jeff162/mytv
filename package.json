@@ -116,7 +116,6 @@
     ]
   },
   "dependencies": {
-    "@google/genai": "^2.32.0",
     "better-sqlite3": "^13.0.3",
     "bonjour-service": "^1.3.0",
     "dotenv": "^18.0.9",
@@ -165,9 +164,7 @@
   "allowScripts": {
     "electron-winstaller@5.4.0": true,
     "esbuild@0.25.12": true,
-    "protobufjs@7.6.6": true,
     "esbuild@0.28.2": true,
-    "better-sqlite3@13.0.3": true,
-    "@google/genai": false
+    "better-sqlite3@13.0.3": true
   }
 }

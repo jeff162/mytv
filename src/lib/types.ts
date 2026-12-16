@@ -421,9 +421,8 @@ export interface TmdbSeasonDetails {
   }>;
 }
 
-// `/api/search` response. The `source` field distinguishes TMDB-backed
-// hits from the Gemini fallback used when no TMDB key is configured. A
-// movie has no service, episode dates, totals or seasons.
+// `/api/search` response. A movie has no service, episode dates, totals or
+// seasons.
 export interface SearchResult {
   mediaType: MediaType;
   title: string;
@@ -442,7 +441,6 @@ export interface SearchResult {
     name: string;
     airDate: string | null;
   }>;
-  source: "tmdb" | "ai";
 }
 
 // --- Share / import ---
