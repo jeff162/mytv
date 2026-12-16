@@ -756,7 +756,7 @@ async function startApp() {
 
     for (const envPath of envPaths) {
       if (!fs.existsSync(envPath)) continue;
-      dotenv.config({ path: envPath, override: false });
+      dotenv.config({ path: envPath, override: false, quiet: true });
       console.log(`Loaded config from ${envPath}`);
     }
 
@@ -814,7 +814,7 @@ async function startApp() {
       });
     } catch (err: any) {
       console.error(err);
-      dialog.showErrorBox("Port Conflict", err.message);
+      dialog.showErrorBox("MyTV could not start", err.message);
       app.quit();
     }
   } catch (err: any) {

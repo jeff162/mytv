@@ -281,13 +281,15 @@ posters are fetched again.
 
 | Install | Data folder | Settings |
 | --- | --- | --- |
-| Desktop app, Windows | `%APPDATA%\MyTV` | `.env` in the data folder |
+| Desktop app, Windows | `%APPDATA%\mytv` | `.env` in the data folder |
 | Desktop app, Windows portable | `mytv-data` beside the executable | `.env` in the data folder; one beside the executable is read too, and the data folder's wins |
-| Desktop app, Mac | `~/Library/Application Support/MyTV` | `.env` in the data folder |
-| Desktop app, Linux | `~/.config/MyTV` | `.env` in the data folder |
+| Desktop app, Mac | `~/Library/Application Support/mytv` | `.env` in the data folder |
+| Desktop app, Linux | `~/.config/mytv` | `.env` in the data folder |
 | Server `.deb` | `/var/lib/mytv` | `/etc/mytv/mytv.env` |
 | Server tarball | `$XDG_DATA_HOME/mytv` (`~/.local/share/mytv`), or `MYTV_DATA_DIR` | `.env` in the data folder |
 | Git checkout (`npm start`, PM2) | the folder it starts in, usually the checkout | `.env` in the folder it starts in, or `MYTV_ENV_FILE` |
+
+The desktop app's folder is Electron's `userData`, named after `name` in `package.json` (`mytv`): Electron reads `productName` only at the top level, and MyTV sets it only in electron-builder's `build` section. Adding a top-level `productName` would rename the folder, and existing installs would start without their data.
 
 - The desktop app also writes its log, `debug.log`, to its data folder. The Linux server packages log
   to the journal.
