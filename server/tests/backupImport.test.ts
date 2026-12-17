@@ -42,25 +42,6 @@ test("an exported backup imports when sent as the web app sends it", async () =>
   });
 });
 
-test("a full server backup round-trips through replace", async () => {
-  await withApp(async (baseUrl) => {
-    const profileId = await createProfileWithShow(baseUrl);
-    const exportResponse = await fetch(`${baseUrl}/api/export?type=full`, {
-      headers: { "x-profile-id": profileId },
-    });
-    const backup = await exportResponse.json();
-    assert.equal(backup.type, "mytv-backup-full");
-    assert.equal(backup.backupFormat, BACKUP_FORMAT_VERSION);
-
-    const response = await importBackup(baseUrl, profileId, { backup, strategy: "replace" });
-
-    assert.equal(response.status, 200, await response.clone().text());
-    const show = db.prepare("SELECT title FROM shows WHERE profileId = ?").get(profileId) as
-      { title: string } | undefined;
-    assert.equal(show?.title, "Severance");
-  });
-});
-
 test("a backup modified after export is refused", async () => {
   await withApp(async (baseUrl) => {
     const profileId = await createProfileWithShow(baseUrl);
@@ -680,8 +661,12 @@ function insertRow(table: string, row: Record<string, unknown>) {
   ).run(...columns.map((column) => row[column] as never));
 }
 
-const byLowerCase = (key: string) => (a: Record<string, unknown>, b: Record<string, unknown>) =>
-  String(a[key]).toLowerCase().localeCompare(String(b[key]).toLowerCase());
+// By code unit, as the Flutter test sorts, so the fixture has one order for
+// names that are not ASCII.
+const byLowerCase = (key: string) => (a: Record<string, unknown>, b: Record<string, unknown>) => {
+  const [x, y] = [String(a[key]).toLowerCase(), String(b[key]).toLowerCase()];
+  return x < y ? -1 : x > y ? 1 : 0;
+};
 
 // A series and a film may share a title, so media type breaks the tie.
 const byTitle = (a: Record<string, unknown>, b: Record<string, unknown>) =>

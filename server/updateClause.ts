@@ -5,20 +5,17 @@
 
 // Safe dynamic UPDATE construction.
 //
-// PATCH endpoints accept partial updates and previously interpolated
-// `req.body` keys directly into the SQL SET clause. Although
-// parameter values were bound, column names were not, leaving room
-// for a malicious client on the trusted LAN to append additional
-// SET targets via crafted keys. We now filter keys against a per-
-// table allow-list before building the SET clause. Unknown keys are
-// dropped (and warned about in the log) rather than rejected
-// outright, so that stale fields from older clients in the offline
-// replay queue do not fail.
+// PATCH endpoints and synced updates take partial updates whose keys
+// name columns. Column names cannot be bound as parameters, so each key
+// is checked against a per-table allow-list before it reaches the SET
+// clause; otherwise a client could add SET targets of its own. Unknown
+// keys are dropped (and warned about in the log) rather than rejected,
+// so that stale fields from older clients in the offline replay queue
+// do not fail.
 //
-// When a new column is added to the `shows` or `sources` tables
-// (via a new migration), the corresponding allow-list here must be
-// updated. A future improvement once domain types stabilise is to
-// derive these from the type definitions rather than hand-maintain.
+// A dropped key fails silently, so a new column a client may edit must
+// be added here. `tests/updatableColumns.test.ts` fails until each new
+// column is either in its allow-list or listed there as not editable.
 
 export const SHOW_UPDATABLE_COLUMNS = new Set<string>([
   "title",

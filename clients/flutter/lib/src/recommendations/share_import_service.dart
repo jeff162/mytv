@@ -91,7 +91,8 @@ class IncomingShowContext {
       (row) =>
           row.mediaType == show.mediaType &&
           ((show.tmdbId != null && row.tmdbId == show.tmdbId) ||
-              row.title?.toLowerCase() == show.title.toLowerCase()),
+              row.title?.trim().toLowerCase() ==
+                  show.title.trim().toLowerCase()),
     );
     return receivedBefore
         ? IncomingShowKind.receivedBefore

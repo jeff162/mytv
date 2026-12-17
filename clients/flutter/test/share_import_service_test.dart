@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mytv_flutter/src/backup/backup_export.dart';
@@ -469,4 +470,144 @@ void main() {
       );
     });
   });
+
+  // test/fixtures/share-import.json, which the server's shareImport.test.ts
+  // also reads.
+  group('shared fixture', () {
+    const sender = 'friend-alice';
+    const otherFriend = 'friend-sid';
+    MediaType mediaTypeOf(Map<String, dynamic> row) =>
+        MediaType.values.byName(row['mediaType'] as String? ?? 'tv');
+    List<Map<String, dynamic>> rows(Map<String, dynamic> c, String key) =>
+        (c[key] as List? ?? const []).cast<Map<String, dynamic>>();
+
+    for (final c in _loadShareImportFixture()) {
+      test(c['id'] as String, () async {
+        final profileId = '${c['id']}-${DateTime.now().microsecondsSinceEpoch}';
+        for (final (id, name, friend) in [
+          ('alice', 'Alice', sender),
+          ('sid', 'Sid', otherFriend),
+        ]) {
+          await database.upsertContact(
+            LocalContact(
+              id: '$profileId-$id',
+              profileId: profileId,
+              name: name,
+              updatedAt: 1,
+              friendProfileId: friend,
+            ),
+          );
+        }
+        for (final (i, show) in rows(c, 'library').indexed) {
+          await database.upsertShow(
+            LocalShow(
+              id: '$profileId-show-$i',
+              profileId: profileId,
+              title: show['title'] as String,
+              status: 'watching',
+              updatedAt: 1,
+              isArchived: show['isArchived'] == true,
+              rawJson: jsonEncode({
+                'mediaType': mediaTypeOf(show).name,
+                'tmdbId': show['tmdbId'],
+              }),
+            ),
+          );
+        }
+        for (final (i, rec) in rows(c, 'recommendations').indexed) {
+          await database.upsertRecommendation(
+            LocalRecommendation(
+              id: '$profileId-rec-$i',
+              profileId: profileId,
+              title: rec['title'] as String,
+              updatedAt: 1,
+              rawJson: jsonEncode({
+                'mediaType': mediaTypeOf(rec).name,
+                'tmdbId': rec['tmdbId'],
+              }),
+            ),
+          );
+        }
+        for (final (i, row) in rows(c, 'received').indexed) {
+          final other = row['fromOtherFriend'] == true;
+          await database.insertReceivedRecommendation(
+            LocalReceivedRecommendation(
+              id: '$profileId-received-$i',
+              profileId: profileId,
+              contactId: other ? '$profileId-sid' : '$profileId-alice',
+              friendProfileId: other ? otherFriend : sender,
+              receivedAt: 1,
+              mediaType: mediaTypeOf(row),
+              tmdbId: row['tmdbId'] as int?,
+              title: row['title'] as String?,
+            ),
+          );
+        }
+        final service = ShareImportService(
+          database: database,
+          recommendations: RecommendationMutationService(
+            database: database,
+            profileIdProvider: () async => profileId,
+          ),
+          profileIdProvider: () async => profileId,
+        );
+        final shareCode = await buildShareCode(
+          senderId: sender,
+          bundle: ShareBundle(
+            senderName: 'Alice',
+            shows: [
+              for (final show in rows(c, 'code'))
+                ShareBundleShow(
+                  title: show['title'] as String,
+                  mediaType: mediaTypeOf(show),
+                  tmdbId: show['tmdbId'] as int?,
+                ),
+            ],
+            timestamp: 0,
+          ),
+        );
+
+        final expected = c['expected'] as Map<String, dynamic>;
+        final preview = await service.check(shareCode) as ShareImportPreview;
+        expect([
+          for (final kind in preview.kinds)
+            kind == IncomingShowKind.fresh ? 'new' : kind.name,
+        ], expected['kinds']);
+        expect(await service.import(preview), expected['imported']);
+        final recommendations = [
+          for (final rec in await database.getRecommendations(
+            profileId: profileId,
+          ))
+            {
+              'title': rec.title,
+              'mediaType':
+                  (jsonDecode(rec.rawJson!) as Map)['mediaType'] ?? 'tv',
+            },
+        ];
+        int compare(String a, String b) => a.compareTo(b);
+        recommendations.sort(
+          (a, b) => a['title'] == b['title']
+              ? compare(a['mediaType'] as String, b['mediaType'] as String)
+              : compare(a['title'] as String, b['title'] as String),
+        );
+        expect(recommendations, expected['recommendations']);
+      });
+    }
+  });
+}
+
+List<Map<String, dynamic>> _loadShareImportFixture() {
+  var directory = Directory.current;
+  while (true) {
+    final file = File('${directory.path}/test/fixtures/share-import.json');
+    if (file.existsSync()) {
+      final fixture = jsonDecode(file.readAsStringSync()) as Map;
+      return (fixture['cases'] as List).cast<Map<String, dynamic>>();
+    }
+    final parent = directory.parent;
+    if (parent.path == directory.path) {
+      throw StateError('Unable to find test/fixtures/share-import.json');
+    }
+    directory = parent;
+  }
 }

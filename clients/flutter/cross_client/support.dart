@@ -191,9 +191,19 @@ class Device {
           ShowPayloadHelper.decodeObjectMap(show.rawJson),
           status: show.status,
           isArchived: show.isArchived,
+          service: show.service,
         ),
     };
   }
+
+  /// When each show was last watched, by title. It is a time each client
+  /// sets, so a test checks that the two agree rather than its value.
+  Future<Map<String, int?>> lastWatched() async => {
+    for (final show in await database.getShows(profileId: profileId))
+      show.title: ShowPayloadHelper.asIntValue(
+        ShowPayloadHelper.decodeObjectMap(show.rawJson)['lastWatchedAt'],
+      ),
+  };
 
   Future<ByName> recommendations() async {
     final recommendations = await database.getRecommendations(
@@ -438,6 +448,18 @@ class WebClient {
           row,
           status: row['status'] as String,
           isArchived: row['isArchived'] == 1,
+          service: row['service'] as String?,
+        ),
+    };
+  }
+
+  /// When each show was last watched, by title, as [Device.lastWatched].
+  Future<Map<String, int?>> lastWatched(String profileId) async {
+    final rows = await _send('GET', '/api/shows', profileId: profileId);
+    return {
+      for (final row in (rows as List).cast<Map<String, Object?>>())
+        row['title'] as String: ShowPayloadHelper.asIntValue(
+          row['lastWatchedAt'],
         ),
     };
   }
@@ -500,23 +522,39 @@ Map<String, Object?> _shown(
   Map<String, Object?> fields, {
   required String status,
   required bool isArchived,
+  required String? service,
 }) => {
   'status': status,
   'isArchived': isArchived,
   'mediaType': ShowPayloadHelper.mediaTypeOf(fields).name,
+  'service': _text(service),
   'currentSeason': ShowPayloadHelper.asIntValue(fields['currentSeason']),
   'currentEpisode': ShowPayloadHelper.asIntValue(fields['currentEpisode']),
+  'lastAcknowledgedEpisode': _text(fields['lastAcknowledgedEpisode']),
+  'watchingSpecials':
+      ShowPayloadHelper.asBoolValue(fields['watchingSpecials']) ?? false,
+  'marks': _marks(fields['marks']),
   'comments': _text(fields['comments']),
   'rating': ShowPayloadHelper.asIntValue(fields['rating']),
 };
+
+/// A show's episode marks as "S0E1 watched", in episode order.
+List<String> _marks(Object? marks) => [
+  for (final mark in (marks as List? ?? const []).cast<Map>())
+    'S${mark['seasonNumber']}E${mark['episodeNumber']} ${mark['state']}',
+]..sort();
 
 /// What a show made by the test should show, in the shape the clients'
 /// `shows()` give.
 Map<String, Object?> expectedShow({
   required String status,
   MediaType mediaType = MediaType.tv,
+  String? service,
   int season = 1,
   int episode = 0,
+  String? lastAcknowledgedEpisode,
+  bool watchingSpecials = false,
+  List<String> marks = const [],
   String? comments,
   int? rating,
   bool archived = false,
@@ -524,8 +562,12 @@ Map<String, Object?> expectedShow({
   'status': status,
   'isArchived': archived,
   'mediaType': mediaType.name,
+  'service': service,
   'currentSeason': season,
   'currentEpisode': episode,
+  'lastAcknowledgedEpisode': lastAcknowledgedEpisode,
+  'watchingSpecials': watchingSpecials,
+  'marks': marks,
   'comments': comments,
   'rating': rating,
 };

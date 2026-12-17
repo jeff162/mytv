@@ -9,11 +9,10 @@ import type { MediaType } from "./titleIdentity";
 
 // Domain types for MyTV.
 //
-// These mirror the SQLite schema declared at the top of `server.ts`
-// and the JSON shapes returned by the API handlers. Keep them in
-// sync when the schema changes (the SHOW_UPDATABLE_COLUMNS /
-// SOURCE_UPDATABLE_COLUMNS allow-lists in `server.ts` are the other
-// place that must be updated alongside new columns).
+// These mirror the SQLite schema (`buildBaseSchema` in
+// `database-migrations.ts`) and the JSON shapes returned by the API
+// handlers. Keep them in sync when the schema changes, along with the
+// `*_UPDATABLE_COLUMNS` allow-lists in `server/updateClause.ts`.
 //
 // SQLite quirks worth noting up front:
 //   - BOOLEAN columns are stored as 0/1 integers and surface that way
@@ -164,7 +163,7 @@ export interface ShowInput {
 }
 
 // Subset of columns the server allow-lists for PATCH /api/shows/:id
-// (mirrors SHOW_UPDATABLE_COLUMNS in server.ts).
+// (mirrors SHOW_UPDATABLE_COLUMNS in server/updateClause.ts).
 export type ShowUpdate = Partial<
   Pick<
     Show,

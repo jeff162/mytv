@@ -41,7 +41,8 @@ String? tmdbTitleKey(MediaType mediaType, int? tmdbId) =>
     tmdbId == null ? null : '${mediaType.name}:$tmdbId';
 
 /// Whether two titles are the same title: the same media type, and the same
-/// TMDB id or the same title ignoring case. The title covers titles typed in
+/// TMDB id or the same title ignoring case and surrounding spaces, as the
+/// server's `match_key` compares them. The title covers titles typed in
 /// without a TMDB match. A series and a film of one name are two titles.
 bool isSameTitle(TitleKey a, TitleKey b) {
   if (a.mediaType != b.mediaType) return false;
@@ -51,5 +52,5 @@ bool isSameTitle(TitleKey a, TitleKey b) {
   )) {
     return true;
   }
-  return a.title.toLowerCase() == b.title.toLowerCase();
+  return a.title.trim().toLowerCase() == b.title.trim().toLowerCase();
 }

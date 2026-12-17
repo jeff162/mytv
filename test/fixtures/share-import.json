@@ -1,0 +1,145 @@
+{
+  "description": "How importing a friend's share code treats each show in it, given what the importing profile already has. Read by server/tests/shareImport.test.ts (POST /api/share/import, server/services/shareImport.ts) and clients/flutter/test/share_import_service_test.dart (ShareImportService). The rules are under _Importing a share code_ in docs/architecture.md: a show already a recommendation (same TMDB title, or the same title ignoring case and surrounding spaces) or a library show (same TMDB title) is a duplicate and skipped; one the same friend sent before is imported again; anything else is new. A title matches only one of the same media type. `received` rows are from the friend who sent the code unless `fromOtherFriend` is set; one with no title is from before titles were kept. `kinds` is the preview, one per show in the code; the import checks each show again as it goes, so a second copy in one code is a duplicate of the first. `recommendations` is the profile's list after the import, sorted by title then media type. Every title is TV unless it says otherwise.",
+  "cases": [
+    {
+      "id": "nothing-here-yet",
+      "code": [{ "title": "Severance", "tmdbId": 95396 }],
+      "expected": {
+        "kinds": ["new"],
+        "imported": 1,
+        "recommendations": [{ "title": "Severance", "mediaType": "tv" }]
+      }
+    },
+    {
+      "id": "a-recommendation-by-tmdb-id",
+      "recommendations": [{ "title": "The Bear", "tmdbId": 136315 }],
+      "code": [{ "title": "Bear (2022)", "tmdbId": 136315 }],
+      "expected": {
+        "kinds": ["duplicate"],
+        "imported": 0,
+        "recommendations": [{ "title": "The Bear", "mediaType": "tv" }]
+      }
+    },
+    {
+      "id": "a-recommendation-by-title-ignoring-case-and-spaces",
+      "recommendations": [{ "title": " The Bear " }],
+      "code": [{ "title": "the bear", "tmdbId": 136315 }],
+      "expected": {
+        "kinds": ["duplicate"],
+        "imported": 0,
+        "recommendations": [{ "title": " The Bear ", "mediaType": "tv" }]
+      }
+    },
+    {
+      "id": "a-recommendation-by-title-with-a-non-ascii-capital",
+      "recommendations": [{ "title": "ÉLITE" }],
+      "code": [{ "title": "Élite" }],
+      "expected": {
+        "kinds": ["duplicate"],
+        "imported": 0,
+        "recommendations": [{ "title": "ÉLITE", "mediaType": "tv" }]
+      }
+    },
+    {
+      "id": "a-library-show-by-tmdb-id-watched-or-archived",
+      "library": [
+        { "title": "Severance", "tmdbId": 95396 },
+        { "title": "Dark", "tmdbId": 70523, "isArchived": true }
+      ],
+      "code": [
+        { "title": "Severance", "tmdbId": 95396 },
+        { "title": "Dark", "tmdbId": 70523 }
+      ],
+      "expected": { "kinds": ["duplicate", "duplicate"], "imported": 0, "recommendations": [] }
+    },
+    {
+      "id": "a-library-show-is-matched-by-tmdb-id-only",
+      "library": [{ "title": "Severance", "tmdbId": 95396 }],
+      "code": [{ "title": "Severance" }],
+      "expected": {
+        "kinds": ["new"],
+        "imported": 1,
+        "recommendations": [{ "title": "Severance", "mediaType": "tv" }]
+      }
+    },
+    {
+      "id": "a-movie-is-not-the-tv-show-with-its-tmdb-id-or-title",
+      "library": [{ "title": "Severance", "tmdbId": 95396 }],
+      "recommendations": [{ "title": "Fargo", "tmdbId": 60622 }],
+      "code": [
+        { "title": "Heat", "mediaType": "movie", "tmdbId": 95396 },
+        { "title": "Fargo", "mediaType": "movie", "tmdbId": 275 }
+      ],
+      "expected": {
+        "kinds": ["new", "new"],
+        "imported": 2,
+        "recommendations": [
+          { "title": "Fargo", "mediaType": "movie" },
+          { "title": "Fargo", "mediaType": "tv" },
+          { "title": "Heat", "mediaType": "movie" }
+        ]
+      }
+    },
+    {
+      "id": "sent-before-by-tmdb-id-or-title",
+      "received": [
+        { "title": "Shogun", "tmdbId": 126308 },
+        { "title": "ÉLITE" },
+        { "tmdbId": 95396 }
+      ],
+      "code": [
+        { "title": "Shōgun", "tmdbId": 126308 },
+        { "title": "Élite" },
+        { "title": "Severance", "tmdbId": 95396 }
+      ],
+      "expected": {
+        "kinds": ["receivedBefore", "receivedBefore", "receivedBefore"],
+        "imported": 3,
+        "recommendations": [
+          { "title": "Severance", "mediaType": "tv" },
+          { "title": "Shōgun", "mediaType": "tv" },
+          { "title": "Élite", "mediaType": "tv" }
+        ]
+      }
+    },
+    {
+      "id": "sent-before-by-another-friend-or-as-another-media-type",
+      "received": [
+        { "title": "Shogun", "tmdbId": 126308, "fromOtherFriend": true },
+        { "title": "Heat", "tmdbId": 949, "mediaType": "movie" }
+      ],
+      "code": [
+        { "title": "Shogun", "tmdbId": 126308 },
+        { "title": "Heat", "tmdbId": 949 }
+      ],
+      "expected": {
+        "kinds": ["new", "new"],
+        "imported": 2,
+        "recommendations": [
+          { "title": "Heat", "mediaType": "tv" },
+          { "title": "Shogun", "mediaType": "tv" }
+        ]
+      }
+    },
+    {
+      "id": "a-duplicate-wins-over-sent-before",
+      "recommendations": [{ "title": "Severance", "tmdbId": 95396 }],
+      "received": [{ "title": "Severance", "tmdbId": 95396 }],
+      "code": [{ "title": "Severance", "tmdbId": 95396 }],
+      "expected": {
+        "kinds": ["duplicate"],
+        "imported": 0,
+        "recommendations": [{ "title": "Severance", "mediaType": "tv" }]
+      }
+    },
+    {
+      "id": "a-second-copy-in-one-code",
+      "code": [{ "title": "Severance", "tmdbId": 95396 }, { "title": "severance" }],
+      "expected": {
+        "kinds": ["new", "new"],
+        "imported": 1,
+        "recommendations": [{ "title": "Severance", "mediaType": "tv" }]
+      }
+    }
+  ]
+}

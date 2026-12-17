@@ -18,21 +18,6 @@ repository in `notes/reviews/2026-12/`; the prompts that produced them are kept 
 Remove an item when it is done, and the file when it is empty. An item marked _unconfirmed_ needs the
 check its report gives before it is worth fixing.
 
-## 5. Guards and tests
-
-- **The full-backup round trip covers one show.** `backupImport.test.ts` seeds one profile and one show;
-  the restore touches every table in the export list. Grow the fixture to every table and awkward
-  shape.
-- **Nothing fails when a table is left out of the full backup.** The export and wipe lists in
-  `dataIO.ts` are kept by hand. Derive the table list from `sqlite_master` as `profileDeletion.test.ts`
-  does.
-- **Nothing guards `UPDATABLE_COLUMNS`.** A synced column missing from the allow-list is dropped
-  silently from every PATCH and sync update. Check schema columns minus the allow-list against an
-  explicit list of server-managed columns.
-- **Shared fixtures don't cover** share-import classification, non-ASCII names in Merge, the position
-  Add Title writes, or the fields the cross-client test leaves out (`lastWatchedAt`,
-  `lastAcknowledgedEpisode`, `watchingSpecials`, service, marks).
-
 ## 6. Web UI consistency
 
 - **The tap-twice confirm is copied seven times.** Delete All My Data and the destructive restore never

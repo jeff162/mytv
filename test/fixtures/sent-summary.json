@@ -1,5 +1,5 @@
 {
-  "description": "Which of the shows picked for a Friends share a tagged friend already got, from the sent record. Read by server/tests/sentSummary.test.ts (src/lib/sentRecord.ts countSentToFriend) and clients/flutter/test/sent_record_test.dart (countSentToFriend in sent_record.dart). A title matches a sent row of the same media type by TMDB id, or by title ignoring case, as a received row matches an incoming title (src/lib/titleIdentity.ts isSameTitle). A row or title without a media type is TV.",
+  "description": "Which of the shows picked for a Friends share a tagged friend already got, from the sent record. Read by server/tests/sentSummary.test.ts (src/lib/sentRecord.ts countSentToFriend) and clients/flutter/test/sent_record_test.dart (countSentToFriend in sent_record.dart). A title matches a sent row of the same media type by TMDB id, or by title ignoring case and surrounding spaces, as a received row matches an incoming title (src/lib/titleIdentity.ts isSameTitle). A row or title without a media type is TV.",
   "cases": [
     {
       "id": "matches-by-tmdb-id",
@@ -9,8 +9,8 @@
       "expected": { "alice": 1, "bob": 0 }
     },
     {
-      "id": "matches-by-title-ignoring-case",
-      "sent": [{ "friendProfileId": "alice", "tmdbId": null, "title": "The Bear" }],
+      "id": "matches-by-title-ignoring-case-and-spaces",
+      "sent": [{ "friendProfileId": "alice", "tmdbId": null, "title": " The Bear " }],
       "shows": [{ "title": "the bear", "tmdbId": 136315 }],
       "friends": ["alice"],
       "expected": { "alice": 1 }

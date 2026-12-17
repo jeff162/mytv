@@ -23,8 +23,8 @@ current work order, so a new session can pick up the next item here. Not all of 
 item when it is done.
 
 1. The rest of the [code review findings](backlog/code-review-2026-12.md), in the order of its
-   sections. Sections 1 to 4 (security, the web offline queue, server write paths and Flutter edits)
-   are done.
+   sections. Sections 1 to 5 (security, the web offline queue, server write paths, Flutter edits, and
+   guards and tests) are done.
 
 Not yet scheduled: the open questions in [sharing-design.md](backlog/sharing-design.md#questions-to-settle),
 and [guest connections](backlog/guest-connections.md), which needs a native app.
@@ -164,7 +164,7 @@ Primary Flutter surfaces:
 | Friend invite | "Generate invite msg" copies an armored invite with the profile's name and id; the id can also be copied on its own. | matched | Built on the device (`buildFriendInvite`), so it works offline. |
 | Add recommendation | The Add button opens a form in the page under the header and turns solid to close it. Title with TV and movie suggestions, each with a TV or Movie badge (from three characters, 400 ms after typing stops, up to five); picking one fills in the title and keeps its media type, TMDB id and poster (full size), and editing the title afterwards drops the id and poster. A title without a picked suggestion gets a TV / Movie choice. Then the shared "Recommended by" field (see _The "Recommended by" field_ in [architecture](architecture.md#sharing--import-bundles)), optional service and notes. No message after saving. | matched | Ported as `add_recommendation_form.dart`, with widget tests for the search timing, picking a suggestion (and editing the title after) and saving. With no TMDB key there are no suggestions. |
 | Share | The header Share button opens the share flow with no shows picked; the user picks them inside it from a list of the library. When any show is marked "Suggest to others", a "Suggestions only" switch beside the Select Titles label starts on and lists only those shows, plus any already picked (see _Reviews_ in [architecture](architecture.md#sharing--import-bundles)). | matched | Opens the same Share sheet as Library share mode (`share_sheet.dart`), listing every library show with none picked, as the web does. The switch is hidden when the sheet opens with shows picked, as from Library share mode, in both clients; widget tests in `share_sheet_test.dart`. |
-| Import code | Import panel: paste from the clipboard or by hand. A friend invite opens Friend Network to add the friend; a backup file is refused; a recommendation code shows how many are new, sent before and duplicate, and asks before importing; a code from someone who isn't a friend yet offers to add them and opens Add Friend filled in from the code; a code changed on the way is refused, saying to have it sent again. Friend Network's Import does the same with a preview card, whose title chips carry their TV or Movie badge. The web opens codes on the server: offline, both import forms say so (with Retry) and still take a friend invite, and a code is refused rather than queued. | matched | Flutter opens and imports codes on the device (`ShareImportService`, `import_recommendation_panel.dart`), so it works offline. Both clients follow the rules under _Share codes_ and _Importing a share code_ in architecture.md, and the import service and the server route test the same case. Intentional difference: a pasted backup is pointed at Manage Data, which restores from a file. |
+| Import code | Import panel: paste from the clipboard or by hand. A friend invite opens Friend Network to add the friend; a backup file is refused; a recommendation code shows how many are new, sent before and duplicate, and asks before importing; a code from someone who isn't a friend yet offers to add them and opens Add Friend filled in from the code; a code changed on the way is refused, saying to have it sent again. Friend Network's Import does the same with a preview card, whose title chips carry their TV or Movie badge. The web opens codes on the server: offline, both import forms say so (with Retry) and still take a friend invite, and a code is refused rather than queued. | matched | Flutter opens and imports codes on the device (`ShareImportService`, `import_recommendation_panel.dart`), so it works offline. Both clients follow the rules under _Share codes_ and _Importing a share code_ in architecture.md, held to the same results by `test/fixtures/share-import.json`. Intentional difference: a pasted backup is pointed at Manage Data, which restores from a file. |
 | Household inbox | Recommendations sent from other profiles on the server wait in the import panel with Accept / Decline: sender, date, and one row per show with its TV or Movie badge; a send of more than four lists three and "+N more", which opens the rest. A show the profile already has is dimmed with the recommendation card's badge (or "Already in Recs"). Accept imports with the share-code rules, and its message counts what it skipped. A red dot on the Recs tab marks sends that arrived since Recs was last opened. | intentional | Ported as `household_inbox_panel.dart`, with the bottom bar's dot. Intentional difference: Accept and Decline run on the server, because a send can only arrive through it; the recommendations an accept creates come down through sync. Offline, both clients still list the sends last loaded (Flutter keeps a copy per profile, `HouseholdInbox`) with the count and dot, but Accept and Decline are disabled with a note, and one sent as the connection drops is refused with a message, not queued. Widget and unit tests in `recs_tab_content_test.dart` and `household_inbox_test.dart`; the server test is in `routeEdits.test.ts`. |
 
 ## Rec Cards
@@ -279,6 +279,11 @@ These cases should drive tests and manual comparison:
 - Import as Recommendations gives the same recommendations in both clients
   (covered by `test/fixtures/backup-recommendations.json`, read by the same
   two tests).
+- Importing a friend's share code treats each show the same way in both
+  clients: duplicate, received before or new, and what the import adds
+  (covered by `test/fixtures/share-import.json`, read by
+  `server/tests/shareImport.test.ts` and
+  `clients/flutter/test/share_import_service_test.dart`).
 - Service/source display uses the same effective source rules in both clients:
   a source's alias root, whether it can be watched now, the line under its
   tile, which sources it depends on, and the name and suspended state a show's
@@ -292,7 +297,9 @@ These cases should drive tests and manual comparison:
 - Current profile changes made on the server version appear in Flutter after
   sync, and Flutter changes appear in the server version after sync (covered
   by `npm run test:cross-client`, which runs `clients/flutter/cross_client/`
-  against the real server API: joining, shows, recommendations, sources with
+  against the real server API: joining, shows (with what Update Progress
+  writes: service, marks, specials and the acknowledged episode, and when it
+  was last watched), recommendations, sources with
   a profile joining and leaving the household source list, and friends).
 
 ## Implementation Notes

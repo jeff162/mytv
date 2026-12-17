@@ -47,7 +47,8 @@ export function isSameTmdbTitle(
 }
 
 // Whether two titles are the same title: the same media type, and the same
-// TMDB id or the same title ignoring case. The title covers titles typed in
+// TMDB id or the same title ignoring case and surrounding spaces, as the
+// server's `match_key` compares them. The title covers titles typed in
 // without a TMDB match. A series and a film of one name are two titles.
 // The received record matches an incoming title the same way
 // (`classifyIncomingShow`), so a title reads as a repeat on either side of
@@ -55,5 +56,5 @@ export function isSameTmdbTitle(
 export function isSameTitle(a: TitleKey, b: TitleKey): boolean {
   if (mediaTypeOf(a) !== mediaTypeOf(b)) return false;
   if (isSameTmdbTitle(a, b)) return true;
-  return a.title.toLowerCase() === b.title.toLowerCase();
+  return a.title.trim().toLowerCase() === b.title.trim().toLowerCase();
 }

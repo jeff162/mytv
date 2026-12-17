@@ -164,6 +164,21 @@
         "availabilityVersion": 1,
         "relationshipVersion": 1,
         "updatedAt": 1000
+      },
+      {
+        "id": "t-orf",
+        "profileId": "backup-profile",
+        "name": "ÖRF",
+        "type": "streaming",
+        "isActive": 1,
+        "networkName": null,
+        "aliasForSourceId": null,
+        "providedBySourceId": null,
+        "suspendedAt": null,
+        "detailsVersion": 1,
+        "availabilityVersion": 1,
+        "relationshipVersion": 1,
+        "updatedAt": 1000
       }
     ],
     "recommendations": [
@@ -212,6 +227,13 @@
         "profileId": "backup-profile",
         "name": "Sid",
         "friendProfileId": "sid-profile",
+        "updatedAt": 1000
+      },
+      {
+        "id": "t-elodie",
+        "profileId": "backup-profile",
+        "name": "Élodie",
+        "friendProfileId": "elodie-profile",
         "updatedAt": 1000
       }
     ],
@@ -519,6 +541,21 @@
         "availabilityVersion": 1,
         "relationshipVersion": 1,
         "updatedAt": 1000
+      },
+      {
+        "id": "b-orf",
+        "profileId": "backup-profile",
+        "name": "örf",
+        "type": "streaming",
+        "isActive": 1,
+        "networkName": null,
+        "aliasForSourceId": null,
+        "providedBySourceId": null,
+        "suspendedAt": null,
+        "detailsVersion": 1,
+        "availabilityVersion": 1,
+        "relationshipVersion": 1,
+        "updatedAt": 1000
       }
     ],
     "recommendations": [
@@ -586,6 +623,13 @@
         "profileId": "backup-profile",
         "name": "Alex",
         "friendProfileId": "alex-profile",
+        "updatedAt": 1000
+      },
+      {
+        "id": "b-elodie",
+        "profileId": "backup-profile",
+        "name": "ÉLODIE",
+        "friendProfileId": "elodie-profile",
         "updatedAt": 1000
       }
     ],
@@ -705,7 +749,7 @@
         "updatedAt": 1500
       }
     ],
-    "integrityHash": "490da2595a554c14bae788a304b11a7c71948a7910b485cc9486df06669ed443"
+    "integrityHash": "ccb211527f50df76c95e0024591179b74c7568d902fd0973aac43da44e5fdac0"
   },
   "expected": {
     "shows": [
@@ -854,6 +898,14 @@
         "suspendedAt": 1100,
         "sameAs": null,
         "providedBy": null
+      },
+      {
+        "name": "ÖRF",
+        "type": "streaming",
+        "isActive": 1,
+        "suspendedAt": null,
+        "sameAs": null,
+        "providedBy": null
       }
     ],
     "recommendations": [
@@ -896,6 +948,10 @@
       {
         "name": "Sid",
         "friendProfileId": "sid-profile"
+      },
+      {
+        "name": "Élodie",
+        "friendProfileId": "elodie-profile"
       }
     ],
     "recommenders": [
@@ -1092,6 +1148,14 @@
         "suspendedAt": 1100,
         "sameAs": null,
         "providedBy": null
+      },
+      {
+        "name": "örf",
+        "type": "streaming",
+        "isActive": 1,
+        "suspendedAt": null,
+        "sameAs": null,
+        "providedBy": null
       }
     ],
     "recommendations": [
@@ -1128,6 +1192,10 @@
       {
         "name": "sid",
         "friendProfileId": "other-sid"
+      },
+      {
+        "name": "ÉLODIE",
+        "friendProfileId": "elodie-profile"
       }
     ],
     "recommenders": [

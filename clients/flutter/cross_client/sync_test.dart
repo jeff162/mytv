@@ -7,6 +7,7 @@
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:mytv_flutter/src/local/local_models.dart';
 import 'package:mytv_flutter/src/shows/show_status.dart';
 import 'package:mytv_flutter/src/shows/title_identity.dart';
 
@@ -24,6 +25,11 @@ void main() {
   }) async {
     expect(await device.shows(), shows, reason: 'Flutter shows');
     expect(await web.shows(profileId), shows, reason: 'web shows');
+    expect(
+      await device.lastWatched(),
+      await web.lastWatched(profileId),
+      reason: 'when each show was last watched',
+    );
     expect(
       await device.recommendations(),
       recommendations,
@@ -173,6 +179,34 @@ void main() {
       shows['Severance']!['currentEpisode'] = 1;
       await syncAndCheck();
 
+      // What Update Progress writes besides the position.
+      final markedAt = DateTime.now().millisecondsSinceEpoch;
+      await web.updateShow(profileId, showId, {
+        'service': 'Apple TV+',
+        'lastAcknowledgedEpisode': 'S1E2',
+        'watchingSpecials': 1,
+        'marks': [
+          {
+            'seasonNumber': 0,
+            'episodeNumber': 1,
+            'state': 'watched',
+            'updatedAt': markedAt,
+          },
+          {
+            'seasonNumber': 1,
+            'episodeNumber': 3,
+            'state': 'skipped',
+            'updatedAt': markedAt,
+          },
+        ],
+      }, progress: true);
+      shows['Severance']!
+        ..['service'] = 'Apple TV+'
+        ..['lastAcknowledgedEpisode'] = 'S1E2'
+        ..['watchingSpecials'] = true
+        ..['marks'] = ['S0E1 watched', 'S1E3 skipped'];
+      await syncAndCheck();
+
       await web.updateShow(profileId, showId, {
         'comments': 'Watch with Pat',
         'rating': 3,
@@ -271,6 +305,38 @@ void main() {
           payloadUpdates: const {'currentSeason': 1, 'currentEpisode': 1},
         );
         shows['Severance']!['currentEpisode'] = 1;
+        await syncAndCheck();
+
+        // What Update Progress writes besides the position.
+        await device.showEdits.updateProgress(
+          await device.show('Severance'),
+          service: 'Apple TV+',
+          status: ShowStatus.watching,
+          isArchived: false,
+          payloadUpdates: const {
+            'lastAcknowledgedEpisode': 'S1E2',
+            'watchingSpecials': true,
+          },
+          marks: const [
+            (
+              season: 0,
+              episode: 1,
+              state: EpisodeMarkState.watched,
+              tmdbEpisodeId: null,
+            ),
+            (
+              season: 1,
+              episode: 3,
+              state: EpisodeMarkState.skipped,
+              tmdbEpisodeId: null,
+            ),
+          ],
+        );
+        shows['Severance']!
+          ..['service'] = 'Apple TV+'
+          ..['lastAcknowledgedEpisode'] = 'S1E2'
+          ..['watchingSpecials'] = true
+          ..['marks'] = ['S0E1 watched', 'S1E3 skipped'];
         await syncAndCheck();
 
         final watched = await device.show('Severance');

@@ -105,6 +105,24 @@ const MERGED_SHOW_FIELDS = [
   "watchingSpecials",
 ];
 
+// The tables a full backup holds, by the backup's key for each. A full
+// Replace empties exactly these before restoring them. The rest of the
+// schema (the install's identity and the sync bookkeeping) stays with the
+// server; `tests/fullBackup.test.ts` fails on a table in neither list.
+export const FULL_BACKUP_TABLES = {
+  profiles: "profiles",
+  shows: "shows",
+  sources: "sources",
+  recommendations: "recommendations",
+  contacts: "contacts",
+  recommenders: "recommenders",
+  episodeMarks: "episode_marks",
+  receivedRecommendations: "received_recommendations",
+  sentRecommendations: "sent_recommendations",
+  pendingRecommendations: "pending_recommendations",
+  privateProfiles: "private_profiles",
+} as const;
+
 const router = apiRouter();
 
 // Backups aren't encrypted, so the hash detects corruption, not tampering.
@@ -160,19 +178,14 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
       // row, every share cross-reference. Restoring
       // it overwrites everything. That is acceptable because the
       // whole server belongs to one household.
-      const snapshot = db.transaction(() => ({
-        profiles: db.prepare("SELECT * FROM profiles").all(),
-        shows: db.prepare("SELECT * FROM shows").all(),
-        sources: db.prepare("SELECT * FROM sources").all(),
-        recommendations: db.prepare("SELECT * FROM recommendations").all(),
-        contacts: db.prepare("SELECT * FROM contacts").all(),
-        recommenders: db.prepare("SELECT * FROM recommenders").all(),
-        episodeMarks: db.prepare("SELECT * FROM episode_marks").all(),
-        receivedRecommendations: db.prepare("SELECT * FROM received_recommendations").all(),
-        sentRecommendations: db.prepare("SELECT * FROM sent_recommendations").all(),
-        pendingRecommendations: db.prepare("SELECT * FROM pending_recommendations").all(),
-        privateProfiles: db.prepare("SELECT * FROM private_profiles").all(),
-      }))();
+      const snapshot = db.transaction(() =>
+        Object.fromEntries(
+          Object.entries(FULL_BACKUP_TABLES).map(([key, table]) => [
+            key,
+            db.prepare(`SELECT * FROM ${table}`).all(),
+          ]),
+        ),
+      )();
 
       const payload = {
         type: "mytv-backup-full",
@@ -572,10 +585,16 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
           }
         }
 
-        // If replace, or additive and it's missing:
+        // If replace, or additive and it's missing. A show under a new id
+        // starts its own progress versions, as on a device restore.
         const newShowId = crypto.randomUUID();
         if (show.id) idsHere.show.set(show.id, newShowId);
-        insertBackupShow({ ...show, id: newShowId, profileId: req.profileId });
+        insertBackupShow({
+          ...show,
+          id: newShowId,
+          profileId: req.profileId,
+          progressVersion: undefined,
+        });
       }
 
       for (const { scopeId, rows } of sourceLists) {
@@ -963,19 +982,7 @@ function importFullBackup(
       // Order doesn't matter — there are no FK constraints in this
       // schema (the explicit FK on sources was removed in v2). Wipe
       // everything, then bulk-insert.
-      for (const table of [
-        "profiles",
-        "shows",
-        "sources",
-        "recommendations",
-        "contacts",
-        "recommenders",
-        "episode_marks",
-        "received_recommendations",
-        "sent_recommendations",
-        "pending_recommendations",
-        "private_profiles",
-      ]) {
+      for (const table of Object.values(FULL_BACKUP_TABLES)) {
         db.prepare(`DELETE FROM ${table}`).run();
       }
 
@@ -1229,6 +1236,7 @@ function insertBackupShow(s: any): void {
     tmdbId: s.tmdbId,
     currentSeason: s.currentSeason,
     currentEpisode: s.currentEpisode,
+    progressVersion: s.progressVersion,
     status: s.status,
     posterUrl: s.posterUrl,
     nextEpisodeReleaseDate: s.nextEpisodeReleaseDate,
