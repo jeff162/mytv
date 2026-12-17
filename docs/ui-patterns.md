@@ -77,7 +77,7 @@ rules (`src/lib/listControls.ts`, `clients/flutter/lib/src/shows/list_controls.d
 
 ## Modals & Overlays
 
-- **Scroll Constraints:** To avoid double scrollbars and "hidden" buttons on smaller screens, modals should use `max-h-[85vh]` and `flex flex-col overflow-hidden` on the modal root. The inner content should be wrapped in a `flex-1 overflow-y-auto min-h-0` container.
+- **Scroll Constraints:** To avoid double scrollbars and "hidden" buttons on smaller screens, modals should use `max-h-[85vh]` and `flex flex-col overflow-hidden` on the modal root. The inner content should be wrapped in a `flex-1 overflow-y-auto min-h-0` container. On the web, `Dialog` (`src/components/Dialog.tsx`) is that shell, with the backdrop and the opening animation: a dialog passes its buttons as `footer` so they stay on screen while the body scrolls, and renders inside `AnimatePresence` for its exit animation. Its panel does not clip, so a list opening from the footer (the service picker in Update Progress) can hang below it. A dialog whose body keeps its own scrolling parts, such as Share's list under its tabs, turns the body's scrolling off (`bodyScrolls={false}`). Full-screen pages (Sources, Manage Data) are not dialogs and keep their own root.
 - **Search Suggestions:** If an input has a dropdown that hides on blur (like TMDB search), attach `onMouseDown={(e) => e.preventDefault()}` to the dropdown container. This prevents the input's blur event from firing and hiding the suggestions before a click registers.
 
 ### Pages over the home screen (Flutter)
@@ -133,7 +133,7 @@ When a destructive action must happen in-place (no toast, e.g. inside a dense gr
 2. A `setTimeout` clears the confirm state after `~3s` if the user walks away.
 3. Second tap inside the window actually performs the action.
 
-State is held as `confirmingFooId: string | null` per kind so multiple kinds can coexist (delete vs. suspend on the same tile) and tapping one cancels the other. See `src/components/SourceManager.tsx` for the canonical implementation. In Flutter, `TapTwiceDeleteButton` (`clients/flutter/lib/src/theme/tap_twice_delete_button.dart`) is the shared trash button. The Sources page (`clients/flutter/lib/src/sources/sources_page.dart`) keeps its own, because its delete and suspend confirmations share one state, so arming one cancels the other.
+On the web, `useTapTwice` (`src/lib/useTapTwice.ts`) holds the confirm state and its timer, and `TapTwiceDeleteButton` (`src/components/TapTwiceDeleteButton.tsx`) is the shared trash button built on it; a different shape, such as the Library card's delete rail or a labelled button in a dialog, uses the hook directly. The Sources page (`src/components/SourceManager.tsx`) keeps its own `confirmingFooId: string | null` per kind, because arming delete or suspend on a tile cancels the other. In Flutter, `TapTwiceDeleteButton` (`clients/flutter/lib/src/theme/tap_twice_delete_button.dart`) is the shared trash button. The Sources page (`clients/flutter/lib/src/sources/sources_page.dart`) keeps its own, because its delete and suspend confirmations share one state, so arming one cancels the other.
 
 ### Tile-grid select / deselect
 

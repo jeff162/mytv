@@ -6,12 +6,14 @@
 import type { ReactNode } from "react";
 import { Loader2, WifiOff } from "lucide-react";
 import { useServerCheck } from "../lib/useServerReachable";
+import { fillMessage, SHARED_MESSAGES } from "../lib/sharedMessages";
 
 // Shows `children` only while the server can be reached, and otherwise a
 // note with Retry, so a step that needs the server is not started offline
-// and refused at the end. `action` finishes "You need to be connected to
-// MyTV to …". With `active` false it shows `children` and checks nothing,
-// for a step past the point that needed the server.
+// and refused at the end. `action` fills the shared `needsServer` message,
+// "You need to be connected to MyTV to {action}.". With `active` false it
+// shows `children` and checks nothing, for a step past the point that
+// needed the server.
 export default function NeedsServer({
   action,
   active = true,
@@ -30,7 +32,9 @@ export default function NeedsServer({
         <WifiOff size={20} />
       </div>
       <p className="text-sm italic text-zinc-500 dark:text-zinc-400">
-        {checking ? "Checking the connection…" : `You need to be connected to MyTV to ${action}.`}
+        {checking
+          ? "Checking the connection…"
+          : fillMessage(SHARED_MESSAGES.needsServer, { action })}
       </p>
       <button
         type="button"

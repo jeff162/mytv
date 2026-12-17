@@ -12,6 +12,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'src/config/client_config.dart';
 import 'src/config/config_precedence_service.dart';
 import 'src/contacts/friend_network_sheet.dart';
+import 'src/generated/shared_messages.dart';
 import 'src/contacts/contact_mutation_service.dart';
 import 'src/backup/backup_export.dart';
 import 'src/backup/backup_import.dart';
@@ -3374,9 +3375,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   Future<HouseholdShareState> _householdShareState(HomeSnapshot data) async {
     final session = data.session;
     final hasServer = data.config.serverBaseUrl.trim().isNotEmpty;
-    const offlineMessage =
-        'You need to be connected to the household server to share with '
-        'household profiles.';
+    final offlineMessage = SharedMessages.needsServer(
+      'share with household profiles',
+    );
     final String? message = !hasServer
         ? 'Connect to a household server to share with household profiles.'
         : session.instanceId.isEmpty

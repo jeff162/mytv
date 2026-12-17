@@ -184,9 +184,25 @@ router.delete("/api/recommendations/:id", authMiddleware, (req: AuthedRequest, r
 // one. The recommendation's own service is where the recommender watches
 // it, so it is never copied, and nothing is added to Sources. A movie has
 // no service (architecture.md → Titles: TV and movies).
+//
+// The show's id comes from the client (`id`), as with POST /api/shows, so
+// the client can list the show before the server answers, offline too.
 router.post("/api/recommendations/:id/accept", authMiddleware, async (req: AuthedRequest, res) => {
   const activeProfileId = req.profileId || "default";
   const recId = req.params.id;
+  const requestedId = req.body?.id;
+  const newShowId =
+    typeof requestedId === "string" && requestedId ? requestedId : crypto.randomUUID();
+  // The same accept arriving again, from an offline replay whose first send
+  // the server applied but never answered, finds its show made (and the
+  // recommendation gone), and is answered as before. It is asked again after
+  // the TMDB lookup, since the first send may finish while this one waits.
+  const alreadyMade = () =>
+    newShowId === requestedId &&
+    db
+      .prepare("SELECT 1 FROM shows WHERE id = ? AND profileId = ?")
+      .get(newShowId, activeProfileId);
+  if (alreadyMade()) return res.json({ success: true, showId: newShowId });
   const rec = db
     .prepare("SELECT * FROM recommendations WHERE id = ? AND profileId = ?")
     .get(recId, activeProfileId) as RecommendationRow | undefined;
@@ -214,8 +230,8 @@ router.post("/api/recommendations/:id/accept", authMiddleware, async (req: Authe
       totalEpisodes = details.number_of_episodes ?? null;
     }
   }
+  if (alreadyMade()) return res.json({ success: true, showId: newShowId });
 
-  const newShowId = crypto.randomUUID();
   insertShow({
     id: newShowId,
     profileId: activeProfileId,

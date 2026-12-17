@@ -33,7 +33,6 @@ import { useScrollToTop } from "../lib/useScrollToTop";
 import { useWatchLater } from "../lib/useWatchLater";
 import UpdateProgressModal from "./UpdateProgressModal";
 import ArchiveModal from "./ArchiveModal";
-import Portal from "./Portal";
 
 import ProfileButton from "./ProfileButton";
 import PageHeader from "./PageHeader";
@@ -422,22 +421,18 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
 
       <AnimatePresence>
         {showUpdateModal && (
-          <Portal>
-            <UpdateProgressModal
-              show={showUpdateModal}
-              isOpen={!!showUpdateModal}
-              onClose={() => setShowUpdateModal(null)}
-              atSpecials={updateAtSpecials}
-            />
-          </Portal>
+          <UpdateProgressModal
+            show={showUpdateModal}
+            isOpen={!!showUpdateModal}
+            onClose={() => setShowUpdateModal(null)}
+            atSpecials={updateAtSpecials}
+          />
         )}
       </AnimatePresence>
 
       <AnimatePresence>
         {dialog && (
-          <Portal>
-            <ArchiveModal show={dialog.show} mode={dialog.mode} onClose={() => setDialog(null)} />
-          </Portal>
+          <ArchiveModal show={dialog.show} mode={dialog.mode} onClose={() => setDialog(null)} />
         )}
       </AnimatePresence>
     </div>

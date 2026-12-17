@@ -74,8 +74,8 @@ export function insertRecommender(
 }
 
 export interface RecordRecommenderInput extends Omit<InsertRecommenderInput, "id"> {
-  requestMethod: string;
-  requestUrl: string;
+  requestMethod?: string;
+  requestUrl?: string;
 }
 
 /** Adds a row and logs it for device sync when it is new. */

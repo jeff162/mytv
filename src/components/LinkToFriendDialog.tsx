@@ -11,8 +11,7 @@
 
 import { useMemo, useState } from "react";
 import { Check, Link2 } from "lucide-react";
-import { motion } from "motion/react";
-import Portal from "./Portal";
+import Dialog from "./Dialog";
 import { useLibrary } from "../lib/LibraryContext";
 import { useRecs } from "../lib/RecsContext";
 import { cn } from "../lib/utils";
@@ -88,17 +87,12 @@ export default function LinkToFriendDialog({
 
   if (titled.length === 0) return null;
   return (
-    <Portal>
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        className="fixed inset-0 z-[110] flex items-end sm:items-center justify-center p-4 pb-24 sm:pb-4 bg-zinc-900/40 backdrop-blur-sm"
-      >
-        <div
-          role="dialog"
-          aria-labelledby="link-to-friend-title"
-          className="bg-white dark:bg-zinc-900 w-full max-w-sm rounded-3xl p-6 shadow-2xl"
-        >
+    <Dialog
+      width="sm"
+      labelledBy="link-to-friend-title"
+      bodyClassName="px-6"
+      header={
+        <div className="px-6 pt-6">
           <h2
             id="link-to-friend-title"
             className="text-lg font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-2"
@@ -109,7 +103,7 @@ export default function LinkToFriendDialog({
           <p className="text-sm text-zinc-500 mt-1">
             These titles name {friend.name} as a recommender. Tick the ones that mean this friend.
           </p>
-          <div className="flex justify-end mt-3">
+          <div className="flex justify-end mt-3 mb-2">
             <button
               type="button"
               onClick={() =>
@@ -120,53 +114,56 @@ export default function LinkToFriendDialog({
               {allTicked ? "Clear all" : "Mark all"}
             </button>
           </div>
-          <ul className="mt-2 max-h-64 overflow-y-auto space-y-1">
-            {titled.map(({ row, title }) => (
-              <li key={row.id}>
-                <button
-                  type="button"
-                  role="checkbox"
-                  aria-checked={ticked.has(row.id)}
-                  onClick={() => toggle(row.id)}
-                  className="w-full flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-zinc-50 dark:hover:bg-zinc-800 text-left"
-                >
-                  <span
-                    className={cn(
-                      "w-5 h-5 rounded-md border-2 flex items-center justify-center shrink-0",
-                      ticked.has(row.id)
-                        ? "bg-indigo-600 border-indigo-600 text-white"
-                        : "border-zinc-300 dark:border-zinc-600",
-                    )}
-                  >
-                    {ticked.has(row.id) && <Check size={14} />}
-                  </span>
-                  <span className="text-sm text-zinc-900 dark:text-zinc-100 truncate">{title}</span>
-                  <span className="ml-auto text-[10px] font-bold uppercase text-zinc-400">
-                    {row.parentKind === "show" ? "Library" : "Rec"}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-          <div className="flex gap-3 mt-5">
-            <button
-              type="button"
-              onClick={onClose}
-              className="flex-1 py-3 rounded-2xl font-bold bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200"
-            >
-              Not now
-            </button>
-            <button
-              type="button"
-              onClick={link}
-              disabled={saving}
-              className="flex-1 py-3 rounded-2xl font-bold bg-indigo-600 text-white disabled:opacity-50"
-            >
-              Link
-            </button>
-          </div>
         </div>
-      </motion.div>
-    </Portal>
+      }
+      footer={
+        <div className="flex gap-3 p-6 pt-5">
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex-1 py-3 rounded-2xl font-bold bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200"
+          >
+            Not now
+          </button>
+          <button
+            type="button"
+            onClick={link}
+            disabled={saving}
+            className="flex-1 py-3 rounded-2xl font-bold bg-indigo-600 text-white disabled:opacity-50"
+          >
+            Link
+          </button>
+        </div>
+      }
+    >
+      <ul className="space-y-1">
+        {titled.map(({ row, title }) => (
+          <li key={row.id}>
+            <button
+              type="button"
+              role="checkbox"
+              aria-checked={ticked.has(row.id)}
+              onClick={() => toggle(row.id)}
+              className="w-full flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-zinc-50 dark:hover:bg-zinc-800 text-left"
+            >
+              <span
+                className={cn(
+                  "w-5 h-5 rounded-md border-2 flex items-center justify-center shrink-0",
+                  ticked.has(row.id)
+                    ? "bg-indigo-600 border-indigo-600 text-white"
+                    : "border-zinc-300 dark:border-zinc-600",
+                )}
+              >
+                {ticked.has(row.id) && <Check size={14} />}
+              </span>
+              <span className="text-sm text-zinc-900 dark:text-zinc-100 truncate">{title}</span>
+              <span className="ml-auto text-[10px] font-bold uppercase text-zinc-400">
+                {row.parentKind === "show" ? "Library" : "Rec"}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </Dialog>
   );
 }

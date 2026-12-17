@@ -586,13 +586,16 @@ export const api = {
     });
   },
   // `service` is the source the show will be watched on, or null for none.
+  // `showId` is the id the new show gets, made by the caller so it can list
+  // the show at once. Offline the request is queued and answers `offline`.
   async acceptRecommendation(
     id: string,
+    showId: string,
     service: string | null,
-  ): Promise<{ success: true; showId: string }> {
+  ): Promise<{ success: true; showId?: string; offline?: true }> {
     return fetchWithAuth(`/api/recommendations/${id}/accept`, {
       method: "POST",
-      body: JSON.stringify({ service }),
+      body: JSON.stringify({ id: showId, service }),
     });
   },
   async searchShow(title: string): Promise<SearchResult> {

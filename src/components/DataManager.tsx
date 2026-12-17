@@ -28,6 +28,8 @@ import { todayCalendarDate } from "../lib/utils";
 import { SHARED_MESSAGES } from "../lib/sharedMessages";
 import { addFriendRefusal } from "../lib/friendCheck";
 import { useRecs } from "../lib/RecsContext";
+import { useTapTwice } from "../lib/useTapTwice";
+import Dialog from "./Dialog";
 
 type ExportStrategy = "all" | "shows" | "full" | "recommendations";
 
@@ -61,7 +63,7 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
   const [exporting, setExporting] = useState(false);
   const [importing, setImporting] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const confirmDelete = useTapTwice();
   const [showContacts, setShowContacts] = useState(false);
   const [contactAddContext, setContactAddContext] = useState<
     { name: string; profileId: string } | undefined
@@ -137,9 +139,8 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
   // never changes the id, so it gets no warning.
   const [guidWarning, setGuidWarning] = useState<{ data: any } | null>(null);
   // Two-tap confirm for the most destructive combo: full backup +
-  // replace strategy = server-wide nuke. Reset whenever the modal
-  // opens or strategy changes.
-  const [confirmingDestructive, setConfirmingDestructive] = useState(false);
+  // replace strategy = server-wide nuke.
+  const confirmDestructive = useTapTwice();
 
   const isBackupType = (t?: string) =>
     t === "mytv-backup-shows" || t === "mytv-backup-all" || t === "mytv-backup-full";
@@ -148,9 +149,10 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
 
   // Reset the destructive-confirm whenever the user changes their
   // mind about the strategy or closes the modal.
+  const { disarm: disarmDestructive } = confirmDestructive;
   React.useEffect(() => {
-    setConfirmingDestructive(false);
-  }, [importStrategy, importStrategyModal]);
+    disarmDestructive();
+  }, [importStrategy, importStrategyModal, disarmDestructive]);
 
   // Hand a parsed bundle off to the right next-step UI: friend
   // invites open the contact sheet, recommendation files are
@@ -252,13 +254,9 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
     // Two-tap guard for full + replace. The user has clicked
     // Import once; require a second tap on the now-red button to
     // actually wipe the database.
-    if (isDestructiveImport && !confirmingDestructive) {
-      setConfirmingDestructive(true);
-      return;
-    }
+    if (isDestructiveImport && !confirmDestructive.tap()) return;
     setImporting(true);
     setImportStrategyModal(false);
-    setConfirmingDestructive(false);
 
     try {
       const res = await api.importData(parsedData, {
@@ -288,10 +286,7 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
   const handleClearData = async (e?: React.MouseEvent | React.TouchEvent) => {
     if (e) e.stopPropagation();
 
-    if (!confirmDelete) {
-      setConfirmDelete(true);
-      return;
-    }
+    if (!confirmDelete.tap()) return;
 
     setDeleting(true);
     try {
@@ -304,117 +299,124 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-[80] bg-zinc-50 dark:bg-zinc-950 flex flex-col">
-      <PageHeader
-        className="h-[64px] px-4 border-b border-zinc-100 dark:border-zinc-900 bg-white dark:bg-zinc-950 sticky top-0 z-40 mb-0 pt-3"
-        hideProfile
-        leftContent={
-          <button
-            onClick={onClose}
-            className="p-2 -ml-2 text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors mt-0.5"
-          >
-            <ChevronLeft size={24} />
-          </button>
-        }
-        title="Manage Data"
-        subtitle="Import, export, or delete your data"
-      />
-
-      <div className="flex-1 p-6 space-y-8 overflow-y-auto">
-        {/* Every action here runs on the server: a backup or delete saved
-            for later would act long after the user was told it was done. */}
-        <NeedsServer action="import, export or delete data">
-          <section>
-            <div className="flex items-center gap-3 mb-4">
-              <div className="p-2 bg-indigo-50 dark:bg-indigo-950 text-indigo-600 rounded-lg">
-                <Database size={20} />
-              </div>
-              <h2 className="text-sm font-bold text-zinc-800 dark:text-zinc-200">
-                Import & Export
-              </h2>
-            </div>
-            <p className="text-sm text-zinc-500 mb-6 leading-relaxed">
-              Save this profile to a file, or restore from a previous backup. A Full Server Backup
-              of every profile on this server is also available.
-            </p>
-
-            <div className="flex flex-col gap-3">
-              <button
-                onClick={() => setExportStrategyModal(true)}
-                disabled={exporting}
-                className="w-full flex items-center justify-center gap-2 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 py-4 rounded-2xl font-bold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors disabled:opacity-50"
-              >
-                {exporting ? (
-                  <Loader2 className="animate-spin" size={18} />
-                ) : (
-                  <div className="rotate-90">
-                    <LogIn size={18} />
-                  </div>
-                )}
-                Export Data
-              </button>
-              <button
-                onClick={() => fileInputRef.current?.click()}
-                disabled={importing}
-                className="w-full flex items-center justify-center gap-2 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 py-4 rounded-2xl font-bold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors disabled:opacity-50"
-              >
-                {importing ? (
-                  <Loader2 className="animate-spin" size={18} />
-                ) : (
-                  <div className="relative -rotate-90">
-                    <LogIn size={18} />
-                  </div>
-                )}
-                Import Data
-              </button>
-              <input
-                id="data-manager-import-file"
-                name="data-manager-import-file"
-                aria-label="Choose backup file to import"
-                type="file"
-                ref={fileInputRef}
-                className="hidden"
-                accept=".json"
-                onChange={handleImportData}
-              />
-            </div>
-          </section>
-
-          <section>
-            <div className="flex items-center gap-3 mb-4">
-              <div className="p-2 bg-red-50 dark:bg-red-950 text-red-600 rounded-lg">
-                <AlertTriangle size={20} />
-              </div>
-              <h2 className="text-sm font-bold text-red-600 dark:text-red-400">Danger Zone</h2>
-            </div>
-            <p className="text-sm text-zinc-500 mb-6 leading-relaxed">
-              Permanently delete this profile's data (shows, sources, recommendations, friends).
-              Other profiles on this server are unaffected. This cannot be undone unless you have an
-              exported backup.
-            </p>
-
+  // The different-install warning and Import Strategy are two steps of one
+  // dialog, so Next changes what it shows without closing it, which would
+  // fade the backdrop out and in again.
+  const restoreStep = guidWarning
+    ? {
+        titleId: "guid-warning-title",
+        footer: (
+          <div className="p-4 bg-zinc-50 dark:bg-zinc-800/50 flex justify-end gap-3 rounded-b-3xl border-t border-zinc-100 dark:border-zinc-800">
             <button
-              onClick={handleClearData}
-              disabled={deleting}
-              className={`w-full flex items-center justify-center gap-2 py-4 rounded-2xl font-bold transition-all disabled:opacity-50 ${
-                confirmDelete
-                  ? "bg-red-600 text-white border border-red-600"
-                  : "bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-950/50"
-              }`}
+              onClick={() => setGuidWarning(null)}
+              className="px-5 py-2.5 rounded-xl font-bold text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors"
             >
-              {deleting ? <Loader2 className="animate-spin" size={18} /> : <Trash2 size={18} />}
-              {confirmDelete ? "Tap again to confirm" : "Delete All My Data"}
+              Cancel
             </button>
-          </section>
-        </NeedsServer>
-      </div>
-
-      {importStrategyModal && (
-        <div className="fixed inset-0 z-[90] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-zinc-900 rounded-3xl max-w-md w-full shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-            <div className="p-6">
-              <h3 className="text-xl font-black text-zinc-900 dark:text-zinc-100 mb-2">
+            <button
+              onClick={proceedPastGuidWarning}
+              className="px-5 py-2.5 rounded-xl font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition-all flex items-center gap-1"
+            >
+              Next
+              <ChevronRight size={18} />
+            </button>
+          </div>
+        ),
+        body: (
+          <>
+            <div className="w-12 h-12 mx-auto mb-4 bg-amber-100 dark:bg-amber-950/40 text-amber-600 rounded-2xl flex items-center justify-center">
+              <ServerCrash size={22} />
+            </div>
+            <h3
+              id="guid-warning-title"
+              className="text-center text-xl font-black text-zinc-900 dark:text-zinc-100 mb-2"
+            >
+              Backup is from a different MyTV install
+            </h3>
+            <p className="text-sm text-zinc-500 dark:text-zinc-400 leading-relaxed text-center">
+              This backup is from a different server. The backup can be used to replace this
+              server's data or it can be merged with the existing database. If you choose to
+              replace, this server will become a new MyTV system with a new system ID. Devices that
+              use it will ask before switching.
+            </p>
+            <div className="mt-4 grid grid-cols-2 gap-3 text-[10px] font-mono">
+              <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 p-3">
+                <div className="font-black uppercase tracking-widest text-zinc-400 mb-1">
+                  This server
+                </div>
+                {(serverConfig?.serverName || serverConfig?.mdnsName) && (
+                  <div className="font-sans font-bold text-xs text-zinc-700 dark:text-zinc-200 break-words mb-1">
+                    {[
+                      serverConfig?.serverName,
+                      serverConfig?.mdnsName && `${serverConfig.mdnsName}.local`,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </div>
+                )}
+                <div className="break-all text-zinc-600 dark:text-zinc-300">
+                  {serverConfig?.instanceId ?? "—"}
+                </div>
+              </div>
+              <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 p-3">
+                <div className="font-black uppercase tracking-widest text-zinc-400 mb-1">
+                  Backup
+                </div>
+                {(guidWarning.data?.serverName || guidWarning.data?.mdnsName) && (
+                  <div className="font-sans font-bold text-xs text-zinc-700 dark:text-zinc-200 break-words mb-1">
+                    {[
+                      guidWarning.data?.serverName,
+                      guidWarning.data?.mdnsName && `${guidWarning.data.mdnsName}.local`,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </div>
+                )}
+                <div className="break-all text-zinc-600 dark:text-zinc-300">
+                  {guidWarning.data?.instanceId ?? "—"}
+                </div>
+              </div>
+            </div>
+          </>
+        ),
+      }
+    : importStrategyModal
+      ? {
+          titleId: "import-strategy-title",
+          footer: (
+            <div className="p-4 bg-zinc-50 dark:bg-zinc-800/50 flex justify-end gap-3 rounded-b-3xl border-t border-zinc-100 dark:border-zinc-800">
+              <button
+                onClick={() => setImportStrategyModal(false)}
+                className="px-5 py-2.5 rounded-xl font-bold text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={executeImport}
+                disabled={importing}
+                className={`px-5 py-2.5 rounded-xl font-bold text-white shadow-sm transition-all disabled:opacity-50 flex items-center gap-2 ${
+                  isDestructiveImport && confirmDestructive.armed
+                    ? "bg-red-600 hover:bg-red-700"
+                    : isDestructiveImport
+                      ? "bg-red-500 hover:bg-red-600"
+                      : "bg-indigo-600 hover:bg-indigo-700"
+                }`}
+              >
+                {importing && <Loader2 className="animate-spin" size={16} />}
+                {isDestructiveImport
+                  ? confirmDestructive.armed
+                    ? "Tap again to wipe & restore"
+                    : "Erase server and restore"
+                  : "Import Now"}
+              </button>
+            </div>
+          ),
+          body: (
+            <>
+              <h3
+                id="import-strategy-title"
+                className="text-xl font-black text-zinc-900 dark:text-zinc-100 mb-2"
+              >
                 Import Strategy
               </h3>
               <p className="text-sm text-zinc-500 mb-6">
@@ -546,206 +548,128 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
                   </span>
                 </div>
               )}
-            </div>
-            <div className="p-4 bg-zinc-50 dark:bg-zinc-800/50 flex justify-end gap-3 rounded-b-3xl border-t border-zinc-100 dark:border-zinc-800">
-              <button
-                onClick={() => setImportStrategyModal(false)}
-                className="px-5 py-2.5 rounded-xl font-bold text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={executeImport}
-                disabled={importing}
-                className={`px-5 py-2.5 rounded-xl font-bold text-white shadow-sm transition-all disabled:opacity-50 flex items-center gap-2 ${
-                  isDestructiveImport && confirmingDestructive
-                    ? "bg-red-600 hover:bg-red-700"
-                    : isDestructiveImport
-                      ? "bg-red-500 hover:bg-red-600"
-                      : "bg-indigo-600 hover:bg-indigo-700"
-                }`}
-              >
-                {importing && <Loader2 className="animate-spin" size={16} />}
-                {isDestructiveImport
-                  ? confirmingDestructive
-                    ? "Tap again to wipe & restore"
-                    : "Erase server and restore"
-                  : "Import Now"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+            </>
+          ),
+        }
+      : null;
 
-      {guidWarning && (
-        <div className="fixed inset-0 z-[95] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-zinc-900 rounded-3xl max-w-md w-full shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-            <div className="p-6">
-              <div className="w-12 h-12 mx-auto mb-4 bg-amber-100 dark:bg-amber-950/40 text-amber-600 rounded-2xl flex items-center justify-center">
-                <ServerCrash size={22} />
+  return (
+    <div className="fixed inset-0 z-[80] bg-zinc-50 dark:bg-zinc-950 flex flex-col">
+      <PageHeader
+        className="h-[64px] px-4 border-b border-zinc-100 dark:border-zinc-900 bg-white dark:bg-zinc-950 sticky top-0 z-40 mb-0 pt-3"
+        hideProfile
+        leftContent={
+          <button
+            onClick={onClose}
+            className="p-2 -ml-2 text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors mt-0.5"
+          >
+            <ChevronLeft size={24} />
+          </button>
+        }
+        title="Manage Data"
+        subtitle="Import, export, or delete your data"
+      />
+
+      <div className="flex-1 p-6 space-y-8 overflow-y-auto">
+        {/* Every action here runs on the server: a backup or delete saved
+            for later would act long after the user was told it was done. */}
+        <NeedsServer action="import, export or delete data">
+          <section>
+            <div className="flex items-center gap-3 mb-4">
+              <div className="p-2 bg-indigo-50 dark:bg-indigo-950 text-indigo-600 rounded-lg">
+                <Database size={20} />
               </div>
-              <h3 className="text-center text-xl font-black text-zinc-900 dark:text-zinc-100 mb-2">
-                Backup is from a different MyTV install
-              </h3>
-              <p className="text-sm text-zinc-500 dark:text-zinc-400 leading-relaxed text-center">
-                This backup is from a different server. The backup can be used to replace this
-                server's data or it can be merged with the existing database. If you choose to
-                replace, this server will become a new MyTV system with a new system ID. Devices
-                that use it will ask before switching.
-              </p>
-              <div className="mt-4 grid grid-cols-2 gap-3 text-[10px] font-mono">
-                <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 p-3">
-                  <div className="font-black uppercase tracking-widest text-zinc-400 mb-1">
-                    This server
-                  </div>
-                  {(serverConfig?.serverName || serverConfig?.mdnsName) && (
-                    <div className="font-sans font-bold text-xs text-zinc-700 dark:text-zinc-200 break-words mb-1">
-                      {[
-                        serverConfig?.serverName,
-                        serverConfig?.mdnsName && `${serverConfig.mdnsName}.local`,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </div>
-                  )}
-                  <div className="break-all text-zinc-600 dark:text-zinc-300">
-                    {serverConfig?.instanceId ?? "—"}
-                  </div>
-                </div>
-                <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 p-3">
-                  <div className="font-black uppercase tracking-widest text-zinc-400 mb-1">
-                    Backup
-                  </div>
-                  {(guidWarning.data?.serverName || guidWarning.data?.mdnsName) && (
-                    <div className="font-sans font-bold text-xs text-zinc-700 dark:text-zinc-200 break-words mb-1">
-                      {[
-                        guidWarning.data?.serverName,
-                        guidWarning.data?.mdnsName && `${guidWarning.data.mdnsName}.local`,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </div>
-                  )}
-                  <div className="break-all text-zinc-600 dark:text-zinc-300">
-                    {guidWarning.data?.instanceId ?? "—"}
-                  </div>
-                </div>
-              </div>
+              <h2 className="text-sm font-bold text-zinc-800 dark:text-zinc-200">
+                Import & Export
+              </h2>
             </div>
-            <div className="p-4 bg-zinc-50 dark:bg-zinc-800/50 flex justify-end gap-3 rounded-b-3xl border-t border-zinc-100 dark:border-zinc-800">
+            <p className="text-sm text-zinc-500 mb-6 leading-relaxed">
+              Save this profile to a file, or restore from a previous backup. A Full Server Backup
+              of every profile on this server is also available.
+            </p>
+
+            <div className="flex flex-col gap-3">
               <button
-                onClick={() => setGuidWarning(null)}
-                className="px-5 py-2.5 rounded-xl font-bold text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors"
+                onClick={() => setExportStrategyModal(true)}
+                disabled={exporting}
+                className="w-full flex items-center justify-center gap-2 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 py-4 rounded-2xl font-bold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors disabled:opacity-50"
               >
-                Cancel
+                {exporting ? (
+                  <Loader2 className="animate-spin" size={18} />
+                ) : (
+                  <div className="rotate-90">
+                    <LogIn size={18} />
+                  </div>
+                )}
+                Export Data
               </button>
               <button
-                onClick={proceedPastGuidWarning}
-                className="px-5 py-2.5 rounded-xl font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition-all flex items-center gap-1"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={importing}
+                className="w-full flex items-center justify-center gap-2 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 py-4 rounded-2xl font-bold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors disabled:opacity-50"
               >
-                Next
-                <ChevronRight size={18} />
+                {importing ? (
+                  <Loader2 className="animate-spin" size={18} />
+                ) : (
+                  <div className="relative -rotate-90">
+                    <LogIn size={18} />
+                  </div>
+                )}
+                Import Data
               </button>
+              <input
+                id="data-manager-import-file"
+                name="data-manager-import-file"
+                aria-label="Choose backup file to import"
+                type="file"
+                ref={fileInputRef}
+                className="hidden"
+                accept=".json"
+                onChange={handleImportData}
+              />
             </div>
-          </div>
-        </div>
+          </section>
+
+          <section>
+            <div className="flex items-center gap-3 mb-4">
+              <div className="p-2 bg-red-50 dark:bg-red-950 text-red-600 rounded-lg">
+                <AlertTriangle size={20} />
+              </div>
+              <h2 className="text-sm font-bold text-red-600 dark:text-red-400">Danger Zone</h2>
+            </div>
+            <p className="text-sm text-zinc-500 mb-6 leading-relaxed">
+              Permanently delete this profile's data (shows, sources, recommendations, friends).
+              Other profiles on this server are unaffected. This cannot be undone unless you have an
+              exported backup.
+            </p>
+
+            <button
+              onClick={handleClearData}
+              disabled={deleting}
+              className={`w-full flex items-center justify-center gap-2 py-4 rounded-2xl font-bold transition-all disabled:opacity-50 ${
+                confirmDelete.armed
+                  ? "bg-red-600 text-white border border-red-600"
+                  : "bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-950/50"
+              }`}
+            >
+              {deleting ? <Loader2 className="animate-spin" size={18} /> : <Trash2 size={18} />}
+              {confirmDelete.armed ? "Tap again to confirm" : "Delete All My Data"}
+            </button>
+          </section>
+        </NeedsServer>
+      </div>
+
+      {restoreStep && (
+        <Dialog labelledBy={restoreStep.titleId} bodyClassName="p-6" footer={restoreStep.footer}>
+          {restoreStep.body}
+        </Dialog>
       )}
 
       {exportStrategyModal && (
-        <div className="fixed inset-0 z-[90] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-zinc-900 rounded-3xl max-w-md w-full shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-            <div className="p-6">
-              <h3 className="text-xl font-black text-zinc-900 dark:text-zinc-100 mb-2">
-                Export Options
-              </h3>
-              <p className="text-sm text-zinc-500 mb-6">Choose what data you'd like to export.</p>
-
-              <div className="space-y-3">
-                <label
-                  className={`flex gap-3 p-4 rounded-xl border cursor-pointer transition-colors ${exportStrategy === "all" ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-500/10" : "border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800/50"}`}
-                >
-                  <input
-                    type="radio"
-                    name="exportStrategy"
-                    value="all"
-                    checked={exportStrategy === "all"}
-                    onChange={() => setExportStrategy("all")}
-                    className="mt-1"
-                  />
-                  <div>
-                    <div className="font-bold text-zinc-900 dark:text-zinc-100 text-sm">
-                      Profile Backup
-                    </div>
-                    <div className="text-xs text-zinc-500 mt-1">
-                      This profile, for moving it to a new device or restoring it after data loss.
-                    </div>
-                  </div>
-                </label>
-
-                <label
-                  className={`flex gap-3 p-4 rounded-xl border cursor-pointer transition-colors ${exportStrategy === "shows" ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-500/10" : "border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800/50"}`}
-                >
-                  <input
-                    type="radio"
-                    name="exportStrategy"
-                    value="shows"
-                    checked={exportStrategy === "shows"}
-                    onChange={() => setExportStrategy("shows")}
-                    className="mt-1"
-                  />
-                  <div>
-                    <div className="font-bold text-zinc-900 dark:text-zinc-100 text-sm">
-                      Shows-Only Backup
-                    </div>
-                    <div className="text-xs text-zinc-500 mt-1">
-                      This profile's shows and watch progress. Restoring it leaves everything else
-                      as it is.
-                    </div>
-                  </div>
-                </label>
-
-                <label
-                  className={`flex gap-3 p-4 rounded-xl border cursor-pointer transition-colors ${exportStrategy === "full" ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-500/10" : "border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800/50"}`}
-                >
-                  <input
-                    type="radio"
-                    name="exportStrategy"
-                    value="full"
-                    checked={exportStrategy === "full"}
-                    onChange={() => setExportStrategy("full")}
-                    className="mt-1"
-                  />
-                  <div>
-                    <div className="font-bold text-zinc-900 dark:text-zinc-100 text-sm">
-                      Full Server Backup
-                    </div>
-                    <div className="text-xs text-zinc-500 mt-1">Every profile on this server.</div>
-                  </div>
-                </label>
-
-                <label
-                  className={`flex gap-3 p-4 rounded-xl border cursor-pointer transition-colors ${exportStrategy === "recommendations" ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-500/10" : "border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800/50"}`}
-                >
-                  <input
-                    type="radio"
-                    name="exportStrategy"
-                    value="recommendations"
-                    checked={exportStrategy === "recommendations"}
-                    onChange={() => setExportStrategy("recommendations")}
-                    className="mt-1"
-                  />
-                  <div>
-                    <div className="font-bold text-zinc-900 dark:text-zinc-100 text-sm">
-                      Export as Recommendations
-                    </div>
-                    <div className="text-xs text-zinc-500 mt-1">
-                      Export a bundle of your shows, which you can share directly with friends in
-                      your Friend Network!
-                    </div>
-                  </div>
-                </label>
-              </div>
-            </div>
+        <Dialog
+          labelledBy="export-options-title"
+          bodyClassName="p-6"
+          footer={
             <div className="p-4 bg-zinc-50 dark:bg-zinc-800/50 flex justify-end gap-3 rounded-b-3xl border-t border-zinc-100 dark:border-zinc-800">
               <button
                 onClick={() => setExportStrategyModal(false)}
@@ -762,8 +686,102 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
                 Export Now
               </button>
             </div>
+          }
+        >
+          <h3
+            id="export-options-title"
+            className="text-xl font-black text-zinc-900 dark:text-zinc-100 mb-2"
+          >
+            Export Options
+          </h3>
+          <p className="text-sm text-zinc-500 mb-6">Choose what data you'd like to export.</p>
+
+          <div className="space-y-3">
+            <label
+              className={`flex gap-3 p-4 rounded-xl border cursor-pointer transition-colors ${exportStrategy === "all" ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-500/10" : "border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800/50"}`}
+            >
+              <input
+                type="radio"
+                name="exportStrategy"
+                value="all"
+                checked={exportStrategy === "all"}
+                onChange={() => setExportStrategy("all")}
+                className="mt-1"
+              />
+              <div>
+                <div className="font-bold text-zinc-900 dark:text-zinc-100 text-sm">
+                  Profile Backup
+                </div>
+                <div className="text-xs text-zinc-500 mt-1">
+                  This profile, for moving it to a new device or restoring it after data loss.
+                </div>
+              </div>
+            </label>
+
+            <label
+              className={`flex gap-3 p-4 rounded-xl border cursor-pointer transition-colors ${exportStrategy === "shows" ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-500/10" : "border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800/50"}`}
+            >
+              <input
+                type="radio"
+                name="exportStrategy"
+                value="shows"
+                checked={exportStrategy === "shows"}
+                onChange={() => setExportStrategy("shows")}
+                className="mt-1"
+              />
+              <div>
+                <div className="font-bold text-zinc-900 dark:text-zinc-100 text-sm">
+                  Shows-Only Backup
+                </div>
+                <div className="text-xs text-zinc-500 mt-1">
+                  This profile's shows and watch progress. Restoring it leaves everything else as it
+                  is.
+                </div>
+              </div>
+            </label>
+
+            <label
+              className={`flex gap-3 p-4 rounded-xl border cursor-pointer transition-colors ${exportStrategy === "full" ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-500/10" : "border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800/50"}`}
+            >
+              <input
+                type="radio"
+                name="exportStrategy"
+                value="full"
+                checked={exportStrategy === "full"}
+                onChange={() => setExportStrategy("full")}
+                className="mt-1"
+              />
+              <div>
+                <div className="font-bold text-zinc-900 dark:text-zinc-100 text-sm">
+                  Full Server Backup
+                </div>
+                <div className="text-xs text-zinc-500 mt-1">Every profile on this server.</div>
+              </div>
+            </label>
+
+            <label
+              className={`flex gap-3 p-4 rounded-xl border cursor-pointer transition-colors ${exportStrategy === "recommendations" ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-500/10" : "border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800/50"}`}
+            >
+              <input
+                type="radio"
+                name="exportStrategy"
+                value="recommendations"
+                checked={exportStrategy === "recommendations"}
+                onChange={() => setExportStrategy("recommendations")}
+                className="mt-1"
+              />
+              <div>
+                <div className="font-bold text-zinc-900 dark:text-zinc-100 text-sm">
+                  Export as Recommendations
+                </div>
+                <div className="text-xs text-zinc-500 mt-1">
+                  Export a bundle of your shows, which you can share directly with friends in your
+                  Friend Network!
+                </div>
+              </div>
+            </label>
           </div>
-        </div>
+        </Dialog>
       )}
       <ContactSheet
         isOpen={showContacts}

@@ -326,6 +326,48 @@ test("Accept gives the show the service the client picked and adds no source", a
   }
 });
 
+// Offline, the web app lists the show under the id it sends and queues the
+// accept; a replay whose first send was applied but not answered must not
+// fail or make a second show.
+test("Accept makes the show under the client's id, and a repeat is answered as before", async () => {
+  const { server, baseUrl } = await startApp([recommendationsRoutes]);
+  try {
+    insertRecommendation("replayed-rec", "Severance");
+    const accept = () =>
+      fetch(`${baseUrl}/api/recommendations/replayed-rec/accept`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: "client-show-id", service: null }),
+      });
+    const logged = () =>
+      rows("SELECT COUNT(*) AS n FROM sync_operations WHERE requestUrl LIKE '%replayed-rec%'");
+
+    const first = await accept();
+    assert.equal(first.status, 200);
+    assert.deepEqual(await first.json(), { success: true, showId: "client-show-id" });
+    const loggedOnce = logged();
+
+    const repeat = await accept();
+    assert.equal(repeat.status, 200);
+    assert.deepEqual(await repeat.json(), { success: true, showId: "client-show-id" });
+    assert.deepEqual(
+      rows("SELECT id, title FROM shows WHERE profileId = ? AND title = 'Severance'", PROFILE),
+      [{ id: "client-show-id", title: "Severance" }],
+    );
+    assert.deepEqual(logged(), loggedOnce);
+
+    // A recommendation that is gone, with no show of that id, is not found.
+    const missing = await fetch(`${baseUrl}/api/recommendations/replayed-rec/accept`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: "other-show-id" }),
+    });
+    assert.equal(missing.status, 404);
+  } finally {
+    server.close();
+  }
+});
+
 test("backups carry recommender rows: full keeps them, shows-only keeps links to friends still there", async () => {
   const { server, baseUrl } = await startApp([dataIORoutes]);
   try {

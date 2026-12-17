@@ -55,6 +55,7 @@ import { getEffectiveActive } from "./sourceGraph";
 import { sourceEdit, STALE_SOURCE_VERSION } from "./sourceVersions";
 import { annotateShows, type AnnotatedShow } from "./libraryGroups";
 import { createLocalEntityId } from "./offlineQueue";
+import { putBack, putBackRow } from "./listRollback";
 import type { Show, ShowInput, ShowUpdate, Source, SourceInput, SourceUpdate } from "./types";
 
 export type { AnnotatedShow };
@@ -75,7 +76,13 @@ interface LibraryContextType {
   refreshIfDue: () => Promise<void>;
 
   // --- Show mutators ---
-  addShow: (input: ShowInput) => Promise<Show | null>;
+  // `send` creates the show on the server, POST /api/shows unless another
+  // request makes it, such as accepting a recommendation. It is given the
+  // show with its id, and resolves to the server's answer.
+  addShow: (
+    input: ShowInput,
+    send?: (show: ShowInput & { id: string }) => Promise<unknown>,
+  ) => Promise<Show | null>;
   // Resolves false if the change was not saved (and was rolled back).
   // `marks` are episodes whose mark changes with it.
   updateShow: (id: string, updates: ShowUpdate, marks?: EpisodeMarkLike[]) => Promise<boolean>;
@@ -85,7 +92,8 @@ interface LibraryContextType {
     updates: ShowUpdate,
     marks?: EpisodeMarkLike[],
   ) => { saved: Promise<boolean>; undo: () => void };
-  deleteShow: (id: string) => Promise<void>;
+  // Resolves false if the delete was not saved (and the show is back).
+  deleteShow: (id: string) => Promise<boolean>;
   // Bumps episode/season; rolls into the next aired season when
   // the current one is exhausted, and marks the show watching. Mirrors the calculation
   // previously inlined in WatchNow.markWatched. Returns this click's
@@ -204,8 +212,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       updates: ShowUpdate,
       changedEpisodes: EpisodeMarkLike[] = [],
     ): Promise<boolean> => {
-      const previous = rawShowsRef.current;
-      const current = previous.find((s) => s.id === id);
+      const current = rawShowsRef.current.find((s) => s.id === id);
       // Mirror the server's PATCH rule (server/routes/shows.ts): when
       // `currentEpisode` / `currentSeason` / `isArchived=1` changes,
       // `lastWatchedAt` is bumped to now. We replicate that here so the
@@ -244,6 +251,29 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
         ...optimistic,
         ...(marks.length > 0 ? { marks: withMarks(s.marks, marks) } : {}),
       });
+      // A failed save puts back only the fields and marks it changed, so a
+      // later click on the same show, already shown, is not wound back.
+      const withoutChange = (s: Show): Show => {
+        if (!current) return s;
+        const touched = (m: EpisodeMarkLike) =>
+          marks.some(
+            (e) => e.seasonNumber === m.seasonNumber && e.episodeNumber === m.episodeNumber,
+          );
+        return {
+          ...s,
+          ...Object.fromEntries(
+            Object.keys(optimistic).map((key) => [key, current[key as keyof Show]]),
+          ),
+          ...(marks.length > 0
+            ? {
+                marks: [
+                  ...(s.marks ?? []).filter((m) => !touched(m)),
+                  ...(current.marks ?? []).filter(touched),
+                ],
+              }
+            : {}),
+        };
+      };
       changeShows((prev) => prev.map((s) => (s.id === id ? withChange(s) : s)));
 
       const save = showSaves.current.then(async () => {
@@ -262,7 +292,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
             return false;
           }
           console.error("updateShow failed, refetching", e);
-          changeShows(previous);
+          changeShows((prev) => prev.map((s) => (s.id === id ? withoutChange(s) : s)));
           await refetch();
           return false;
         }
@@ -301,19 +331,24 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     [updateShow],
   );
 
+  // A failed delete puts back only the show it removed, so it undoes no
+  // change made to another show meanwhile.
   const deleteShow = useCallback(
-    async (id: string) => {
-      const previous = rawShows;
+    async (id: string): Promise<boolean> => {
+      const at = rawShowsRef.current.findIndex((s) => s.id === id);
+      const removed = rawShowsRef.current[at];
       changeShows((prev) => prev.filter((s) => s.id !== id));
       try {
         await api.deleteShow(id);
+        return true;
       } catch (e) {
         console.error("deleteShow failed, refetching", e);
-        changeShows(previous);
+        if (removed) changeShows((prev) => putBack(prev, removed, at));
         await refetch();
+        return false;
       }
     },
-    [rawShows, refetch, changeShows],
+    [refetch, changeShows],
   );
 
   // Optimistic like the edits: the id is made here, so the show is listed
@@ -322,7 +357,10 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
   // fields the server fills in are mirrored: no watch time yet, created
   // now, first progress version.
   const addShow = useCallback(
-    async (input: ShowInput): Promise<Show | null> => {
+    async (
+      input: ShowInput,
+      send: (show: ShowInput & { id: string }) => Promise<unknown> = api.addShow,
+    ): Promise<Show | null> => {
       const withId = { ...input, id: input.id || createLocalEntityId("show") };
       const optimistic: Show = {
         service: null,
@@ -348,10 +386,10 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       };
       changeShows((prev) => [optimistic, ...prev]);
       try {
-        const created = await api.addShow(withId);
+        const created = await send(withId);
         if ((created as { offline?: boolean }).offline) return optimistic;
         await refetch();
-        return created as Show;
+        return rawShowsRef.current.find((s) => s.id === optimistic.id) ?? optimistic;
       } catch (e) {
         console.error("addShow failed", e);
         changeShows((prev) => prev.filter((s) => s.id !== optimistic.id));
@@ -413,6 +451,22 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     [setSources],
   );
 
+  // Source saves go out one at a time, as show saves do, so overlapping
+  // changes reach the server in the order they were made.
+  const sourceSaves = useRef<Promise<void>>(Promise.resolve());
+  const queueSourceSave = useCallback(<T,>(save: () => Promise<T>): Promise<T> => {
+    const queued = sourceSaves.current.then(save);
+    sourceSaves.current = queued.then(
+      () => undefined,
+      () => undefined,
+    );
+    return queued;
+  }, []);
+
+  // Each mutator builds on the latest list (sourcesRef), and a failed save
+  // undoes only its own change, so neither winds back another change made
+  // while it was in flight.
+
   // Shown before the server answers, as addShow is: offline the request is
   // queued and the refetch reads back the saved list, so a source added
   // only on the server's reply would not appear until the queue was sent.
@@ -427,32 +481,33 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
         ...input,
         id: input.id || createLocalEntityId("source"),
       };
-      const previous = sources;
-      changeSources([...sources, optimistic]);
+      changeSources((prev) => [...prev, optimistic]);
       try {
-        const created = await api.addSource(optimistic);
+        const created = await queueSourceSave(() => api.addSource(optimistic));
         if ((created as { offline?: boolean }).offline) return optimistic;
         await refetch();
         return created as Source;
       } catch (e) {
         console.error("addSource failed", e);
-        changeSources(previous);
+        changeSources((prev) => prev.filter((s) => s.id !== optimistic.id));
         return null;
       }
     },
-    [refetch, sources, changeSources],
+    [refetch, changeSources, queueSourceSave],
   );
 
   const updateSource = useCallback(
     async (seen: Source, changes: SourceUpdate) => {
       const { updates, baseVersions, after } = sourceEdit(seen, changes);
       if (Object.keys(updates).length === 0) return;
-      const previous = sources;
-      changeSources(sources.map((s) => (s.id === seen.id ? after : s)));
+      const before = sourcesRef.current.find((s) => s.id === seen.id);
+      changeSources((prev) => prev.map((s) => (s.id === seen.id ? after : s)));
       try {
         // The server's row, whose versions are right where the source
         // already held part of the change (another device suspended it too).
-        const saved = (await api.updateSource(seen.id, updates, baseVersions)) as {
+        const saved = (await queueSourceSave(() =>
+          api.updateSource(seen.id, updates, baseVersions),
+        )) as {
           source?: Source;
         };
         if (saved.source) {
@@ -466,26 +521,27 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
           return;
         }
         console.error("updateSource failed, refetching", e);
-        changeSources(previous);
+        if (before) changeSources((prev) => putBackRow(prev, before));
         await refetch();
       }
     },
-    [refetch, sources, changeSources, toast],
+    [refetch, changeSources, queueSourceSave, toast],
   );
 
   const deleteSource = useCallback(
     async (id: string) => {
-      const previous = sources;
-      changeSources(sources.filter((s) => s.id !== id));
+      const at = sourcesRef.current.findIndex((s) => s.id === id);
+      const removed = sourcesRef.current[at];
+      changeSources((prev) => prev.filter((s) => s.id !== id));
       try {
-        await api.deleteSource(id);
+        await queueSourceSave(() => api.deleteSource(id));
       } catch (e) {
         console.error("deleteSource failed, refetching", e);
-        changeSources(previous);
+        if (removed) changeSources((prev) => putBack(prev, removed, at));
         await refetch();
       }
     },
-    [refetch, sources, changeSources],
+    [refetch, changeSources, queueSourceSave],
   );
 
   // A refresh the server was too slow to answer is queued rather than

@@ -22,8 +22,16 @@ import { DEFAULT_PORT } from "./caddy";
 import { describeServerBuild } from "./buildInfo";
 import { buildApi } from "./api";
 import { allowedHostNames, refuseOtherHost } from "./hostCheck";
+import { repairDuplicates } from "./services/duplicateRepair";
 
 startCacheSweeps();
+
+const repaired = repairDuplicates();
+if (repaired.sources + repaired.shows > 0) {
+  console.log(
+    `[DB] Combined duplicates: ${repaired.sources} source(s) and ${repaired.shows} show(s) removed.`,
+  );
+}
 
 // Served as /sw.js (see where it is served for why).
 const SELF_REMOVING_SERVICE_WORKER = `

@@ -3,12 +3,13 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 import React, { useState, useEffect } from "react";
-import { motion, AnimatePresence } from "motion/react";
+import { motion } from "motion/react";
+import Dialog from "./Dialog";
 import PageHeader from "./PageHeader";
+import TapTwiceDeleteButton from "./TapTwiceDeleteButton";
 import {
   X,
   UserPlus,
-  Trash2,
   Key,
   Copy,
   Check,
@@ -56,7 +57,6 @@ export const ContactSheet = ({
   const [linkOffer, setLinkOffer] = useState<Contact | null>(null);
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -170,7 +170,6 @@ export const ContactSheet = ({
   const beginEdit = (c: Contact) => {
     setEditingId(c.id);
     setEditName(c.name);
-    setDeletingId(null);
   };
 
   const cancelEdit = () => {
@@ -321,13 +320,8 @@ export const ContactSheet = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-      <motion.div
-        initial={{ y: "100%", opacity: 0 }}
-        animate={{ y: 0, opacity: 1 }}
-        exit={{ y: "100%", opacity: 0 }}
-        className="w-full max-w-lg bg-white dark:bg-zinc-900 rounded-3xl shadow-2xl border border-zinc-200 dark:border-zinc-800 max-h-[85vh] flex flex-col overflow-hidden"
-      >
+    <>
+      <Dialog width="lg" label="Friend Network" bodyScrolls={false}>
         <div className="p-5 flex flex-col min-h-0 overflow-hidden">
           <PageHeader
             title="Friend Network"
@@ -703,28 +697,11 @@ export const ContactSheet = ({
                         >
                           <Edit3 size={14} />
                         </button>
-                        <button
-                          onClick={() => {
-                            if (deletingId === c.id) {
-                              handleDelete(c.id);
-                              setDeletingId(null);
-                            } else {
-                              setDeletingId(c.id);
-                              setTimeout(() => setDeletingId(null), 3000);
-                            }
-                          }}
-                          className={cn(
-                            "flex items-center justify-center rounded-lg transition-all duration-300",
-                            deletingId === c.id
-                              ? "bg-red-600 text-white min-w-[60px] flex-col py-1"
-                              : "p-2 text-zinc-300 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/20",
-                          )}
-                        >
-                          <Trash2 size={deletingId === c.id ? 16 : 14} />
-                          {deletingId === c.id && (
-                            <span className="text-[7px] font-black uppercase mt-0.5">Confirm</span>
-                          )}
-                        </button>
+                        <TapTwiceDeleteButton
+                          title="Delete friend"
+                          padding="p-2"
+                          onDelete={() => void handleDelete(c.id)}
+                        />
                       </>
                     )}
                   </div>
@@ -733,7 +710,7 @@ export const ContactSheet = ({
             </section>
           </div>
         </div>
-      </motion.div>
+      </Dialog>
       {linkOffer && (
         <LinkToFriendDialog
           friend={linkOffer}
@@ -744,6 +721,6 @@ export const ContactSheet = ({
           }}
         />
       )}
-    </div>
+    </>
   );
 };

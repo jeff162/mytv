@@ -18,26 +18,6 @@ repository in `notes/reviews/2026-12/`; the prompts that produced them are kept 
 Remove an item when it is done, and the file when it is empty. An item marked _unconfirmed_ needs the
 check its report gives before it is worth fixing.
 
-## 6. Web UI consistency
-
-- **The tap-twice confirm is copied seven times.** Delete All My Data and the destructive restore never
-  disarm, the recommendation details delete has no timeout, and the show list's shared `deletingId`
-  lets one card's timer disarm another. Build one component that mirrors Flutter's
-  `TapTwiceDeleteButton`.
-- **About twenty dialogs are built by hand.** Several lack the `max-h-[85vh]` rule in `ui-patterns.md`
-  (ArchiveModal, LinkToFriendDialog, the DataManager dialogs, Edit Source), so their buttons can fall
-  off a short phone screen; the DataManager dialogs use animation classes no plugin provides; and
-  `ModalHeader` has no callers.
-- **Accepting a recommendation offline reports failure.** The POST is queued and returns no show id, so
-  `RecList` says "Failed to accept recommendation" though the show is created on replay. Undoing an
-  Accept deletes through the API directly and leaves the show on screen.
-- **The source mutators start from the rendered list.** `addSource`, `updateSource` and `deleteSource`
-  in `LibraryContext` roll back over each other when two overlap, and source saves are not serialized
-  the way show saves are.
-- **Smaller.** Recs order after a server restore differs on devices (restored rows share an
-  `updatedAt`); the offline "needs the server" sentence differs between clients and could come from
-  `shared/messages.json`.
-
 ## 7. Comments
 
 - **Missing system comments** at two entry points a reader has to reverse-engineer:

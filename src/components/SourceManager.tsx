@@ -7,6 +7,7 @@ import React, { useMemo, useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { Plus, Trash2, Tv, Clapperboard, X, ChevronLeft, ArrowUpDown, Pencil } from "lucide-react";
 import PageHeader from "./PageHeader";
+import Dialog from "./Dialog";
 import { useLibrary } from "../lib/LibraryContext";
 import { useToast } from "../lib/ToastContext";
 import { cn } from "../lib/utils";
@@ -552,24 +553,20 @@ export default function SourceManager({ onClose }: { onClose: () => void }) {
 
       <AnimatePresence>
         {editingSource && editDraft && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[95] bg-black/40 backdrop-blur-sm flex items-end sm:items-center justify-center p-4"
-          >
-            <motion.div
-              initial={{ y: 20, opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              exit={{ y: 20, opacity: 0 }}
-              className="w-full max-w-lg rounded-3xl bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 shadow-2xl overflow-hidden"
-            >
+          <Dialog
+            width="lg"
+            labelledBy="edit-source-title"
+            bodyClassName="p-6 space-y-4"
+            header={
               <div className="p-6 border-b border-zinc-200 dark:border-zinc-800 flex items-start justify-between gap-4">
                 <div>
                   <p className="text-xs uppercase tracking-[0.35em] text-zinc-500 font-black">
                     Edit Source
                   </p>
-                  <h2 className="mt-3 text-lg font-bold text-zinc-900 dark:text-zinc-100">
+                  <h2
+                    id="edit-source-title"
+                    className="mt-3 text-lg font-bold text-zinc-900 dark:text-zinc-100"
+                  >
                     {editingSource.name}
                   </h2>
                   <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
@@ -584,135 +581,8 @@ export default function SourceManager({ onClose }: { onClose: () => void }) {
                   <X size={20} />
                 </button>
               </div>
-
-              <div className="p-6 space-y-4">
-                <div>
-                  <label className="text-[10px] uppercase tracking-wider text-zinc-400 font-bold mb-1.5 block">
-                    Service Name
-                  </label>
-                  <input
-                    value={editDraft.name}
-                    onChange={(e) =>
-                      setEditDraft((draft) => (draft ? { ...draft, name: e.target.value } : draft))
-                    }
-                    className="w-full px-4 py-3 bg-zinc-50 dark:bg-zinc-950 border border-zinc-100 dark:border-zinc-900 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
-                  />
-                </div>
-
-                <div className="flex gap-2 p-1 bg-zinc-100 dark:bg-zinc-800 rounded-xl">
-                  <button
-                    onClick={() =>
-                      setEditDraft((draft) => (draft ? { ...draft, type: "streaming" } : draft))
-                    }
-                    className={cn(
-                      "flex-1 py-2 px-3 rounded-lg text-xs font-bold transition-all",
-                      editDraft.type === "streaming"
-                        ? "bg-white dark:bg-zinc-700 shadow-sm text-indigo-600"
-                        : "text-zinc-500",
-                    )}
-                  >
-                    Streaming
-                  </button>
-                  <button
-                    onClick={() =>
-                      setEditDraft((draft) => (draft ? { ...draft, type: "ota" } : draft))
-                    }
-                    className={cn(
-                      "flex-1 py-2 px-3 rounded-lg text-xs font-bold transition-all",
-                      editDraft.type === "ota"
-                        ? "bg-white dark:bg-zinc-700 shadow-sm text-indigo-600"
-                        : "text-zinc-500",
-                    )}
-                  >
-                    OTA / Local
-                  </button>
-                </div>
-
-                {editDraft.type === "ota" && (
-                  <div>
-                    <label className="text-[10px] uppercase tracking-wider text-zinc-400 font-bold mb-1.5 block">
-                      Network (Optional)
-                    </label>
-                    <input
-                      value={editDraft.networkName}
-                      onChange={(e) =>
-                        setEditDraft((draft) =>
-                          draft ? { ...draft, networkName: e.target.value } : draft,
-                        )
-                      }
-                      className="w-full px-4 py-3 bg-zinc-50 dark:bg-zinc-950 border border-zinc-100 dark:border-zinc-900 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
-                    />
-                  </div>
-                )}
-
-                <div>
-                  <label className="text-[10px] uppercase tracking-wider text-zinc-400 font-bold mb-1.5 block">
-                    Relationship
-                  </label>
-                  <div className="grid grid-cols-3 gap-2">
-                    {(
-                      [
-                        { value: "none", label: "Standalone" },
-                        { value: "alias", label: "Same as" },
-                        { value: "provider", label: "Provided by" },
-                      ] as const
-                    ).map((option) => (
-                      <button
-                        key={option.value}
-                        onClick={() =>
-                          setEditDraft((draft) =>
-                            draft
-                              ? {
-                                  ...draft,
-                                  relationshipMode: option.value,
-                                  relatedSourceId:
-                                    option.value === "none" ? "" : draft.relatedSourceId,
-                                }
-                              : draft,
-                          )
-                        }
-                        className={cn(
-                          "px-3 py-2 rounded-xl text-xs font-bold border transition-colors",
-                          editDraft.relationshipMode === option.value
-                            ? "border-indigo-500 text-indigo-600 bg-indigo-50 dark:bg-indigo-950/20"
-                            : "border-zinc-200 dark:border-zinc-800 text-zinc-500",
-                        )}
-                      >
-                        {option.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {editDraft.relationshipMode !== "none" && (
-                  <div>
-                    <label className="text-[10px] uppercase tracking-wider text-zinc-400 font-bold mb-1.5 block">
-                      {editDraft.relationshipMode === "alias"
-                        ? "Matches Source"
-                        : "Underlying Provider"}
-                    </label>
-                    <select
-                      value={editDraft.relatedSourceId}
-                      onChange={(e) =>
-                        setEditDraft((draft) =>
-                          draft ? { ...draft, relatedSourceId: e.target.value } : draft,
-                        )
-                      }
-                      className="w-full px-4 py-3 bg-zinc-50 dark:bg-zinc-950 border border-zinc-100 dark:border-zinc-900 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
-                    >
-                      <option value="">Select a source</option>
-                      {relationshipOptions
-                        .filter((option) => option.value !== editingSource.id)
-                        .map((option) => (
-                          <option key={option.value} value={option.value}>
-                            {option.label}
-                          </option>
-                        ))}
-                    </select>
-                  </div>
-                )}
-              </div>
-
+            }
+            footer={
               <div className="px-6 pb-6 flex gap-2">
                 <button
                   onClick={closeEdit}
@@ -728,8 +598,131 @@ export default function SourceManager({ onClose }: { onClose: () => void }) {
                   Save Changes
                 </button>
               </div>
-            </motion.div>
-          </motion.div>
+            }
+          >
+            <div>
+              <label className="text-[10px] uppercase tracking-wider text-zinc-400 font-bold mb-1.5 block">
+                Service Name
+              </label>
+              <input
+                value={editDraft.name}
+                onChange={(e) =>
+                  setEditDraft((draft) => (draft ? { ...draft, name: e.target.value } : draft))
+                }
+                className="w-full px-4 py-3 bg-zinc-50 dark:bg-zinc-950 border border-zinc-100 dark:border-zinc-900 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+              />
+            </div>
+
+            <div className="flex gap-2 p-1 bg-zinc-100 dark:bg-zinc-800 rounded-xl">
+              <button
+                onClick={() =>
+                  setEditDraft((draft) => (draft ? { ...draft, type: "streaming" } : draft))
+                }
+                className={cn(
+                  "flex-1 py-2 px-3 rounded-lg text-xs font-bold transition-all",
+                  editDraft.type === "streaming"
+                    ? "bg-white dark:bg-zinc-700 shadow-sm text-indigo-600"
+                    : "text-zinc-500",
+                )}
+              >
+                Streaming
+              </button>
+              <button
+                onClick={() => setEditDraft((draft) => (draft ? { ...draft, type: "ota" } : draft))}
+                className={cn(
+                  "flex-1 py-2 px-3 rounded-lg text-xs font-bold transition-all",
+                  editDraft.type === "ota"
+                    ? "bg-white dark:bg-zinc-700 shadow-sm text-indigo-600"
+                    : "text-zinc-500",
+                )}
+              >
+                OTA / Local
+              </button>
+            </div>
+
+            {editDraft.type === "ota" && (
+              <div>
+                <label className="text-[10px] uppercase tracking-wider text-zinc-400 font-bold mb-1.5 block">
+                  Network (Optional)
+                </label>
+                <input
+                  value={editDraft.networkName}
+                  onChange={(e) =>
+                    setEditDraft((draft) =>
+                      draft ? { ...draft, networkName: e.target.value } : draft,
+                    )
+                  }
+                  className="w-full px-4 py-3 bg-zinc-50 dark:bg-zinc-950 border border-zinc-100 dark:border-zinc-900 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+                />
+              </div>
+            )}
+
+            <div>
+              <label className="text-[10px] uppercase tracking-wider text-zinc-400 font-bold mb-1.5 block">
+                Relationship
+              </label>
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { value: "none", label: "Standalone" },
+                    { value: "alias", label: "Same as" },
+                    { value: "provider", label: "Provided by" },
+                  ] as const
+                ).map((option) => (
+                  <button
+                    key={option.value}
+                    onClick={() =>
+                      setEditDraft((draft) =>
+                        draft
+                          ? {
+                              ...draft,
+                              relationshipMode: option.value,
+                              relatedSourceId: option.value === "none" ? "" : draft.relatedSourceId,
+                            }
+                          : draft,
+                      )
+                    }
+                    className={cn(
+                      "px-3 py-2 rounded-xl text-xs font-bold border transition-colors",
+                      editDraft.relationshipMode === option.value
+                        ? "border-indigo-500 text-indigo-600 bg-indigo-50 dark:bg-indigo-950/20"
+                        : "border-zinc-200 dark:border-zinc-800 text-zinc-500",
+                    )}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {editDraft.relationshipMode !== "none" && (
+              <div>
+                <label className="text-[10px] uppercase tracking-wider text-zinc-400 font-bold mb-1.5 block">
+                  {editDraft.relationshipMode === "alias"
+                    ? "Matches Source"
+                    : "Underlying Provider"}
+                </label>
+                <select
+                  value={editDraft.relatedSourceId}
+                  onChange={(e) =>
+                    setEditDraft((draft) =>
+                      draft ? { ...draft, relatedSourceId: e.target.value } : draft,
+                    )
+                  }
+                  className="w-full px-4 py-3 bg-zinc-50 dark:bg-zinc-950 border border-zinc-100 dark:border-zinc-900 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+                >
+                  <option value="">Select a source</option>
+                  {relationshipOptions
+                    .filter((option) => option.value !== editingSource.id)
+                    .map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                </select>
+              </div>
+            )}
+          </Dialog>
         )}
       </AnimatePresence>
     </div>

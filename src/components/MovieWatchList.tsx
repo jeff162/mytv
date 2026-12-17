@@ -27,7 +27,6 @@ import type { Source } from "../lib/types";
 import { useHeldLayout } from "../lib/useHeldLayout";
 import { cn, formatDate, parseTmdbData, todayCalendarDate } from "../lib/utils";
 import ArchiveModal from "./ArchiveModal";
-import Portal from "./Portal";
 import JustWatchCredit from "./JustWatchCredit";
 import WhereToWatchModal from "./WhereToWatchModal";
 import { PosterImage } from "./PosterImage";
@@ -242,23 +241,19 @@ export default function MovieWatchList({
 
       <AnimatePresence>
         {providersFor && (
-          <Portal>
-            <WhereToWatchModal
-              heading="Where to watch"
-              subheading={providersFor.title}
-              tmdbData={providersFor.tmdbData}
-              sources={sources}
-              onClose={() => setProvidersFor(null)}
-            />
-          </Portal>
+          <WhereToWatchModal
+            heading="Where to watch"
+            subheading={providersFor.title}
+            tmdbData={providersFor.tmdbData}
+            sources={sources}
+            onClose={() => setProvidersFor(null)}
+          />
         )}
       </AnimatePresence>
 
       <AnimatePresence>
         {dialog && (
-          <Portal>
-            <ArchiveModal show={dialog.show} mode={dialog.mode} onClose={() => setDialog(null)} />
-          </Portal>
+          <ArchiveModal show={dialog.show} mode={dialog.mode} onClose={() => setDialog(null)} />
         )}
       </AnimatePresence>
     </>

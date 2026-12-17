@@ -100,7 +100,7 @@ export function insertRecommendation(
     posterUrl: recommendation.posterUrl ?? null,
     tmdbData: recommendation.tmdbData ?? null,
     createdAt: recommendation.createdAt ?? recommendation.updatedAt ?? now,
-    updatedAt: recommendation.updatedAt ?? now,
+    updatedAt: recommendation.updatedAt ?? recommendation.createdAt ?? now,
   };
   return insertRow("recommendations", row, onConflict);
 }

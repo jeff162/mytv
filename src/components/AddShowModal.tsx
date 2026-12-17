@@ -26,6 +26,7 @@ import {
 import type { SearchResult, TmdbSearchSuggestion, TmdbSeasonDetails } from "../lib/types";
 import { addedPosition, addedStatus } from "../lib/showStatus";
 import ServicePicker from "./ServicePicker";
+import Dialog from "./Dialog";
 import RecommendedByField from "./RecommendedByField";
 import { useRecs } from "../lib/RecsContext";
 import { createLocalEntityId } from "../lib/offlineQueue";
@@ -368,14 +369,11 @@ export default function AddShowModal({
   const hasHiddenSuggestions = !showAllResults && suggestions.length > visibleSuggestions.length;
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-      <motion.div
-        initial={{ y: "100%", opacity: 0 }}
-        animate={{ y: 0, opacity: 1 }}
-        exit={{ y: "100%", opacity: 0 }}
-        className="w-full max-w-lg bg-white dark:bg-zinc-900 rounded-3xl shadow-2xl border border-zinc-200 dark:border-zinc-800 max-h-[85vh] flex flex-col overflow-hidden"
-      >
-        <div className="p-5 flex flex-col min-h-0 overflow-hidden">
+    <Dialog
+      width="lg"
+      label={step === "manual" ? "Manual Entry" : "Add Title"}
+      header={
+        <div className="px-5 pt-5">
           <PageHeader
             title={step === "manual" ? "Manual Entry" : "Add Title"}
             subtitle={step === "manual" ? "Enter manually" : "Search shows and movies"}
@@ -389,409 +387,399 @@ export default function AddShowModal({
               </button>
             }
           />
+        </div>
+      }
+      bodyClassName="px-5 pb-5"
+    >
+      {step === "search" ? (
+        <div className="space-y-4">
+          <div className="relative">
+            <input
+              id="add-show-title-search"
+              name="add-show-title-search"
+              aria-label="Title to search"
+              autoFocus
+              placeholder="Title..."
+              className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-2xl px-5 py-4 focus:border-indigo-500 outline-none text-lg font-bold transition-all"
+              value={titleInput}
+              onChange={(e) => setTitleInput(e.target.value)}
+              onFocus={() => titleInput.length >= 3 && setShowSuggestions(true)}
+              onBlur={() => {
+                // Small delay to allow recommendation clicks to register
+                setTimeout(() => setShowSuggestions(false), 200);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") handleSearch();
+              }}
+            />
+            <div className="absolute right-3 top-3">
+              <button
+                disabled={loading || !titleInput}
+                onClick={() => handleSearch()}
+                className="p-2 bg-indigo-600 text-white rounded-xl shadow-lg disabled:opacity-30 transition-all hover:bg-indigo-700 active:scale-90"
+              >
+                {loading ? (
+                  <Loader2 className="animate-spin" size={20} />
+                ) : (
+                  <ArrowRight size={20} />
+                )}
+              </button>
+            </div>
 
-          <div className="flex-1 overflow-y-auto min-h-0">
-            {step === "search" ? (
-              <div className="space-y-4">
-                <div className="relative">
-                  <input
-                    id="add-show-title-search"
-                    name="add-show-title-search"
-                    aria-label="Title to search"
-                    autoFocus
-                    placeholder="Title..."
-                    className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-2xl px-5 py-4 focus:border-indigo-500 outline-none text-lg font-bold transition-all"
-                    value={titleInput}
-                    onChange={(e) => setTitleInput(e.target.value)}
-                    onFocus={() => titleInput.length >= 3 && setShowSuggestions(true)}
-                    onBlur={() => {
-                      // Small delay to allow recommendation clicks to register
-                      setTimeout(() => setShowSuggestions(false), 200);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") handleSearch();
-                    }}
-                  />
-                  <div className="absolute right-3 top-3">
-                    <button
-                      disabled={loading || !titleInput}
-                      onClick={() => handleSearch()}
-                      className="p-2 bg-indigo-600 text-white rounded-xl shadow-lg disabled:opacity-30 transition-all hover:bg-indigo-700 active:scale-90"
-                    >
-                      {loading ? (
-                        <Loader2 className="animate-spin" size={20} />
-                      ) : (
-                        <ArrowRight size={20} />
-                      )}
-                    </button>
+            <AnimatePresence>
+              {showSuggestions && suggestions.length > 0 && (
+                <motion.div
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: "auto" }}
+                  exit={{ opacity: 0, height: 0 }}
+                  className="z-50 mt-2 bg-white dark:bg-zinc-800 rounded-2xl shadow-xl border border-zinc-100 dark:border-zinc-700 overflow-hidden shrink-0"
+                  // Pre-empt blur events to prevent disappearing
+                  onMouseDown={(e) => e.preventDefault()}
+                >
+                  <div
+                    className={cn(
+                      "overflow-y-auto",
+                      showAllResults
+                        ? "max-h-[220px] sm:max-h-[320px]"
+                        : "max-h-[140px] sm:max-h-[220px]",
+                    )}
+                  >
+                    {visibleSuggestions.map((s) => (
+                      <button
+                        key={`${s.mediaType}-${s.tmdbId}`}
+                        onClick={() => !s.isTracking && handleSuggestionClick(s)}
+                        className={cn(
+                          "w-full flex items-center gap-3 p-3 transition-colors text-left group border-b border-zinc-50 dark:border-zinc-700 last:border-0",
+                          s.isTracking
+                            ? "opacity-60 cursor-default bg-zinc-50/50 dark:bg-zinc-800/50"
+                            : "hover:bg-zinc-50 dark:hover:bg-zinc-700/50 cursor-pointer",
+                        )}
+                      >
+                        <div className="w-10 h-14 bg-zinc-100 dark:bg-zinc-700 rounded overflow-hidden flex-shrink-0">
+                          <PosterImage url={s.posterUrl} className="w-full h-full object-cover" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <p
+                            className={cn(
+                              "font-bold text-zinc-900 dark:text-zinc-100 transition-colors truncate text-sm",
+                              !s.isTracking && "group-hover:text-indigo-600",
+                            )}
+                          >
+                            {s.title}
+                          </p>
+                          <div className="flex items-center gap-2">
+                            <MediaTypeBadge mediaType={s.mediaType} />
+                            {s.year && (
+                              <p className="text-[10px] text-zinc-500 font-medium">{s.year}</p>
+                            )}
+                            {s.isTracking && (
+                              <span className="text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded-sm bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300">
+                                {s.existingStatus === "want-to-watch"
+                                  ? "Want to Watch"
+                                  : s.existingStatus === "archived"
+                                    ? "Archived"
+                                    : s.existingStatus === "completed"
+                                      ? "Completed"
+                                      : "Tracking"}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </button>
+                    ))}
                   </div>
 
-                  <AnimatePresence>
-                    {showSuggestions && suggestions.length > 0 && (
-                      <motion.div
-                        initial={{ opacity: 0, height: 0 }}
-                        animate={{ opacity: 1, height: "auto" }}
-                        exit={{ opacity: 0, height: 0 }}
-                        className="z-50 mt-2 bg-white dark:bg-zinc-800 rounded-2xl shadow-xl border border-zinc-100 dark:border-zinc-700 overflow-hidden shrink-0"
-                        // Pre-empt blur events to prevent disappearing
-                        onMouseDown={(e) => e.preventDefault()}
-                      >
-                        <div
-                          className={cn(
-                            "overflow-y-auto",
-                            showAllResults
-                              ? "max-h-[220px] sm:max-h-[320px]"
-                              : "max-h-[140px] sm:max-h-[220px]",
-                          )}
-                        >
-                          {visibleSuggestions.map((s) => (
-                            <button
-                              key={`${s.mediaType}-${s.tmdbId}`}
-                              onClick={() => !s.isTracking && handleSuggestionClick(s)}
-                              className={cn(
-                                "w-full flex items-center gap-3 p-3 transition-colors text-left group border-b border-zinc-50 dark:border-zinc-700 last:border-0",
-                                s.isTracking
-                                  ? "opacity-60 cursor-default bg-zinc-50/50 dark:bg-zinc-800/50"
-                                  : "hover:bg-zinc-50 dark:hover:bg-zinc-700/50 cursor-pointer",
-                              )}
-                            >
-                              <div className="w-10 h-14 bg-zinc-100 dark:bg-zinc-700 rounded overflow-hidden flex-shrink-0">
-                                <PosterImage
-                                  url={s.posterUrl}
-                                  className="w-full h-full object-cover"
-                                />
-                              </div>
-                              <div className="flex-1 min-w-0">
-                                <p
-                                  className={cn(
-                                    "font-bold text-zinc-900 dark:text-zinc-100 transition-colors truncate text-sm",
-                                    !s.isTracking && "group-hover:text-indigo-600",
-                                  )}
-                                >
-                                  {s.title}
-                                </p>
-                                <div className="flex items-center gap-2">
-                                  <MediaTypeBadge mediaType={s.mediaType} />
-                                  {s.year && (
-                                    <p className="text-[10px] text-zinc-500 font-medium">
-                                      {s.year}
-                                    </p>
-                                  )}
-                                  {s.isTracking && (
-                                    <span className="text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded-sm bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300">
-                                      {s.existingStatus === "want-to-watch"
-                                        ? "Want to Watch"
-                                        : s.existingStatus === "archived"
-                                          ? "Archived"
-                                          : s.existingStatus === "completed"
-                                            ? "Completed"
-                                            : "Tracking"}
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-                            </button>
-                          ))}
-                        </div>
+                  {hasHiddenSuggestions && (
+                    <button
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        setShowAllResults(true);
+                      }}
+                      className="w-full py-2.5 bg-zinc-50 dark:bg-zinc-700/30 text-indigo-600 dark:text-indigo-400 text-[10px] font-black uppercase tracking-widest hover:bg-zinc-100 dark:hover:bg-zinc-700 transition-colors"
+                    >
+                      See All {suggestions.length} Results
+                    </button>
+                  )}
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
 
-                        {hasHiddenSuggestions && (
-                          <button
-                            onMouseDown={(e) => {
-                              e.preventDefault();
-                              setShowAllResults(true);
-                            }}
-                            className="w-full py-2.5 bg-zinc-50 dark:bg-zinc-700/30 text-indigo-600 dark:text-indigo-400 text-[10px] font-black uppercase tracking-widest hover:bg-zinc-100 dark:hover:bg-zinc-700 transition-colors"
-                          >
-                            See All {suggestions.length} Results
-                          </button>
-                        )}
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
+          <button
+            onClick={() => setStep("manual")}
+            className="w-full py-4 border-2 border-dashed border-zinc-100 dark:border-zinc-800 rounded-2xl text-zinc-400 font-black uppercase tracking-widest text-[10px] hover:border-indigo-200 dark:hover:border-indigo-900/40 hover:text-indigo-600 transition-colors"
+          >
+            Skip search and enter manually
+          </button>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {step === "manual" && searchOffline && (
+            <p className="text-xs italic text-zinc-500 dark:text-zinc-400">
+              Search needs a connection to MyTV. Enter the title here; it syncs when you're back
+              online.
+            </p>
+          )}
+          {step === "confirm" ? (
+            <div className="space-y-4">
+              <div className="flex gap-4 p-3 bg-zinc-50 dark:bg-zinc-900/40 rounded-2xl border border-zinc-100 dark:border-zinc-800">
+                <div className="w-14 h-20 bg-zinc-200 dark:bg-zinc-700 rounded-lg overflow-hidden flex-shrink-0 shadow-sm">
+                  <PosterImage url={details?.posterUrl} className="w-full h-full object-cover" />
                 </div>
-
-                <button
-                  onClick={() => setStep("manual")}
-                  className="w-full py-4 border-2 border-dashed border-zinc-100 dark:border-zinc-800 rounded-2xl text-zinc-400 font-black uppercase tracking-widest text-[10px] hover:border-indigo-200 dark:hover:border-indigo-900/40 hover:text-indigo-600 transition-colors"
-                >
-                  Skip search and enter manually
-                </button>
+                <div className="flex-1 min-w-0 flex flex-col justify-center">
+                  <h3 className="font-bold text-base truncate text-zinc-900 dark:text-zinc-100 uppercase tracking-tight leading-none mb-1">
+                    {details?.title}
+                  </h3>
+                  <div className="flex items-center gap-2 mb-1">
+                    <MediaTypeBadge mediaType={mediaType} />
+                    {pickedYear && (
+                      <p className="text-[10px] text-zinc-500 font-medium">{pickedYear}</p>
+                    )}
+                  </div>
+                  <p className="text-[10px] text-zinc-500 line-clamp-2 italic leading-tight">
+                    {details?.description ? details.description : "No description available."}
+                  </p>
+                </div>
               </div>
-            ) : (
-              <div className="space-y-4">
-                {step === "manual" && searchOffline && (
-                  <p className="text-xs italic text-zinc-500 dark:text-zinc-400">
-                    Search needs a connection to MyTV. Enter the title here; it syncs when you're
-                    back online.
+              {!isMovie && (
+                <ServicePicker
+                  value={customInfo.service}
+                  onChange={(val) => setCustomInfo({ ...customInfo, service: val })}
+                  suggestions={serviceSuggestions}
+                  label="Streaming Service"
+                />
+              )}
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <div className="space-y-1">
+                <label
+                  htmlFor="add-show-custom-title"
+                  className="text-[10px] uppercase font-bold text-zinc-400 px-1 tracking-widest"
+                >
+                  Title
+                </label>
+                <input
+                  id="add-show-custom-title"
+                  name="add-show-custom-title"
+                  placeholder="Title..."
+                  className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-2xl px-4 py-3 focus:border-indigo-500 outline-none font-bold"
+                  value={customInfo.title}
+                  onChange={(e) => setCustomInfo({ ...customInfo, title: e.target.value })}
+                />
+                {sameTitleShow && (
+                  <p className="text-xs font-medium text-orange-500 px-1">
+                    You already have a {isMovie ? "movie" : "show"} called “{sameTitleShow.title}”.
                   </p>
                 )}
-                {step === "confirm" ? (
-                  <div className="space-y-4">
-                    <div className="flex gap-4 p-3 bg-zinc-50 dark:bg-zinc-900/40 rounded-2xl border border-zinc-100 dark:border-zinc-800">
-                      <div className="w-14 h-20 bg-zinc-200 dark:bg-zinc-700 rounded-lg overflow-hidden flex-shrink-0 shadow-sm">
-                        <PosterImage
-                          url={details?.posterUrl}
-                          className="w-full h-full object-cover"
-                        />
-                      </div>
-                      <div className="flex-1 min-w-0 flex flex-col justify-center">
-                        <h3 className="font-bold text-base truncate text-zinc-900 dark:text-zinc-100 uppercase tracking-tight leading-none mb-1">
-                          {details?.title}
-                        </h3>
-                        <div className="flex items-center gap-2 mb-1">
-                          <MediaTypeBadge mediaType={mediaType} />
-                          {pickedYear && (
-                            <p className="text-[10px] text-zinc-500 font-medium">{pickedYear}</p>
-                          )}
-                        </div>
-                        <p className="text-[10px] text-zinc-500 line-clamp-2 italic leading-tight">
-                          {details?.description ? details.description : "No description available."}
-                        </p>
-                      </div>
-                    </div>
-                    {!isMovie && (
-                      <ServicePicker
-                        value={customInfo.service}
-                        onChange={(val) => setCustomInfo({ ...customInfo, service: val })}
-                        suggestions={serviceSuggestions}
-                        label="Streaming Service"
-                      />
-                    )}
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    <div className="space-y-1">
-                      <label
-                        htmlFor="add-show-custom-title"
-                        className="text-[10px] uppercase font-bold text-zinc-400 px-1 tracking-widest"
-                      >
-                        Title
-                      </label>
-                      <input
-                        id="add-show-custom-title"
-                        name="add-show-custom-title"
-                        placeholder="Title..."
-                        className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-2xl px-4 py-3 focus:border-indigo-500 outline-none font-bold"
-                        value={customInfo.title}
-                        onChange={(e) => setCustomInfo({ ...customInfo, title: e.target.value })}
-                      />
-                      {sameTitleShow && (
-                        <p className="text-xs font-medium text-orange-500 px-1">
-                          You already have a {isMovie ? "movie" : "show"} called “
-                          {sameTitleShow.title}”.
-                        </p>
-                      )}
-                    </div>
-                    <MediaTypeChoice
-                      value={customInfo.mediaType}
-                      onChange={(value) => setCustomInfo({ ...customInfo, mediaType: value })}
-                    />
-                    {!isMovie && (
-                      <ServicePicker
-                        value={customInfo.service}
-                        onChange={(val) => setCustomInfo({ ...customInfo, service: val })}
-                      />
-                    )}
-                  </div>
-                )}
-
-                {!isMovie && (
-                  <>
-                    <div className="grid grid-cols-2 gap-3">
-                      <div className="space-y-1">
-                        <label
-                          htmlFor="add-show-season"
-                          className="text-[10px] uppercase font-bold text-zinc-400 px-1 tracking-widest"
-                        >
-                          Season
-                        </label>
-                        {picked?.tmdbId && withoutSpecials(picked.seasons).length > 0 ? (
-                          <select
-                            id="add-show-season"
-                            name="add-show-season"
-                            disabled={customInfo.caughtUp}
-                            className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-3 py-2.5 focus:border-indigo-500 outline-none font-bold text-sm appearance-none cursor-pointer disabled:opacity-30 transition-all shadow-sm"
-                            value={customInfo.season}
-                            onChange={(e) =>
-                              setCustomInfo({
-                                ...customInfo,
-                                season: parseInt(e.target.value) || 0,
-                                episode: 0,
-                              })
-                            }
-                          >
-                            {sortSeasonsByAirDate(withoutSpecials(picked.seasons)).map((s: any) => (
-                              <option key={s.seasonNumber} value={s.seasonNumber}>
-                                {s.name || `Season ${s.seasonNumber}`}
-                                {s.airDate ? ` (${s.airDate.split("-")[0]})` : ""}
-                              </option>
-                            ))}
-                          </select>
-                        ) : (
-                          <input
-                            id="add-show-season"
-                            name="add-show-season"
-                            type="number"
-                            min="1"
-                            disabled={customInfo.caughtUp}
-                            className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-3 py-2.5 focus:border-indigo-500 outline-none font-bold text-center text-base sm:text-sm disabled:opacity-30 transition-all shadow-sm"
-                            value={customInfo.season || ""}
-                            placeholder="Season #"
-                            onChange={(e) =>
-                              setCustomInfo({
-                                ...customInfo,
-                                season: Math.max(1, parseInt(e.target.value) || 1),
-                              })
-                            }
-                          />
-                        )}
-                      </div>
-                      <div className="space-y-1">
-                        <label
-                          htmlFor="add-show-episode"
-                          className="text-[10px] uppercase font-bold text-zinc-400 px-1 tracking-widest"
-                        >
-                          Last Episode
-                        </label>
-                        {picked?.tmdbId ? (
-                          <div className="relative">
-                            <select
-                              id="add-show-episode"
-                              name="add-show-episode"
-                              disabled={loadingEpisodes || customInfo.caughtUp}
-                              className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-3 py-2.5 focus:border-indigo-500 outline-none font-bold text-sm appearance-none cursor-pointer disabled:opacity-30 transition-all shadow-sm"
-                              value={customInfo.episode}
-                              onChange={(e) =>
-                                setCustomInfo({
-                                  ...customInfo,
-                                  episode: parseInt(e.target.value) || 0,
-                                })
-                              }
-                            >
-                              <option value={0}>{loadingEpisodes ? "..." : "Not started"}</option>
-                              {episodes.map((e: any) => {
-                                const isFuture = e.airDate && !hasAiredByDate(e.airDate);
-                                return (
-                                  <option key={e.episodeNumber} value={e.episodeNumber}>
-                                    Ep {e.episodeNumber}
-                                    {isFuture ? ` — ${e.airDate}` : ""}
-                                  </option>
-                                );
-                              })}
-                            </select>
-                          </div>
-                        ) : (
-                          <input
-                            id="add-show-episode"
-                            name="add-show-episode"
-                            type="number"
-                            min="0"
-                            disabled={customInfo.caughtUp}
-                            className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-3 py-2.5 focus:border-indigo-500 outline-none font-bold text-center text-base sm:text-sm disabled:opacity-30 transition-all shadow-sm"
-                            value={customInfo.episode || ""}
-                            placeholder="Not started"
-                            onChange={(e) =>
-                              setCustomInfo({
-                                ...customInfo,
-                                episode: Math.max(0, parseInt(e.target.value) || 0),
-                              })
-                            }
-                          />
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between px-1 py-1">
-                      <div>
-                        <p className="text-xs font-black uppercase tracking-widest text-zinc-900 dark:text-zinc-100 leading-none">
-                          I'm Caught Up
-                        </p>
-                        <p className="text-[10px] font-bold text-zinc-400 leading-tight">
-                          Watching, waiting for new episodes
-                        </p>
-                      </div>
-                      <button
-                        onClick={() => {
-                          setCustomInfo({ ...customInfo, caughtUp: !customInfo.caughtUp });
-                        }}
-                        className={cn(
-                          "w-11 h-6 rounded-full transition-all relative flex items-center px-1 border-2",
-                          customInfo.caughtUp
-                            ? "bg-indigo-600 border-indigo-600"
-                            : "bg-zinc-100 dark:bg-zinc-800 border-zinc-200 dark:border-zinc-700",
-                        )}
-                      >
-                        <motion.div
-                          animate={{ x: customInfo.caughtUp ? 20 : 0 }}
-                          className="w-3.5 h-3.5 bg-white rounded-full shadow-sm"
-                        />
-                      </button>
-                    </div>
-                  </>
-                )}
-
-                <div className="space-y-1">
-                  <label
-                    htmlFor="add-show-recommended-by"
-                    className="text-[10px] uppercase font-bold text-zinc-400 px-1 tracking-widest"
-                  >
-                    Recommended by
-                  </label>
-                  <RecommendedByField
-                    id="add-show-recommended-by"
-                    value={recommenders}
-                    onChange={setRecommenders}
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label
-                    htmlFor="add-show-notes"
-                    className="text-[10px] uppercase font-bold text-zinc-400 px-1 tracking-widest"
-                  >
-                    Notes
-                  </label>
-                  <textarea
-                    id="add-show-notes"
-                    name="add-show-notes"
-                    placeholder="Why it's worth watching..."
-                    rows={2}
-                    value={notes}
-                    onChange={(e) => setNotes(e.target.value)}
-                    className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-3 py-2.5 focus:border-indigo-500 outline-none text-base sm:text-sm resize-none"
-                  />
-                </div>
-
-                <div className="flex gap-3 pt-1">
-                  <button
-                    onClick={handleCancelAction}
-                    className="px-4 text-xs font-black uppercase tracking-widest text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors"
-                  >
-                    Back
-                  </button>
-                  <button
-                    onClick={() => void handleSave(false)}
-                    disabled={loading || (step === "manual" && !customInfo.title)}
-                    className="flex-1 bg-indigo-600 text-white py-3.5 rounded-2xl font-black uppercase tracking-widest shadow-xl shadow-indigo-100 dark:shadow-none hover:bg-indigo-700 active:scale-[0.98] transition-all disabled:opacity-30 flex items-center justify-center gap-2"
-                  >
-                    {loading && <Loader2 size={16} className="animate-spin" />}
-                    {isMovie || !started ? "Want to Watch" : "Add to Watching"}
-                  </button>
-                </div>
-                {!isMovie && !started && (
-                  <button
-                    onClick={() => void handleSave(true)}
-                    disabled={loading || (step === "manual" && !customInfo.title)}
-                    className="w-full py-2 rounded-2xl text-xs font-black uppercase tracking-widest text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 transition-colors disabled:opacity-30"
-                  >
-                    Start Watching
-                  </button>
-                )}
               </div>
-            )}
+              <MediaTypeChoice
+                value={customInfo.mediaType}
+                onChange={(value) => setCustomInfo({ ...customInfo, mediaType: value })}
+              />
+              {!isMovie && (
+                <ServicePicker
+                  value={customInfo.service}
+                  onChange={(val) => setCustomInfo({ ...customInfo, service: val })}
+                />
+              )}
+            </div>
+          )}
+
+          {!isMovie && (
+            <>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label
+                    htmlFor="add-show-season"
+                    className="text-[10px] uppercase font-bold text-zinc-400 px-1 tracking-widest"
+                  >
+                    Season
+                  </label>
+                  {picked?.tmdbId && withoutSpecials(picked.seasons).length > 0 ? (
+                    <select
+                      id="add-show-season"
+                      name="add-show-season"
+                      disabled={customInfo.caughtUp}
+                      className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-3 py-2.5 focus:border-indigo-500 outline-none font-bold text-sm appearance-none cursor-pointer disabled:opacity-30 transition-all shadow-sm"
+                      value={customInfo.season}
+                      onChange={(e) =>
+                        setCustomInfo({
+                          ...customInfo,
+                          season: parseInt(e.target.value) || 0,
+                          episode: 0,
+                        })
+                      }
+                    >
+                      {sortSeasonsByAirDate(withoutSpecials(picked.seasons)).map((s: any) => (
+                        <option key={s.seasonNumber} value={s.seasonNumber}>
+                          {s.name || `Season ${s.seasonNumber}`}
+                          {s.airDate ? ` (${s.airDate.split("-")[0]})` : ""}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      id="add-show-season"
+                      name="add-show-season"
+                      type="number"
+                      min="1"
+                      disabled={customInfo.caughtUp}
+                      className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-3 py-2.5 focus:border-indigo-500 outline-none font-bold text-center text-base sm:text-sm disabled:opacity-30 transition-all shadow-sm"
+                      value={customInfo.season || ""}
+                      placeholder="Season #"
+                      onChange={(e) =>
+                        setCustomInfo({
+                          ...customInfo,
+                          season: Math.max(1, parseInt(e.target.value) || 1),
+                        })
+                      }
+                    />
+                  )}
+                </div>
+                <div className="space-y-1">
+                  <label
+                    htmlFor="add-show-episode"
+                    className="text-[10px] uppercase font-bold text-zinc-400 px-1 tracking-widest"
+                  >
+                    Last Episode
+                  </label>
+                  {picked?.tmdbId ? (
+                    <div className="relative">
+                      <select
+                        id="add-show-episode"
+                        name="add-show-episode"
+                        disabled={loadingEpisodes || customInfo.caughtUp}
+                        className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-3 py-2.5 focus:border-indigo-500 outline-none font-bold text-sm appearance-none cursor-pointer disabled:opacity-30 transition-all shadow-sm"
+                        value={customInfo.episode}
+                        onChange={(e) =>
+                          setCustomInfo({
+                            ...customInfo,
+                            episode: parseInt(e.target.value) || 0,
+                          })
+                        }
+                      >
+                        <option value={0}>{loadingEpisodes ? "..." : "Not started"}</option>
+                        {episodes.map((e: any) => {
+                          const isFuture = e.airDate && !hasAiredByDate(e.airDate);
+                          return (
+                            <option key={e.episodeNumber} value={e.episodeNumber}>
+                              Ep {e.episodeNumber}
+                              {isFuture ? ` — ${e.airDate}` : ""}
+                            </option>
+                          );
+                        })}
+                      </select>
+                    </div>
+                  ) : (
+                    <input
+                      id="add-show-episode"
+                      name="add-show-episode"
+                      type="number"
+                      min="0"
+                      disabled={customInfo.caughtUp}
+                      className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-3 py-2.5 focus:border-indigo-500 outline-none font-bold text-center text-base sm:text-sm disabled:opacity-30 transition-all shadow-sm"
+                      value={customInfo.episode || ""}
+                      placeholder="Not started"
+                      onChange={(e) =>
+                        setCustomInfo({
+                          ...customInfo,
+                          episode: Math.max(0, parseInt(e.target.value) || 0),
+                        })
+                      }
+                    />
+                  )}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between px-1 py-1">
+                <div>
+                  <p className="text-xs font-black uppercase tracking-widest text-zinc-900 dark:text-zinc-100 leading-none">
+                    I'm Caught Up
+                  </p>
+                  <p className="text-[10px] font-bold text-zinc-400 leading-tight">
+                    Watching, waiting for new episodes
+                  </p>
+                </div>
+                <button
+                  onClick={() => {
+                    setCustomInfo({ ...customInfo, caughtUp: !customInfo.caughtUp });
+                  }}
+                  className={cn(
+                    "w-11 h-6 rounded-full transition-all relative flex items-center px-1 border-2",
+                    customInfo.caughtUp
+                      ? "bg-indigo-600 border-indigo-600"
+                      : "bg-zinc-100 dark:bg-zinc-800 border-zinc-200 dark:border-zinc-700",
+                  )}
+                >
+                  <motion.div
+                    animate={{ x: customInfo.caughtUp ? 20 : 0 }}
+                    className="w-3.5 h-3.5 bg-white rounded-full shadow-sm"
+                  />
+                </button>
+              </div>
+            </>
+          )}
+
+          <div className="space-y-1">
+            <label
+              htmlFor="add-show-recommended-by"
+              className="text-[10px] uppercase font-bold text-zinc-400 px-1 tracking-widest"
+            >
+              Recommended by
+            </label>
+            <RecommendedByField
+              id="add-show-recommended-by"
+              value={recommenders}
+              onChange={setRecommenders}
+            />
           </div>
+
+          <div className="space-y-1">
+            <label
+              htmlFor="add-show-notes"
+              className="text-[10px] uppercase font-bold text-zinc-400 px-1 tracking-widest"
+            >
+              Notes
+            </label>
+            <textarea
+              id="add-show-notes"
+              name="add-show-notes"
+              placeholder="Why it's worth watching..."
+              rows={2}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-3 py-2.5 focus:border-indigo-500 outline-none text-base sm:text-sm resize-none"
+            />
+          </div>
+
+          <div className="flex gap-3 pt-1">
+            <button
+              onClick={handleCancelAction}
+              className="px-4 text-xs font-black uppercase tracking-widest text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors"
+            >
+              Back
+            </button>
+            <button
+              onClick={() => void handleSave(false)}
+              disabled={loading || (step === "manual" && !customInfo.title)}
+              className="flex-1 bg-indigo-600 text-white py-3.5 rounded-2xl font-black uppercase tracking-widest shadow-xl shadow-indigo-100 dark:shadow-none hover:bg-indigo-700 active:scale-[0.98] transition-all disabled:opacity-30 flex items-center justify-center gap-2"
+            >
+              {loading && <Loader2 size={16} className="animate-spin" />}
+              {isMovie || !started ? "Want to Watch" : "Add to Watching"}
+            </button>
+          </div>
+          {!isMovie && !started && (
+            <button
+              onClick={() => void handleSave(true)}
+              disabled={loading || (step === "manual" && !customInfo.title)}
+              className="w-full py-2 rounded-2xl text-xs font-black uppercase tracking-widest text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 transition-colors disabled:opacity-30"
+            >
+              Start Watching
+            </button>
+          )}
         </div>
-      </motion.div>
-    </div>
+      )}
+    </Dialog>
   );
 }

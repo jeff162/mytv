@@ -3,7 +3,8 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 import React, { useState, useEffect, useMemo } from "react";
-import { motion, AnimatePresence } from "motion/react";
+import { motion } from "motion/react";
+import Dialog from "./Dialog";
 import { X, Send, Check, Copy, Share2, User, Users, ChevronLeft } from "lucide-react";
 import { api, ServerUnreachableError } from "../lib/api";
 import NeedsServer from "./NeedsServer";
@@ -287,364 +288,360 @@ export const ShareModal = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-      <motion.div
-        initial={{ y: "100%", opacity: 0 }}
-        animate={{ y: 0, opacity: 1 }}
-        exit={{ y: "100%", opacity: 0 }}
-        className="w-full max-w-lg bg-white dark:bg-zinc-900 rounded-t-3xl sm:rounded-3xl shadow-2xl border border-zinc-200 dark:border-zinc-800 h-[85vh] sm:h-auto max-h-[85vh] flex flex-col overflow-hidden"
-      >
-        <div className="p-5 flex flex-col min-h-0 overflow-hidden">
-          <header className="flex justify-between items-center mb-6 shrink-0">
-            <div className="flex items-center gap-3 min-w-0">
-              {(step !== "pick" || onBack) && (
+    <Dialog width="lg" labelledBy="share-title" bodyScrolls={false}>
+      <div className="p-5 flex flex-col min-h-0 overflow-hidden">
+        <header className="flex justify-between items-center mb-6 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            {(step !== "pick" || onBack) && (
+              <button
+                onClick={goBack}
+                className="p-1 -ml-1 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-full transition-colors text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
+                title="Back"
+              >
+                <ChevronLeft size={20} />
+              </button>
+            )}
+            <div className="min-w-0">
+              <h2
+                id="share-title"
+                className="text-xl font-black text-zinc-900 dark:text-zinc-100 uppercase tracking-widest leading-none"
+              >
+                {step === "friends" ? "Tag Friends" : "Share Titles"}
+              </h2>
+              <p className="text-[10px] text-zinc-500 font-bold uppercase tracking-tighter mt-1">
+                {step === "friends"
+                  ? "Optional — to avoid repeats"
+                  : "Send your favorites to a friend"}
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={onClose}
+            className="p-2 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-full transition-colors"
+          >
+            <X size={20} className="text-zinc-400" />
+          </button>
+        </header>
+
+        {step === "pick" && (
+          <div className="flex gap-2 mb-6 shrink-0">
+            <button
+              onClick={() => setShareMode("external")}
+              className={cn(
+                "flex-1 py-2 px-4 rounded-xl font-bold text-sm transition-colors",
+                shareMode === "external"
+                  ? "bg-indigo-600 text-white"
+                  : "bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400",
+              )}
+            >
+              Friends
+            </button>
+            <button
+              onClick={() => setShareMode("local")}
+              className={cn(
+                "flex-1 py-2 px-4 rounded-xl font-bold text-sm transition-colors",
+                shareMode === "local"
+                  ? "bg-indigo-600 text-white"
+                  : "bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400",
+              )}
+            >
+              Household
+            </button>
+          </div>
+        )}
+
+        {/* Both kinds of share are made on the server, so offline the chosen
+              tab says so instead of offering choices it can't finish. Keyed
+              by tab, so picking a tab checks the connection again. */}
+        <NeedsServer
+          key={shareMode}
+          active={step === "pick"}
+          action={shareMode === "local" ? "share with household profiles" : "make a share code"}
+        >
+          {/* Household recipients sit above the show list, so they stay in view
+              however many shows are listed. */}
+          {step === "pick" && shareMode === "local" && (
+            <section className="mb-6 shrink-0">
+              <label className="text-[10px] font-black text-zinc-400 uppercase tracking-widest flex items-center gap-2 mb-3">
+                <User size={12} />
+                Send To ({selectedProfiles.length})
+              </label>
+              {localProfiles.length === 0 ? (
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                  No other household profiles are available to share with.
+                </p>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {localProfiles.map((profile) => {
+                    const isSelected = selectedProfiles.includes(profile.id);
+                    return (
+                      <button
+                        key={profile.id}
+                        onClick={() => toggleIn(setSelectedProfiles, profile.id)}
+                        aria-pressed={isSelected}
+                        className={cn(
+                          "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-bold transition-all active:scale-95",
+                          isSelected
+                            ? "bg-indigo-600 text-white shadow-sm"
+                            : "bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700",
+                        )}
+                      >
+                        {isSelected ? <Check size={12} /> : <User size={12} />}
+                        {profileDisplayLabel(
+                          profile,
+                          activeProfile ? [...localProfiles, activeProfile] : localProfiles,
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* Above the scrolling list, so the count and the Suggestions only switch
+              stay in view as the user picks. */}
+          {step === "pick" && (
+            <div className="flex justify-between items-center mb-3 shrink-0">
+              <label className="text-[10px] font-black text-zinc-400 uppercase tracking-widest flex items-center gap-2">
+                <Share2 size={12} />
+                Select Titles ({selectedShows.length})
+              </label>
+              {offerSuggestionsOnly && (
                 <button
-                  onClick={goBack}
-                  className="p-1 -ml-1 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-full transition-colors text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
-                  title="Back"
+                  type="button"
+                  role="switch"
+                  aria-checked={suggestionsOnlyOn}
+                  onClick={() => setSuggestionsOnly(!suggestionsOnlyOn)}
+                  className="flex items-center gap-2 text-[10px] font-black text-zinc-400 uppercase tracking-widest"
                 >
-                  <ChevronLeft size={20} />
+                  Suggestions only
+                  <span
+                    className={cn(
+                      "w-8 h-5 shrink-0 rounded-full transition-all relative flex items-center px-0.5 border-2",
+                      suggestionsOnlyOn
+                        ? "bg-indigo-600 border-indigo-600"
+                        : "bg-zinc-100 dark:bg-zinc-800 border-zinc-200 dark:border-zinc-700",
+                    )}
+                  >
+                    <motion.span
+                      animate={{ x: suggestionsOnlyOn ? 12 : 0 }}
+                      className="w-3 h-3 bg-white rounded-full shadow-sm"
+                    />
+                  </span>
                 </button>
               )}
-              <div className="min-w-0">
-                <h2 className="text-xl font-black text-zinc-900 dark:text-zinc-100 uppercase tracking-widest leading-none">
-                  {step === "friends" ? "Tag Friends" : "Share Titles"}
-                </h2>
-                <p className="text-[10px] text-zinc-500 font-bold uppercase tracking-tighter mt-1">
-                  {step === "friends"
-                    ? "Optional — to avoid repeats"
-                    : "Send your favorites to a friend"}
-                </p>
-              </div>
-            </div>
-            <button
-              onClick={onClose}
-              className="p-2 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-full transition-colors"
-            >
-              <X size={20} className="text-zinc-400" />
-            </button>
-          </header>
-
-          {step === "pick" && (
-            <div className="flex gap-2 mb-6 shrink-0">
-              <button
-                onClick={() => setShareMode("external")}
-                className={cn(
-                  "flex-1 py-2 px-4 rounded-xl font-bold text-sm transition-colors",
-                  shareMode === "external"
-                    ? "bg-indigo-600 text-white"
-                    : "bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400",
-                )}
-              >
-                Friends
-              </button>
-              <button
-                onClick={() => setShareMode("local")}
-                className={cn(
-                  "flex-1 py-2 px-4 rounded-xl font-bold text-sm transition-colors",
-                  shareMode === "local"
-                    ? "bg-indigo-600 text-white"
-                    : "bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400",
-                )}
-              >
-                Household
-              </button>
             </div>
           )}
 
-          {/* Both kinds of share are made on the server, so offline the chosen
-              tab says so instead of offering choices it can't finish. Keyed
-              by tab, so picking a tab checks the connection again. */}
-          <NeedsServer
-            key={shareMode}
-            active={step === "pick"}
-            action={shareMode === "local" ? "share with household profiles" : "make a share code"}
-          >
-            {/* Household recipients sit above the show list, so they stay in view
-              however many shows are listed. */}
-            {step === "pick" && shareMode === "local" && (
-              <section className="mb-6 shrink-0">
-                <label className="text-[10px] font-black text-zinc-400 uppercase tracking-widest flex items-center gap-2 mb-3">
-                  <User size={12} />
-                  Send To ({selectedProfiles.length})
-                </label>
-                {localProfiles.length === 0 ? (
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                    No other household profiles are available to share with.
-                  </p>
-                ) : (
-                  <div className="flex flex-wrap gap-2">
-                    {localProfiles.map((profile) => {
-                      const isSelected = selectedProfiles.includes(profile.id);
-                      return (
-                        <button
-                          key={profile.id}
-                          onClick={() => toggleIn(setSelectedProfiles, profile.id)}
-                          aria-pressed={isSelected}
-                          className={cn(
-                            "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-bold transition-all active:scale-95",
-                            isSelected
-                              ? "bg-indigo-600 text-white shadow-sm"
-                              : "bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700",
-                          )}
-                        >
-                          {isSelected ? <Check size={12} /> : <User size={12} />}
-                          {profileDisplayLabel(
-                            profile,
-                            activeProfile ? [...localProfiles, activeProfile] : localProfiles,
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </section>
-            )}
-
-            {/* Above the scrolling list, so the count and the Suggestions only switch
-              stay in view as the user picks. */}
-            {step === "pick" && (
-              <div className="flex justify-between items-center mb-3 shrink-0">
-                <label className="text-[10px] font-black text-zinc-400 uppercase tracking-widest flex items-center gap-2">
-                  <Share2 size={12} />
-                  Select Titles ({selectedShows.length})
-                </label>
-                {offerSuggestionsOnly && (
+          <div className="flex-1 overflow-y-auto min-h-0 pr-1">
+            {step === "pick" ? (
+              <div className="space-y-2 min-h-[50vh]">
+                {listedShows.map((s) => (
                   <button
-                    type="button"
-                    role="switch"
-                    aria-checked={suggestionsOnlyOn}
-                    onClick={() => setSuggestionsOnly(!suggestionsOnlyOn)}
-                    className="flex items-center gap-2 text-[10px] font-black text-zinc-400 uppercase tracking-widest"
-                  >
-                    Suggestions only
-                    <span
-                      className={cn(
-                        "w-8 h-5 shrink-0 rounded-full transition-all relative flex items-center px-0.5 border-2",
-                        suggestionsOnlyOn
-                          ? "bg-indigo-600 border-indigo-600"
-                          : "bg-zinc-100 dark:bg-zinc-800 border-zinc-200 dark:border-zinc-700",
-                      )}
-                    >
-                      <motion.span
-                        animate={{ x: suggestionsOnlyOn ? 12 : 0 }}
-                        className="w-3 h-3 bg-white rounded-full shadow-sm"
-                      />
-                    </span>
-                  </button>
-                )}
-              </div>
-            )}
-
-            <div className="flex-1 overflow-y-auto min-h-0 pr-1">
-              {step === "pick" ? (
-                <div className="space-y-2 min-h-[50vh]">
-                  {listedShows.map((s) => (
-                    <button
-                      key={s.id}
-                      onClick={() => toggleShow(s.id)}
-                      className={cn(
-                        "w-full flex items-center gap-3 p-2 rounded-2xl border transition-all text-left group",
-                        selectedShows.includes(s.id)
-                          ? "bg-indigo-50 border-indigo-200 dark:bg-indigo-950/20 dark:border-indigo-900/50"
-                          : "bg-white border-zinc-100 dark:bg-zinc-800/40 dark:border-zinc-700/50",
-                      )}
-                    >
-                      <div className="w-10 h-14 bg-zinc-100 dark:bg-zinc-700 rounded-lg overflow-hidden shrink-0 relative">
-                        <PosterImage url={s.posterUrl} className="w-full h-full object-cover" />
-                        <div
-                          className={cn(
-                            "absolute inset-0 flex items-center justify-center transition-opacity",
-                            selectedShows.includes(s.id)
-                              ? "bg-indigo-600/80 opacity-100"
-                              : "opacity-0",
-                          )}
-                        >
-                          <Check size={20} className="text-white" strokeWidth={4} />
-                        </div>
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <p
-                          className={cn(
-                            "font-bold text-sm truncate",
-                            selectedShows.includes(s.id)
-                              ? "text-indigo-700 dark:text-indigo-300"
-                              : "text-zinc-900 dark:text-zinc-100",
-                          )}
-                        >
-                          {s.title}
-                        </p>
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <MediaTypeBadge mediaType={s.mediaType} />
-                          <p className="text-[10px] text-zinc-400 font-black uppercase tracking-widest truncate">
-                            {getDisplaySourceName(s.service, sources)}
-                          </p>
-                        </div>
-                        {shareMode === "local" && alreadyHas[s.id]?.length > 0 && (
-                          <p className="text-[11px] text-amber-600 dark:text-amber-500 font-bold truncate">
-                            {alreadyHasLabel(alreadyHas[s.id].map(profileLabel))}
-                          </p>
-                        )}
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              ) : step === "friends" ? (
-                <div className="flex flex-col h-full min-h-[40vh]">
-                  <div className="mb-4 shrink-0">
-                    <label className="text-[10px] font-black text-zinc-400 uppercase tracking-widest flex items-center gap-2 mb-2">
-                      <Users size={12} />
-                      Tag Friends ({taggedFriends.length}/{contacts.length})
-                    </label>
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
-                      Tap the friends you're sending this to, and MyTV will remember what each one
-                      got and warn you before you send them the same titles again. The code is the
-                      same either way.
-                    </p>
-                  </div>
-                  {friendSummaries.length > 0 && (
-                    <ul className="mb-4 shrink-0 space-y-1">
-                      {friendSummaries.map((summary) => (
-                        <li
-                          key={summary.id}
-                          className={cn(
-                            "text-xs font-bold",
-                            summary.allRepeats
-                              ? "text-amber-600 dark:text-amber-500"
-                              : "text-zinc-500 dark:text-zinc-400",
-                          )}
-                        >
-                          {summary.text}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  <div className="flex flex-wrap gap-2 overflow-y-auto pr-1 flex-1 content-start">
-                    {contacts.map((contact) => {
-                      const isSelected = taggedFriends.includes(contact.id);
-                      return (
-                        <button
-                          key={contact.id}
-                          onClick={() => toggleIn(setTaggedFriends, contact.id)}
-                          aria-pressed={isSelected}
-                          className={cn(
-                            "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-bold transition-all active:scale-95",
-                            isSelected
-                              ? "bg-indigo-600 text-white shadow-sm"
-                              : "bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700",
-                          )}
-                        >
-                          {isSelected ? <Check size={12} /> : <User size={12} />}
-                          {contact.name}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              ) : (
-                <div className="flex flex-col items-center justify-center py-4 text-center">
-                  <div className="flex items-center gap-3 mb-2">
-                    <div className="w-8 h-8 bg-green-100 dark:bg-green-950/30 text-green-600 rounded-full flex items-center justify-center shrink-0">
-                      <Check size={16} strokeWidth={3} />
-                    </div>
-                    <h3 className="text-lg font-black text-zinc-900 dark:text-zinc-100 uppercase tracking-widest">
-                      Bundle Ready
-                    </h3>
-                  </div>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400 mb-6 max-w-xs">
-                    Copy the message and send it with your favorite messaging app. Your friend opens
-                    it with Import in MyTV.
-                  </p>
-
-                  {/* What the code holds, with posters, from the bundle the server built. */}
-                  <div className="w-full bg-zinc-50 dark:bg-zinc-800 p-4 rounded-2xl border border-zinc-200 dark:border-zinc-700 mb-6 text-left">
-                    {bundle && (
-                      <>
-                        <p className="text-[10px] font-black text-zinc-400 uppercase tracking-widest flex items-center gap-2 mb-3">
-                          <Share2 size={12} />
-                          From {bundle.senderName} · {bundle.shows.length}{" "}
-                          {bundle.shows.length === 1 ? "Title" : "Titles"}
-                        </p>
-                        <ul className="space-y-2 mb-4">
-                          {bundle.shows.map((show, index) => (
-                            <li
-                              key={`${show.tmdbId ?? show.title}-${index}`}
-                              className="flex items-center gap-3"
-                            >
-                              <div className="w-10 h-14 bg-zinc-100 dark:bg-zinc-700 rounded-lg overflow-hidden shrink-0">
-                                <PosterImage
-                                  url={show.posterUrl}
-                                  className="w-full h-full object-cover"
-                                />
-                              </div>
-                              <div className="flex-1 min-w-0">
-                                <p className="font-bold text-sm truncate text-zinc-900 dark:text-zinc-100">
-                                  {show.title}
-                                </p>
-                                <div className="flex items-center gap-1.5 min-w-0">
-                                  <MediaTypeBadge mediaType={show.mediaType ?? "tv"} />
-                                  {show.service && (
-                                    <p className="text-[10px] text-zinc-400 font-black uppercase tracking-widest truncate">
-                                      {show.service}
-                                    </p>
-                                  )}
-                                </div>
-                              </div>
-                            </li>
-                          ))}
-                        </ul>
-                      </>
+                    key={s.id}
+                    onClick={() => toggleShow(s.id)}
+                    className={cn(
+                      "w-full flex items-center gap-3 p-2 rounded-2xl border transition-all text-left group",
+                      selectedShows.includes(s.id)
+                        ? "bg-indigo-50 border-indigo-200 dark:bg-indigo-950/20 dark:border-indigo-900/50"
+                        : "bg-white border-zinc-100 dark:bg-zinc-800/40 dark:border-zinc-700/50",
                     )}
-                    <button
-                      onClick={copyToClipboard}
-                      className="w-full py-3 bg-white dark:bg-zinc-700 rounded-xl border border-zinc-200 dark:border-zinc-600 text-xs font-black uppercase tracking-widest flex items-center justify-center gap-2 hover:bg-zinc-100 transition-colors"
-                    >
-                      {copied ? <Check size={14} className="text-green-600" /> : <Copy size={14} />}
-                      {copied ? "Copied" : "Copy Full Message"}
-                    </button>
-                  </div>
-
-                  <button
-                    onClick={onClose}
-                    className="text-xs font-black text-zinc-400 uppercase tracking-[0.2em] hover:text-zinc-600"
                   >
-                    Done
+                    <div className="w-10 h-14 bg-zinc-100 dark:bg-zinc-700 rounded-lg overflow-hidden shrink-0 relative">
+                      <PosterImage url={s.posterUrl} className="w-full h-full object-cover" />
+                      <div
+                        className={cn(
+                          "absolute inset-0 flex items-center justify-center transition-opacity",
+                          selectedShows.includes(s.id)
+                            ? "bg-indigo-600/80 opacity-100"
+                            : "opacity-0",
+                        )}
+                      >
+                        <Check size={20} className="text-white" strokeWidth={4} />
+                      </div>
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p
+                        className={cn(
+                          "font-bold text-sm truncate",
+                          selectedShows.includes(s.id)
+                            ? "text-indigo-700 dark:text-indigo-300"
+                            : "text-zinc-900 dark:text-zinc-100",
+                        )}
+                      >
+                        {s.title}
+                      </p>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <MediaTypeBadge mediaType={s.mediaType} />
+                        <p className="text-[10px] text-zinc-400 font-black uppercase tracking-widest truncate">
+                          {getDisplaySourceName(s.service, sources)}
+                        </p>
+                      </div>
+                      {shareMode === "local" && alreadyHas[s.id]?.length > 0 && (
+                        <p className="text-[11px] text-amber-600 dark:text-amber-500 font-bold truncate">
+                          {alreadyHasLabel(alreadyHas[s.id].map(profileLabel))}
+                        </p>
+                      )}
+                    </div>
                   </button>
+                ))}
+              </div>
+            ) : step === "friends" ? (
+              <div className="flex flex-col h-full min-h-[40vh]">
+                <div className="mb-4 shrink-0">
+                  <label className="text-[10px] font-black text-zinc-400 uppercase tracking-widest flex items-center gap-2 mb-2">
+                    <Users size={12} />
+                    Tag Friends ({taggedFriends.length}/{contacts.length})
+                  </label>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
+                    Tap the friends you're sending this to, and MyTV will remember what each one got
+                    and warn you before you send them the same titles again. The code is the same
+                    either way.
+                  </p>
                 </div>
-              )}
-            </div>
+                {friendSummaries.length > 0 && (
+                  <ul className="mb-4 shrink-0 space-y-1">
+                    {friendSummaries.map((summary) => (
+                      <li
+                        key={summary.id}
+                        className={cn(
+                          "text-xs font-bold",
+                          summary.allRepeats
+                            ? "text-amber-600 dark:text-amber-500"
+                            : "text-zinc-500 dark:text-zinc-400",
+                        )}
+                      >
+                        {summary.text}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <div className="flex flex-wrap gap-2 overflow-y-auto pr-1 flex-1 content-start">
+                  {contacts.map((contact) => {
+                    const isSelected = taggedFriends.includes(contact.id);
+                    return (
+                      <button
+                        key={contact.id}
+                        onClick={() => toggleIn(setTaggedFriends, contact.id)}
+                        aria-pressed={isSelected}
+                        className={cn(
+                          "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-bold transition-all active:scale-95",
+                          isSelected
+                            ? "bg-indigo-600 text-white shadow-sm"
+                            : "bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700",
+                        )}
+                      >
+                        {isSelected ? <Check size={12} /> : <User size={12} />}
+                        {contact.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-col items-center justify-center py-4 text-center">
+                <div className="flex items-center gap-3 mb-2">
+                  <div className="w-8 h-8 bg-green-100 dark:bg-green-950/30 text-green-600 rounded-full flex items-center justify-center shrink-0">
+                    <Check size={16} strokeWidth={3} />
+                  </div>
+                  <h3 className="text-lg font-black text-zinc-900 dark:text-zinc-100 uppercase tracking-widest">
+                    Bundle Ready
+                  </h3>
+                </div>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 mb-6 max-w-xs">
+                  Copy the message and send it with your favorite messaging app. Your friend opens
+                  it with Import in MyTV.
+                </p>
 
-            {(step === "pick" || step === "friends") && (
-              <footer className="pt-6 shrink-0">
-                <button
-                  disabled={
-                    loading ||
-                    selectedShows.length === 0 ||
-                    (step === "pick" && shareMode === "local" && selectedProfiles.length === 0)
-                  }
-                  onClick={handleShare}
-                  className="w-full py-4 bg-indigo-600 text-white rounded-2xl font-black uppercase tracking-widest flex items-center justify-center gap-2 disabled:opacity-50 hover:bg-indigo-700 transition-all shadow-xl shadow-indigo-500/30"
-                >
-                  {loading ? (
-                    "Sending..."
-                  ) : (
+                {/* What the code holds, with posters, from the bundle the server built. */}
+                <div className="w-full bg-zinc-50 dark:bg-zinc-800 p-4 rounded-2xl border border-zinc-200 dark:border-zinc-700 mb-6 text-left">
+                  {bundle && (
                     <>
-                      <Send size={18} />
-                      {step === "friends"
-                        ? taggedFriends.length > 0
-                          ? `${anyAllRepeats ? "Send Anyway" : "Send"} (Tag ${taggedFriends.length})`
-                          : "Send Without Tagging"
-                        : shareMode === "local"
-                          ? `Share Locally (${selectedShows.length} ${selectedShows.length === 1 ? "Title" : "Titles"})`
-                          : `Send to Friends (${selectedShows.length} ${selectedShows.length === 1 ? "Title" : "Titles"})`}
+                      <p className="text-[10px] font-black text-zinc-400 uppercase tracking-widest flex items-center gap-2 mb-3">
+                        <Share2 size={12} />
+                        From {bundle.senderName} · {bundle.shows.length}{" "}
+                        {bundle.shows.length === 1 ? "Title" : "Titles"}
+                      </p>
+                      <ul className="space-y-2 mb-4">
+                        {bundle.shows.map((show, index) => (
+                          <li
+                            key={`${show.tmdbId ?? show.title}-${index}`}
+                            className="flex items-center gap-3"
+                          >
+                            <div className="w-10 h-14 bg-zinc-100 dark:bg-zinc-700 rounded-lg overflow-hidden shrink-0">
+                              <PosterImage
+                                url={show.posterUrl}
+                                className="w-full h-full object-cover"
+                              />
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <p className="font-bold text-sm truncate text-zinc-900 dark:text-zinc-100">
+                                {show.title}
+                              </p>
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <MediaTypeBadge mediaType={show.mediaType ?? "tv"} />
+                                {show.service && (
+                                  <p className="text-[10px] text-zinc-400 font-black uppercase tracking-widest truncate">
+                                    {show.service}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
                     </>
                   )}
+                  <button
+                    onClick={copyToClipboard}
+                    className="w-full py-3 bg-white dark:bg-zinc-700 rounded-xl border border-zinc-200 dark:border-zinc-600 text-xs font-black uppercase tracking-widest flex items-center justify-center gap-2 hover:bg-zinc-100 transition-colors"
+                  >
+                    {copied ? <Check size={14} className="text-green-600" /> : <Copy size={14} />}
+                    {copied ? "Copied" : "Copy Full Message"}
+                  </button>
+                </div>
+
+                <button
+                  onClick={onClose}
+                  className="text-xs font-black text-zinc-400 uppercase tracking-[0.2em] hover:text-zinc-600"
+                >
+                  Done
                 </button>
-              </footer>
+              </div>
             )}
-          </NeedsServer>
-        </div>
-      </motion.div>
-    </div>
+          </div>
+
+          {(step === "pick" || step === "friends") && (
+            <footer className="pt-6 shrink-0">
+              <button
+                disabled={
+                  loading ||
+                  selectedShows.length === 0 ||
+                  (step === "pick" && shareMode === "local" && selectedProfiles.length === 0)
+                }
+                onClick={handleShare}
+                className="w-full py-4 bg-indigo-600 text-white rounded-2xl font-black uppercase tracking-widest flex items-center justify-center gap-2 disabled:opacity-50 hover:bg-indigo-700 transition-all shadow-xl shadow-indigo-500/30"
+              >
+                {loading ? (
+                  "Sending..."
+                ) : (
+                  <>
+                    <Send size={18} />
+                    {step === "friends"
+                      ? taggedFriends.length > 0
+                        ? `${anyAllRepeats ? "Send Anyway" : "Send"} (Tag ${taggedFriends.length})`
+                        : "Send Without Tagging"
+                      : shareMode === "local"
+                        ? `Share Locally (${selectedShows.length} ${selectedShows.length === 1 ? "Title" : "Titles"})`
+                        : `Send to Friends (${selectedShows.length} ${selectedShows.length === 1 ? "Title" : "Titles"})`}
+                  </>
+                )}
+              </button>
+            </footer>
+          )}
+        </NeedsServer>
+      </div>
+    </Dialog>
   );
 };

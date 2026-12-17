@@ -29,12 +29,14 @@ import { motion, AnimatePresence } from "motion/react";
 import { cn, getRecommendationDetails, parseTmdbData, todayCalendarDate } from "../lib/utils";
 import { ContactSheet } from "./ContactSheet";
 import { ShareModal } from "./ShareModal";
-import Portal from "./Portal";
 import ProfileButton from "./ProfileButton";
 import PageHeader from "./PageHeader";
+import TapTwiceDeleteButton from "./TapTwiceDeleteButton";
+import Dialog from "./Dialog";
 import { FilterEmptyState, PageFilterButton } from "./PageFilter";
 import { filterRecommendations } from "../lib/pageFilter";
 import { usePageFilter } from "../lib/usePageFilter";
+import { useTapTwice } from "../lib/useTapTwice";
 import { addFriendRefusal } from "../lib/friendCheck";
 import { importPreviewParts, joinPhrases, parseImportBundle } from "../lib/bundleUtils";
 import {
@@ -115,46 +117,37 @@ function ServiceChoiceModal({
   onDone: (service: string | null) => void;
 }) {
   return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      onClick={() => onDone(null)}
-      className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-4 pb-24 sm:pb-4 bg-zinc-900/40 backdrop-blur-sm"
-    >
-      <motion.div
-        initial={{ y: "100%", opacity: 0 }}
-        animate={{ y: 0, opacity: 1 }}
-        exit={{ y: "100%", opacity: 0 }}
-        onClick={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-label={`Where will you watch ${title}?`}
-        className="bg-white dark:bg-zinc-900 w-full max-w-sm rounded-3xl p-6 shadow-2xl relative max-h-[85vh] flex flex-col overflow-hidden"
-      >
-        <button
-          onClick={() => onDone(null)}
-          aria-label="Close"
-          className="absolute top-4 right-4 p-2 text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors"
-        >
-          <X size={20} />
-        </button>
-        <h2 className="text-lg font-bold text-zinc-900 dark:text-zinc-100 italic tracking-tight pr-10">
-          Where will you watch it?
-        </h2>
-        <p className="text-xs text-zinc-500 mb-4 truncate pr-10">{title}</p>
-        <div className="flex-1 overflow-y-auto min-h-0 space-y-2">
-          {options.map((name) => (
-            <button
-              key={name}
-              onClick={() => onDone(name)}
-              className="w-full text-left p-3 rounded-xl border border-zinc-100 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800/50 font-bold text-sm text-zinc-900 dark:text-zinc-100 transition-colors"
-            >
-              {sourceLabel(name, sources)}
-            </button>
-          ))}
+    <Dialog
+      width="sm"
+      label={`Where will you watch ${title}?`}
+      onDismiss={() => onDone(null)}
+      bodyClassName="px-6 pb-6 space-y-2"
+      header={
+        <div className="px-6 pt-6">
+          <button
+            onClick={() => onDone(null)}
+            aria-label="Close"
+            className="absolute top-4 right-4 p-2 text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors"
+          >
+            <X size={20} />
+          </button>
+          <h2 className="text-lg font-bold text-zinc-900 dark:text-zinc-100 italic tracking-tight pr-10">
+            Where will you watch it?
+          </h2>
+          <p className="text-xs text-zinc-500 mb-4 truncate pr-10">{title}</p>
         </div>
-      </motion.div>
-    </motion.div>
+      }
+    >
+      {options.map((name) => (
+        <button
+          key={name}
+          onClick={() => onDone(name)}
+          className="w-full text-left p-3 rounded-xl border border-zinc-100 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800/50 font-bold text-sm text-zinc-900 dark:text-zinc-100 transition-colors"
+        >
+          {sourceLabel(name, sources)}
+        </button>
+      ))}
+    </Dialog>
   );
 }
 
@@ -178,11 +171,10 @@ function RecCard({
   const recommendedBy = recommendersFor("recommendation", rec.id)
     .map((row) => row.name)
     .join(", ");
-  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [isAccepting, setIsAccepting] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
   // Delete in the details asks again before it deletes, like the card's.
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const confirmDelete = useTapTwice();
 
   const existingShow = userShows.find((s) => isSameTitle(s, rec));
 
@@ -210,7 +202,7 @@ function RecCard({
   };
   const closeDetails = () => {
     setShowDetails(false);
-    setConfirmingDelete(false);
+    confirmDelete.disarm();
   };
   // Accepting from the details leaves them open until the show is
   // accepted, so a dismissed "Where will you watch it?" returns to them.
@@ -279,29 +271,10 @@ function RecCard({
                 <Check size={14} />
               </button>
             )}
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                if (deletingId === rec.id) {
-                  onDelete(rec.id);
-                  setDeletingId(null);
-                } else {
-                  setDeletingId(rec.id);
-                  setTimeout(() => setDeletingId(null), 3000);
-                }
-              }}
-              className={cn(
-                "flex items-center justify-center rounded-lg transition-all duration-300",
-                deletingId === rec.id
-                  ? "bg-red-600 text-white min-w-[60px] flex-col py-1"
-                  : "p-1.5 text-zinc-300 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30",
-              )}
-            >
-              <Trash2 size={deletingId === rec.id ? 16 : 14} />
-              {deletingId === rec.id && (
-                <span className="text-[7px] font-black uppercase mt-0.5">Confirm</span>
-              )}
-            </button>
+            <TapTwiceDeleteButton
+              title="Delete recommendation"
+              onDelete={() => void onDelete(rec.id)}
+            />
           </div>
         </div>
 
@@ -348,53 +321,49 @@ function RecCard({
 
       <AnimatePresence>
         {showDetails && (
-          <Portal>
-            <WhereToWatchModal
-              heading={rec.title}
-              subheading={recommendationDetailsLine(rec)}
-              tmdbData={rec.tmdbData}
-              sources={sources}
-              about={
-                <RecommendationAbout rec={rec} recommendedBy={recommendedBy} watchOn={watchOn} />
-              }
-              actions={
-                <>
-                  {!duplicateBadge && (
-                    <button
-                      type="button"
-                      disabled={isAccepting}
-                      onClick={() => void accept()}
-                      className="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-sm font-bold bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50 transition-colors"
-                    >
-                      <Check size={16} />
-                      {isAccepting ? "Accepting…" : "Accept"}
-                    </button>
-                  )}
+          <WhereToWatchModal
+            heading={rec.title}
+            subheading={recommendationDetailsLine(rec)}
+            tmdbData={rec.tmdbData}
+            sources={sources}
+            about={
+              <RecommendationAbout rec={rec} recommendedBy={recommendedBy} watchOn={watchOn} />
+            }
+            actions={
+              <>
+                {!duplicateBadge && (
                   <button
                     type="button"
-                    onClick={() => {
-                      if (confirmingDelete) {
-                        closeDetails();
-                        onDelete(rec.id);
-                      } else {
-                        setConfirmingDelete(true);
-                      }
-                    }}
-                    className={cn(
-                      "flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-sm font-bold transition-colors",
-                      confirmingDelete
-                        ? "bg-red-600 text-white hover:bg-red-700"
-                        : "bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:text-red-600",
-                    )}
+                    disabled={isAccepting}
+                    onClick={() => void accept()}
+                    className="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-sm font-bold bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50 transition-colors"
                   >
-                    <Trash2 size={16} />
-                    {confirmingDelete ? "Confirm delete" : "Delete"}
+                    <Check size={16} />
+                    {isAccepting ? "Accepting…" : "Accept"}
                   </button>
-                </>
-              }
-              onClose={closeDetails}
-            />
-          </Portal>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (confirmDelete.tap()) {
+                      closeDetails();
+                      onDelete(rec.id);
+                    }
+                  }}
+                  className={cn(
+                    "flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-sm font-bold transition-colors",
+                    confirmDelete.armed
+                      ? "bg-red-600 text-white hover:bg-red-700"
+                      : "bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:text-red-600",
+                  )}
+                >
+                  <Trash2 size={16} />
+                  {confirmDelete.armed ? "Confirm delete" : "Delete"}
+                </button>
+              </>
+            }
+            onClose={closeDetails}
+          />
         )}
       </AnimatePresence>
     </div>
@@ -575,7 +544,7 @@ function PendingShowList({
 
 export default function RecList() {
   const { activeProfile } = useAuth();
-  const { shows, sources } = useLibrary();
+  const { shows, sources, deleteShow } = useLibrary();
   const {
     recs,
     contacts,
@@ -612,7 +581,6 @@ export default function RecList() {
     { name: string; profileId: string } | undefined
   >(undefined);
   const [newRec, setNewRec] = useState<NewRec>(EMPTY_NEW_REC);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [suggestions, setSuggestions] = useState<TmdbSearchSuggestion[]>([]);
   // Suggestions come through the server; offline the title is typed in full.
   const [suggestionsOffline, setSuggestionsOffline] = useState(false);
@@ -830,7 +798,7 @@ export default function RecList() {
     }
     toast.undo(`Accepted: ${snapshot.title}`, async () => {
       try {
-        await api.deleteShow(newShowId);
+        if (!(await deleteShow(newShowId))) throw new Error("The show could not be deleted");
         const restored = await addRecommendation({
           title: snapshot.title,
           notes: snapshot.notes,
@@ -1237,14 +1205,12 @@ export default function RecList() {
 
       <AnimatePresence>
         {serviceChoice && (
-          <Portal>
-            <ServiceChoiceModal
-              title={serviceChoice.title}
-              options={serviceChoice.options}
-              sources={sources}
-              onDone={serviceChoice.onDone}
-            />
-          </Portal>
+          <ServiceChoiceModal
+            title={serviceChoice.title}
+            options={serviceChoice.options}
+            sources={sources}
+            onDone={serviceChoice.onDone}
+          />
         )}
       </AnimatePresence>
 
@@ -1261,13 +1227,11 @@ export default function RecList() {
 
       <AnimatePresence>
         {showShareModal && (
-          <Portal>
-            <ShareModal
-              isOpen={showShareModal}
-              onClose={() => setShowShareModal(false)}
-              initialShowIds={[]}
-            />
-          </Portal>
+          <ShareModal
+            isOpen={showShareModal}
+            onClose={() => setShowShareModal(false)}
+            initialShowIds={[]}
+          />
         )}
       </AnimatePresence>
     </div>

@@ -16,6 +16,7 @@ import AddShowModal from "./components/AddShowModal";
 import LocalProfileManager from "./components/LocalProfileManager";
 import PullToRefresh from "./components/PullToRefresh";
 import Portal from "./components/Portal";
+import Dialog from "./components/Dialog";
 import ProfileButton from "./components/ProfileButton";
 import PageHeader from "./components/PageHeader";
 import SourceManager from "./components/SourceManager";
@@ -446,112 +447,102 @@ function Settings() {
         )}
 
         {isDeviceSetupOpen && deviceSetupAddress && (
-          <Portal>
-            <DeviceSetupPanel
-              address={deviceSetupAddress}
-              serverName={serverConfig?.serverName ?? null}
-              serverBuild={serverBuild}
-              hasCertificate={certificate !== null}
-              onClose={() => setIsDeviceSetupOpen(false)}
-            />
-          </Portal>
+          <DeviceSetupPanel
+            address={deviceSetupAddress}
+            serverName={serverConfig?.serverName ?? null}
+            serverBuild={serverBuild}
+            hasCertificate={certificate !== null}
+            onClose={() => setIsDeviceSetupOpen(false)}
+          />
         )}
 
         {isAboutOpen && (
-          <Portal>
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setIsAboutOpen(false)}
-              className="fixed inset-0 z-[90] bg-black/40 backdrop-blur-sm flex items-center justify-center px-6"
+          <Dialog
+            width="sm"
+            labelledBy="about-title"
+            onDismiss={() => setIsAboutOpen(false)}
+            bodyClassName="p-6 text-center"
+          >
+            <div className="w-14 h-14 mx-auto mb-4 bg-indigo-600 rounded-2xl flex items-center justify-center shadow-lg shadow-indigo-200 dark:shadow-none">
+              <Tv size={28} className="text-white" />
+            </div>
+            {serverConfig?.serverName && (
+              <p className="text-sm font-bold text-zinc-700 dark:text-zinc-200 break-words px-2 mb-1">
+                {serverConfig.serverName}
+              </p>
+            )}
+            <p className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400 break-all px-2">
+              {window.location.host}
+            </p>
+            <h3
+              id="about-title"
+              className="text-lg font-black text-zinc-900 dark:text-zinc-100 tracking-tight mt-3"
             >
-              <motion.div
-                initial={{ y: 20, opacity: 0 }}
-                animate={{ y: 0, opacity: 1 }}
-                exit={{ y: 20, opacity: 0 }}
-                onClick={(e) => e.stopPropagation()}
-                className="w-full max-w-sm rounded-3xl bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 shadow-2xl p-6 text-center"
+              MyTV Tracker
+            </h3>
+            <p className="text-xs font-bold text-zinc-400 mt-1 tracking-widest uppercase">
+              v{__APP_VERSION__}
+            </p>
+            {__APP_BUILD__ && (
+              <p className="text-[11px] font-mono text-zinc-400 dark:text-zinc-500 mt-1 break-all px-2">
+                Build {__APP_BUILD__}
+              </p>
+            )}
+            <div className="mt-5 space-y-1 text-xs text-zinc-500 dark:text-zinc-400">
+              <p>© 2026 Jeffrey Orlin</p>
+              <p>Licensed under PolyForm Noncommercial 1.0.0</p>
+              {import.meta.env.PROD && (
+                <p>
+                  <a
+                    href={__APP_NOTICES_URL__}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline hover:text-indigo-500"
+                  >
+                    Third-party licenses
+                  </a>
+                </p>
+              )}
+            </div>
+            <p className="mt-4 text-[10px] text-zinc-400 dark:text-zinc-500 leading-relaxed px-2">
+              This product uses the{" "}
+              <a
+                href="https://www.themoviedb.org/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline hover:text-indigo-500"
               >
-                <div className="w-14 h-14 mx-auto mb-4 bg-indigo-600 rounded-2xl flex items-center justify-center shadow-lg shadow-indigo-200 dark:shadow-none">
-                  <Tv size={28} className="text-white" />
-                </div>
-                {serverConfig?.serverName && (
-                  <p className="text-sm font-bold text-zinc-700 dark:text-zinc-200 break-words px-2 mb-1">
-                    {serverConfig.serverName}
-                  </p>
-                )}
-                <p className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400 break-all px-2">
-                  {window.location.host}
-                </p>
-                <h3 className="text-lg font-black text-zinc-900 dark:text-zinc-100 tracking-tight mt-3">
-                  MyTV Tracker
-                </h3>
-                <p className="text-xs font-bold text-zinc-400 mt-1 tracking-widest uppercase">
-                  v{__APP_VERSION__}
-                </p>
-                {__APP_BUILD__ && (
-                  <p className="text-[11px] font-mono text-zinc-400 dark:text-zinc-500 mt-1 break-all px-2">
-                    Build {__APP_BUILD__}
-                  </p>
-                )}
-                <div className="mt-5 space-y-1 text-xs text-zinc-500 dark:text-zinc-400">
-                  <p>© 2026 Jeffrey Orlin</p>
-                  <p>Licensed under PolyForm Noncommercial 1.0.0</p>
-                  {import.meta.env.PROD && (
-                    <p>
-                      <a
-                        href={__APP_NOTICES_URL__}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="underline hover:text-indigo-500"
-                      >
-                        Third-party licenses
-                      </a>
-                    </p>
-                  )}
-                </div>
-                <p className="mt-4 text-[10px] text-zinc-400 dark:text-zinc-500 leading-relaxed px-2">
-                  This product uses the{" "}
-                  <a
-                    href="https://www.themoviedb.org/"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="underline hover:text-indigo-500"
-                  >
-                    TMDB
-                  </a>{" "}
-                  API but is not endorsed or certified by TMDB. Where-to-watch data is from{" "}
-                  <a
-                    href="https://www.justwatch.com/"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="underline hover:text-indigo-500"
-                  >
-                    JustWatch
-                  </a>
-                  .
-                </p>
-                {__APP_REPO_URL__ && (
-                  <a
-                    href={__APP_REPO_URL__}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="mt-6 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors text-sm font-bold"
-                  >
-                    <ExternalLink size={14} />
-                    View on GitHub
-                  </a>
-                )}
-                <button
-                  onClick={() => setIsAboutOpen(false)}
-                  className="block mx-auto mt-5 text-[10px] font-black text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 uppercase tracking-widest"
-                >
-                  Close
-                </button>
-              </motion.div>
-            </motion.div>
-          </Portal>
+                TMDB
+              </a>{" "}
+              API but is not endorsed or certified by TMDB. Where-to-watch data is from{" "}
+              <a
+                href="https://www.justwatch.com/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline hover:text-indigo-500"
+              >
+                JustWatch
+              </a>
+              .
+            </p>
+            {__APP_REPO_URL__ && (
+              <a
+                href={__APP_REPO_URL__}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-6 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors text-sm font-bold"
+              >
+                <ExternalLink size={14} />
+                View on GitHub
+              </a>
+            )}
+            <button
+              onClick={() => setIsAboutOpen(false)}
+              className="block mx-auto mt-5 text-[10px] font-black text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 uppercase tracking-widest"
+            >
+              Close
+            </button>
+          </Dialog>
         )}
       </AnimatePresence>
     </div>
@@ -695,13 +686,11 @@ function Main() {
 
       <AnimatePresence>
         {isAddModalOpen && (
-          <Portal>
-            <AddShowModal
-              isOpen={true}
-              onClose={() => setIsAddModalOpen(false)}
-              enableAI={activeProfile?.searchForMatches !== 0}
-            />
-          </Portal>
+          <AddShowModal
+            isOpen={true}
+            onClose={() => setIsAddModalOpen(false)}
+            enableAI={activeProfile?.searchForMatches !== 0}
+          />
         )}
       </AnimatePresence>
     </div>

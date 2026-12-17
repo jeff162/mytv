@@ -11,7 +11,7 @@ import { statusAfterProgress } from "../lib/showStatus";
 import { useToast } from "../lib/ToastContext";
 import type { ShowUpdate, TmdbSeasonDetails } from "../lib/types";
 import { X, Loader2, Save } from "lucide-react";
-import { motion } from "motion/react";
+import Dialog from "./Dialog";
 import {
   airedSpecials,
   cn,
@@ -285,17 +285,17 @@ export default function UpdateProgressModal({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-4 pb-24 sm:pb-4 bg-black/60 backdrop-blur-sm">
-      <motion.div
-        initial={{ y: "100%", opacity: 0 }}
-        animate={{ y: 0, opacity: 1 }}
-        exit={{ y: "100%", opacity: 0 }}
-        className="w-full max-w-md max-h-[85vh] flex flex-col bg-white dark:bg-zinc-900 rounded-3xl shadow-2xl border border-zinc-200 dark:border-zinc-800"
-      >
-        <div className="p-6 flex flex-col min-h-0">
+    <Dialog
+      labelledBy="update-progress-title"
+      bodyClassName="px-6 space-y-4"
+      header={
+        <div className="px-6 pt-6">
           <div className="flex justify-between items-center mb-4">
             <div>
-              <h2 className="text-xl font-bold text-zinc-900 dark:text-zinc-100 uppercase tracking-tight">
+              <h2
+                id="update-progress-title"
+                className="text-xl font-bold text-zinc-900 dark:text-zinc-100 uppercase tracking-tight"
+              >
                 Update Show
               </h2>
               <p className="text-xs text-zinc-500 font-bold mt-0.5 opacity-60 truncate max-w-[200px]">
@@ -309,146 +309,12 @@ export default function UpdateProgressModal({
               <X size={24} />
             </button>
           </div>
-
-          <div className="flex-1 overflow-y-auto min-h-0 space-y-4">
-            <div className="space-y-1.5">
-              <label className="text-[10px] uppercase font-bold text-zinc-400 px-1">
-                Your Progress
-              </label>
-              <button
-                onClick={markCaughtUp}
-                aria-pressed={caughtUp}
-                className={cn(
-                  "w-full py-3 rounded-2xl text-sm font-extrabold transition-all",
-                  caughtUp
-                    ? "bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-400"
-                    : "bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700",
-                )}
-              >
-                {caughtUp ? "Caught up with what has aired" : "I'm Caught Up"}
-              </button>
-              {unwatchedSpecials.length > 0 && (
-                <button
-                  onClick={() => setSeason(0)}
-                  className="w-full px-1 text-left text-xs font-bold text-zinc-500 dark:text-zinc-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
-                >
-                  {unwatchedSpecials.length} unwatched{" "}
-                  {unwatchedSpecials.length === 1 ? "special" : "specials"}
-                </button>
-              )}
-            </div>
-
-            {seasons.length > 0 ? (
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="update-progress-season"
-                  className="text-[10px] uppercase font-bold text-zinc-400 px-1"
-                >
-                  Season
-                </label>
-                <select
-                  id="update-progress-season"
-                  name="update-progress-season"
-                  className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-4 py-3 focus:border-indigo-500 outline-none font-bold appearance-none cursor-pointer"
-                  value={season}
-                  onChange={(e) => setSeason(parseInt(e.target.value))}
-                >
-                  {sortSeasonsByAirDate(seasons).map((s) => (
-                    <option key={s.seasonNumber} value={s.seasonNumber}>
-                      {s.name || `Season ${s.seasonNumber}`}
-                      {s.airDate ? ` (${s.airDate.split("-")[0]})` : ""}
-                      {s.seasonNumber === 0 && unwatchedSpecials.length > 0
-                        ? ` · ${unwatchedSpecials.length} unwatched`
-                        : ""}
-                    </option>
-                  ))}
-                </select>
-                {season === 0 && (unwatchedSpecials.length > 0 || skippedSpecials.length > 0) && (
-                  <div className="flex gap-2">
-                    {unwatchedSpecials.length > 0 && (
-                      <button
-                        onClick={skipAllSpecials}
-                        className="px-3 py-1.5 rounded-lg text-xs font-bold bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors"
-                      >
-                        Skip all
-                      </button>
-                    )}
-                    {skippedSpecials.length > 0 && (
-                      <button
-                        onClick={unskipAllSpecials}
-                        className="px-3 py-1.5 rounded-lg text-xs font-bold bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors"
-                      >
-                        Unskip all
-                      </button>
-                    )}
-                  </div>
-                )}
-                <EpisodeList
-                  key={season}
-                  season={season}
-                  episodes={episodes}
-                  loading={loadingEpisodes && episodes.length === 0}
-                  progress={draft}
-                  upNext={opening.season === season ? opening.episode : null}
-                  onChoose={choose}
-                />
-              </div>
-            ) : (
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="update-progress-season"
-                    className="text-[10px] uppercase font-bold text-zinc-400 px-1"
-                  >
-                    Season
-                  </label>
-                  <input
-                    id="update-progress-season"
-                    name="update-progress-season"
-                    type="number"
-                    min="1"
-                    className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-4 py-3 focus:border-indigo-500 outline-none font-bold text-center text-base sm:text-sm"
-                    value={draft.currentSeason || ""}
-                    placeholder="Season #"
-                    onChange={(e) =>
-                      choose({
-                        kind: "up-to",
-                        season: Math.max(1, parseInt(e.target.value) || 1),
-                        episode: draft.currentEpisode,
-                      })
-                    }
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="update-progress-episode"
-                    className="text-[10px] uppercase font-bold text-zinc-400 px-1"
-                  >
-                    Last Episode
-                  </label>
-                  <input
-                    id="update-progress-episode"
-                    name="update-progress-episode"
-                    type="number"
-                    min="0"
-                    className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-4 py-3 focus:border-indigo-500 outline-none font-bold text-center text-base sm:text-sm"
-                    value={draft.currentEpisode || ""}
-                    placeholder="No episodes watched"
-                    onChange={(e) =>
-                      choose({
-                        kind: "up-to",
-                        season: draft.currentSeason,
-                        episode: Math.max(0, parseInt(e.target.value) || 0),
-                      })
-                    }
-                  />
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Outside the scrolling part, which would cut off the open list. */}
-          <div className="mt-4 flex-shrink-0 space-y-4">
+        </div>
+      }
+      footer={
+        // Outside the scrolling part, which would cut off the open list.
+        <div className="px-6 pb-6">
+          <div className="mt-4 space-y-4">
             <ServicePicker
               value={service}
               onChange={setService}
@@ -472,13 +338,146 @@ export default function UpdateProgressModal({
           <button
             onClick={handleSave}
             disabled={saving}
-            className="mt-4 flex-shrink-0 w-full bg-indigo-600 text-white py-4 rounded-2xl font-black shadow-xl hover:bg-indigo-700 active:scale-[0.98] transition-all disabled:opacity-50 flex items-center justify-center gap-2"
+            className="mt-4 w-full bg-indigo-600 text-white py-4 rounded-2xl font-black shadow-xl hover:bg-indigo-700 active:scale-[0.98] transition-all disabled:opacity-50 flex items-center justify-center gap-2"
           >
             {saving ? <Loader2 className="animate-spin" /> : <Save size={20} />}
             Save Changes
           </button>
         </div>
-      </motion.div>
-    </div>
+      }
+    >
+      <div className="space-y-1.5">
+        <label className="text-[10px] uppercase font-bold text-zinc-400 px-1">Your Progress</label>
+        <button
+          onClick={markCaughtUp}
+          aria-pressed={caughtUp}
+          className={cn(
+            "w-full py-3 rounded-2xl text-sm font-extrabold transition-all",
+            caughtUp
+              ? "bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-400"
+              : "bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700",
+          )}
+        >
+          {caughtUp ? "Caught up with what has aired" : "I'm Caught Up"}
+        </button>
+        {unwatchedSpecials.length > 0 && (
+          <button
+            onClick={() => setSeason(0)}
+            className="w-full px-1 text-left text-xs font-bold text-zinc-500 dark:text-zinc-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
+          >
+            {unwatchedSpecials.length} unwatched{" "}
+            {unwatchedSpecials.length === 1 ? "special" : "specials"}
+          </button>
+        )}
+      </div>
+
+      {seasons.length > 0 ? (
+        <div className="space-y-1.5">
+          <label
+            htmlFor="update-progress-season"
+            className="text-[10px] uppercase font-bold text-zinc-400 px-1"
+          >
+            Season
+          </label>
+          <select
+            id="update-progress-season"
+            name="update-progress-season"
+            className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-4 py-3 focus:border-indigo-500 outline-none font-bold appearance-none cursor-pointer"
+            value={season}
+            onChange={(e) => setSeason(parseInt(e.target.value))}
+          >
+            {sortSeasonsByAirDate(seasons).map((s) => (
+              <option key={s.seasonNumber} value={s.seasonNumber}>
+                {s.name || `Season ${s.seasonNumber}`}
+                {s.airDate ? ` (${s.airDate.split("-")[0]})` : ""}
+                {s.seasonNumber === 0 && unwatchedSpecials.length > 0
+                  ? ` · ${unwatchedSpecials.length} unwatched`
+                  : ""}
+              </option>
+            ))}
+          </select>
+          {season === 0 && (unwatchedSpecials.length > 0 || skippedSpecials.length > 0) && (
+            <div className="flex gap-2">
+              {unwatchedSpecials.length > 0 && (
+                <button
+                  onClick={skipAllSpecials}
+                  className="px-3 py-1.5 rounded-lg text-xs font-bold bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors"
+                >
+                  Skip all
+                </button>
+              )}
+              {skippedSpecials.length > 0 && (
+                <button
+                  onClick={unskipAllSpecials}
+                  className="px-3 py-1.5 rounded-lg text-xs font-bold bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors"
+                >
+                  Unskip all
+                </button>
+              )}
+            </div>
+          )}
+          <EpisodeList
+            key={season}
+            season={season}
+            episodes={episodes}
+            loading={loadingEpisodes && episodes.length === 0}
+            progress={draft}
+            upNext={opening.season === season ? opening.episode : null}
+            onChoose={choose}
+          />
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 gap-4">
+          <div className="space-y-1.5">
+            <label
+              htmlFor="update-progress-season"
+              className="text-[10px] uppercase font-bold text-zinc-400 px-1"
+            >
+              Season
+            </label>
+            <input
+              id="update-progress-season"
+              name="update-progress-season"
+              type="number"
+              min="1"
+              className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-4 py-3 focus:border-indigo-500 outline-none font-bold text-center text-base sm:text-sm"
+              value={draft.currentSeason || ""}
+              placeholder="Season #"
+              onChange={(e) =>
+                choose({
+                  kind: "up-to",
+                  season: Math.max(1, parseInt(e.target.value) || 1),
+                  episode: draft.currentEpisode,
+                })
+              }
+            />
+          </div>
+          <div className="space-y-1.5">
+            <label
+              htmlFor="update-progress-episode"
+              className="text-[10px] uppercase font-bold text-zinc-400 px-1"
+            >
+              Last Episode
+            </label>
+            <input
+              id="update-progress-episode"
+              name="update-progress-episode"
+              type="number"
+              min="0"
+              className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-4 py-3 focus:border-indigo-500 outline-none font-bold text-center text-base sm:text-sm"
+              value={draft.currentEpisode || ""}
+              placeholder="No episodes watched"
+              onChange={(e) =>
+                choose({
+                  kind: "up-to",
+                  season: draft.currentSeason,
+                  episode: Math.max(0, parseInt(e.target.value) || 0),
+                })
+              }
+            />
+          </div>
+        </div>
+      )}
+    </Dialog>
   );
 }

@@ -24,5 +24,6 @@
   "certificateChangedBody": "The server has a new certificate. Phones and other devices will not connect until they install the new certificate: use the QR code from Set Up Another Device to get them to connect so the new certificate can be loaded. In the unlikely case this is unexpected, investigate the cause before installing a new certificate.",
   "certificateChangedAcknowledge": "Dismiss",
   "protocolClientOlder": "This copy of MyTV is older than the server. Reload or update it to continue.",
-  "protocolServerOlder": "The MyTV server is older than this copy of MyTV. Update the server to continue."
+  "protocolServerOlder": "The MyTV server is older than this copy of MyTV. Update the server to continue.",
+  "needsServer": "You need to be connected to MyTV to {action}."
 }

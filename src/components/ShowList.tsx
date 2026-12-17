@@ -79,6 +79,7 @@ import { useWatchLater } from "../lib/useWatchLater";
 import { useHeldLayout } from "../lib/useHeldLayout";
 import { useScrollToTop } from "../lib/useScrollToTop";
 import { usePageFilter } from "../lib/usePageFilter";
+import { useTapTwice } from "../lib/useTapTwice";
 import { PosterImage } from "./PosterImage";
 
 type LibraryState = "all" | LibraryBucket;
@@ -150,13 +151,12 @@ const ShowCard = memo(
     startWatching,
     watchLater,
     deleteShow,
-    deletingId,
-    setDeletingId,
     onShare,
     isShareMode,
     isSelectedForShare,
   }: any) => {
     const { sources } = useLibrary();
+    const confirmDelete = useTapTwice();
     const displayService = getDisplaySourceName(show.service, sources);
     // A movie's service is where it was watched, so it says nothing about one
     // not watched (unarchived): its availability line does, pause included.
@@ -427,24 +427,18 @@ const ShowCard = memo(
             </div>
             <button
               onClick={() => {
-                if (deletingId === show.id) {
-                  deleteShow(show.id);
-                  setDeletingId(null);
-                } else {
-                  setDeletingId(show.id);
-                  setTimeout(() => setDeletingId(null), 3000);
-                }
+                if (confirmDelete.tap()) deleteShow(show.id);
               }}
               className={cn(
                 "w-12 min-h-11 shrink-0 flex flex-col items-center justify-center transition-all duration-300",
-                deletingId === show.id
+                confirmDelete.armed
                   ? "bg-red-600 text-white w-20"
                   : "text-zinc-300 hover:text-red-500 hover:bg-red-50 dark:text-zinc-500 dark:hover:bg-red-500/10",
               )}
               title="Delete from history"
             >
-              <Trash2 size={deletingId === show.id ? 20 : 16} />
-              {deletingId === show.id && (
+              <Trash2 size={confirmDelete.armed ? 20 : 16} />
+              {confirmDelete.armed && (
                 <span className="text-[8px] font-black uppercase mt-1">Confirm</span>
               )}
             </button>
@@ -479,7 +473,6 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
   const [shareShowIds, setShareShowIds] = useState<string[]>([]);
   const [isShareMode, setIsShareMode] = useState(false);
   const [isSourceManagerOpen, setIsSourceManagerOpen] = useState(false);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   // Clean up share mode if we unmount or if we successfully share
   useEffect(() => {
@@ -719,8 +712,6 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
                     startWatching={startWatching}
                     watchLater={watchLater}
                     deleteShow={deleteShow}
-                    deletingId={deletingId}
-                    setDeletingId={setDeletingId}
                     onShare={handleShareClick}
                     isShareMode={isShareMode}
                     isSelectedForShare={shareShowIds.includes(show.id)}
@@ -752,34 +743,28 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
 
       <AnimatePresence>
         {showArchiveModal && (
-          <Portal>
-            <ArchiveModal
-              show={showArchiveModal}
-              mode={archiveMode}
-              onClose={() => setShowArchiveModal(null)}
-            />
-          </Portal>
+          <ArchiveModal
+            show={showArchiveModal}
+            mode={archiveMode}
+            onClose={() => setShowArchiveModal(null)}
+          />
         )}
         {showUpdateModal && (
-          <Portal>
-            <UpdateProgressModal
-              show={showUpdateModal}
-              isOpen={!!showUpdateModal}
-              onClose={() => setShowUpdateModal(null)}
-              atSpecials={updateAtSpecials}
-            />
-          </Portal>
+          <UpdateProgressModal
+            show={showUpdateModal}
+            isOpen={!!showUpdateModal}
+            onClose={() => setShowUpdateModal(null)}
+            atSpecials={updateAtSpecials}
+          />
         )}
         {providersFor && (
-          <Portal>
-            <WhereToWatchModal
-              heading="Where to watch"
-              subheading={providersFor.title}
-              tmdbData={providersFor.tmdbData}
-              sources={sources}
-              onClose={() => setProvidersFor(null)}
-            />
-          </Portal>
+          <WhereToWatchModal
+            heading="Where to watch"
+            subheading={providersFor.title}
+            tmdbData={providersFor.tmdbData}
+            sources={sources}
+            onClose={() => setProvidersFor(null)}
+          />
         )}
         {isSourceManagerOpen && (
           <Portal>
@@ -787,23 +772,21 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
           </Portal>
         )}
         {showShareModal && (
-          <Portal>
-            <ShareModal
-              isOpen={showShareModal}
-              onClose={() => {
-                setShowShareModal(false);
-                setIsShareMode(false);
-                setShareShowIds([]);
-              }}
-              // Back returns to share mode with the picks kept, to add more.
-              // Picks emptied in the sheet end share mode (see the effect above).
-              onBack={(showIds) => {
-                setShowShareModal(false);
-                setShareShowIds(showIds);
-              }}
-              initialShowIds={shareShowIds}
-            />
-          </Portal>
+          <ShareModal
+            isOpen={showShareModal}
+            onClose={() => {
+              setShowShareModal(false);
+              setIsShareMode(false);
+              setShareShowIds([]);
+            }}
+            // Back returns to share mode with the picks kept, to add more.
+            // Picks emptied in the sheet end share mode (see the effect above).
+            onBack={(showIds) => {
+              setShowShareModal(false);
+              setShareShowIds(showIds);
+            }}
+            initialShowIds={shareShowIds}
+          />
         )}
       </AnimatePresence>
     </div>

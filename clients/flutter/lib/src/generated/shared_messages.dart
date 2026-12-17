@@ -58,6 +58,10 @@ abstract final class SharedMessages {
       "This copy of MyTV is older than the server. Reload or update it to continue.";
   static const protocolServerOlder =
       "The MyTV server is older than this copy of MyTV. Update the server to continue.";
+  static const needsServerTemplate =
+      "You need to be connected to MyTV to {action}.";
+  static String needsServer(Object action) =>
+      needsServerTemplate.replaceAll('{action}', '$action');
 
   /// Every message as written in shared/messages.json, for the test that
   /// checks this file against it.
@@ -88,5 +92,6 @@ abstract final class SharedMessages {
     'certificateChangedAcknowledge': certificateChangedAcknowledge,
     'protocolClientOlder': protocolClientOlder,
     'protocolServerOlder': protocolServerOlder,
+    'needsServer': needsServerTemplate,
   };
 }

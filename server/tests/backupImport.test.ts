@@ -1114,6 +1114,40 @@ test("a restored show or recommendation without its creation time is dated by it
   });
 });
 
+// Flutter lists recommendations by last change and the web by creation, so
+// one restored with its last change as "now" would be out of order on a
+// phone.
+test("a restored recommendation without its last change is dated by its creation", async () => {
+  await withApp(async (baseUrl) => {
+    const profileId = await createProfile(baseUrl, "Restore Changed");
+    const payload = {
+      type: "mytv-backup-all",
+      backupFormat: BACKUP_FORMAT_VERSION,
+      exportedAt: 1000,
+      profileId,
+      shows: [],
+      sources: [],
+      recommendations: [
+        { id: "unchanged-rec", title: "Unchanged Rec", mediaType: "tv", createdAt: 4000 },
+      ],
+      contacts: [],
+    };
+
+    const response = await importBackup(baseUrl, profileId, {
+      backup: { ...payload, integrityHash: computeIntegrityHash(payload) },
+      strategy: "additive",
+    });
+
+    assert.equal(response.status, 200, await response.clone().text());
+    assert.deepEqual(
+      db
+        .prepare("SELECT createdAt, updatedAt FROM recommendations WHERE profileId = ?")
+        .get(profileId),
+      { createdAt: 4000, updatedAt: 4000 },
+    );
+  });
+});
+
 test("a full Replace keeps a recommendation's details and last change", async () => {
   await withApp(async (baseUrl) => {
     const profileId = await createProfile(baseUrl, "Full Rec Details");

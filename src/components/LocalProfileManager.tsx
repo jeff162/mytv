@@ -8,6 +8,7 @@ import { useAuth } from "../lib/AuthContext";
 import { useToast } from "../lib/ToastContext";
 import { Plus, User, Trash2, Edit3, Check } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
+import Dialog from "./Dialog";
 import { profileDisplayLabel } from "../lib/profileLabels";
 import { DEFAULT_PROFILE_COLOR, normalizeInitials, PROFILE_COLORS } from "../lib/profileAvatar";
 import { api } from "../lib/api";
@@ -193,112 +194,103 @@ export default function LocalProfileManager({
 
       <AnimatePresence>
         {(isAdding || editingProfile) && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[60] flex items-start sm:items-center justify-center p-6 pt-12 sm:pt-6 bg-zinc-900/40 backdrop-blur-sm"
-          >
-            <div className="bg-white dark:bg-zinc-900 w-full max-w-xs rounded-3xl p-6 shadow-2xl">
-              <h3 className="font-bold text-lg mb-4">
-                {isAdding ? "New Profile" : "Edit Profile"}
-              </h3>
-              {/* What the picture will look like, including the name's own
-                  initials while the Initials box is empty. */}
-              <ProfileAvatar
-                profile={{
-                  name: (isAdding ? newName : editName) || " ",
-                  initials: normalizeInitials(isAdding ? newInitials : editInitials) ?? null,
-                  color: isAdding ? newColor : editColor,
-                }}
-                className="w-16 h-16 rounded-2xl text-2xl mx-auto mb-4"
-              />
-              <form onSubmit={isAdding ? handleAdd : handleUpdate} className="space-y-4">
-                <div className="flex gap-2">
-                  <div className="flex-1">
-                    <label className="block text-[10px] font-black uppercase tracking-widest text-zinc-400 mb-1 ml-1">
-                      Name
-                    </label>
-                    <input
-                      autoFocus
-                      placeholder="Name"
-                      className="w-full px-4 py-3 bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl outline-none focus:border-indigo-500 font-bold"
-                      value={isAdding ? newName : editName}
-                      onChange={(e) =>
-                        isAdding ? setNewName(e.target.value) : setEditName(e.target.value)
-                      }
-                    />
-                  </div>
-                  <div className="w-24">
-                    <label className="block text-[10px] font-black uppercase tracking-widest text-zinc-400 mb-1 ml-1">
-                      Initials
-                    </label>
-                    <input
-                      placeholder="Max 2"
-                      maxLength={2}
-                      title="Up to 2 letters for the picture; leave empty to use the name's initials"
-                      className="w-full px-4 py-3 bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl outline-none focus:border-indigo-500 font-bold uppercase text-center placeholder:normal-case"
-                      value={isAdding ? newInitials : editInitials}
-                      onChange={(e) =>
-                        isAdding
-                          ? setNewInitials(e.target.value.toUpperCase())
-                          : setEditInitials(e.target.value.toUpperCase())
-                      }
-                    />
-                  </div>
+          <Dialog width="sm" labelledBy="profile-form-title" bodyClassName="p-6">
+            <h3 id="profile-form-title" className="font-bold text-lg mb-4">
+              {isAdding ? "New Profile" : "Edit Profile"}
+            </h3>
+            {/* What the picture will look like, including the name's own
+                initials while the Initials box is empty. */}
+            <ProfileAvatar
+              profile={{
+                name: (isAdding ? newName : editName) || " ",
+                initials: normalizeInitials(isAdding ? newInitials : editInitials) ?? null,
+                color: isAdding ? newColor : editColor,
+              }}
+              className="w-16 h-16 rounded-2xl text-2xl mx-auto mb-4"
+            />
+            <form onSubmit={isAdding ? handleAdd : handleUpdate} className="space-y-4">
+              <div className="flex gap-2">
+                <div className="flex-1">
+                  <label className="block text-[10px] font-black uppercase tracking-widest text-zinc-400 mb-1 ml-1">
+                    Name
+                  </label>
+                  <input
+                    autoFocus
+                    placeholder="Name"
+                    className="w-full px-4 py-3 bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl outline-none focus:border-indigo-500 font-bold"
+                    value={isAdding ? newName : editName}
+                    onChange={(e) =>
+                      isAdding ? setNewName(e.target.value) : setEditName(e.target.value)
+                    }
+                  />
                 </div>
-
-                <div className="flex flex-wrap justify-center gap-3 py-2">
-                  {PROFILE_COLORS.map((color) => {
-                    const selected = isAdding ? newColor === color.hex : editColor === color.hex;
-                    return (
-                      <button
-                        key={color.hex}
-                        type="button"
-                        onClick={() =>
-                          isAdding ? setNewColor(color.hex) : setEditColor(color.hex)
-                        }
-                        className={`w-8 h-8 rounded-full transition-all flex items-center justify-center p-0.5 border-2 ${selected ? "border-indigo-600 scale-110" : "border-transparent"}`}
-                        style={{ backgroundColor: `#${color.hex}` }}
-                        title={color.name}
-                      >
-                        {selected && <Check size={14} className="text-white" />}
-                      </button>
-                    );
-                  })}
+                <div className="w-24">
+                  <label className="block text-[10px] font-black uppercase tracking-widest text-zinc-400 mb-1 ml-1">
+                    Initials
+                  </label>
+                  <input
+                    placeholder="Max 2"
+                    maxLength={2}
+                    title="Up to 2 letters for the picture; leave empty to use the name's initials"
+                    className="w-full px-4 py-3 bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl outline-none focus:border-indigo-500 font-bold uppercase text-center placeholder:normal-case"
+                    value={isAdding ? newInitials : editInitials}
+                    onChange={(e) =>
+                      isAdding
+                        ? setNewInitials(e.target.value.toUpperCase())
+                        : setEditInitials(e.target.value.toUpperCase())
+                    }
+                  />
                 </div>
+              </div>
 
-                <div className="flex gap-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsAdding(false);
-                      setEditingProfile(null);
-                    }}
-                    className="flex-1 py-3 text-sm font-bold text-zinc-500"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    className="flex-1 py-3 bg-indigo-600 text-white rounded-xl font-bold"
-                  >
-                    {isAdding ? "Create" : "Save"}
-                  </button>
-                </div>
+              <div className="flex flex-wrap justify-center gap-3 py-2">
+                {PROFILE_COLORS.map((color) => {
+                  const selected = isAdding ? newColor === color.hex : editColor === color.hex;
+                  return (
+                    <button
+                      key={color.hex}
+                      type="button"
+                      onClick={() => (isAdding ? setNewColor(color.hex) : setEditColor(color.hex))}
+                      className={`w-8 h-8 rounded-full transition-all flex items-center justify-center p-0.5 border-2 ${selected ? "border-indigo-600 scale-110" : "border-transparent"}`}
+                      style={{ backgroundColor: `#${color.hex}` }}
+                      title={color.name}
+                    >
+                      {selected && <Check size={14} className="text-white" />}
+                    </button>
+                  );
+                })}
+              </div>
 
-                {!isAdding && (
-                  <button
-                    type="button"
-                    onClick={handleDeleteProfile}
-                    className="w-full py-3 text-xs font-bold text-red-500 flex items-center justify-center gap-2 hover:bg-red-50 dark:hover:bg-red-900/10 rounded-xl transition-colors mt-2"
-                  >
-                    <Trash2 size={12} /> Delete Profile
-                  </button>
-                )}
-              </form>
-            </div>
-          </motion.div>
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsAdding(false);
+                    setEditingProfile(null);
+                  }}
+                  className="flex-1 py-3 text-sm font-bold text-zinc-500"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 py-3 bg-indigo-600 text-white rounded-xl font-bold"
+                >
+                  {isAdding ? "Create" : "Save"}
+                </button>
+              </div>
+
+              {!isAdding && (
+                <button
+                  type="button"
+                  onClick={handleDeleteProfile}
+                  className="w-full py-3 text-xs font-bold text-red-500 flex items-center justify-center gap-2 hover:bg-red-50 dark:hover:bg-red-900/10 rounded-xl transition-colors mt-2"
+                >
+                  <Trash2 size={12} /> Delete Profile
+                </button>
+              )}
+            </form>
+          </Dialog>
         )}
       </AnimatePresence>
     </div>

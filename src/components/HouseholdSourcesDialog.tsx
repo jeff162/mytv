@@ -10,9 +10,8 @@
 // list from before it joined or replaces it with a copy of the household's.
 
 import { useEffect, useState, type ReactNode } from "react";
-import { motion } from "motion/react";
 import { Home, Loader2 } from "lucide-react";
-import Portal from "./Portal";
+import Dialog from "./Dialog";
 import NeedsServer from "./NeedsServer";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/AuthContext";
@@ -140,50 +139,42 @@ export default function HouseholdSourcesDialog({ onClose }: { onClose: () => voi
   }
 
   return (
-    <Portal>
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        onClick={() => !busy && onClose()}
-        className="fixed inset-0 z-[95] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4"
+    <Dialog
+      width="sm"
+      labelledBy="household-sources-title"
+      onDismiss={() => !busy && onClose()}
+      bodyClassName="p-6"
+    >
+      <div className="w-12 h-12 mx-auto mb-4 bg-indigo-50 dark:bg-indigo-950 text-indigo-600 rounded-2xl flex items-center justify-center">
+        <Home size={22} />
+      </div>
+      <h3
+        id="household-sources-title"
+        className="text-center text-lg font-black text-zinc-900 dark:text-zinc-100"
       >
-        <motion.div
-          initial={{ y: 20, opacity: 0 }}
-          animate={{ y: 0, opacity: 1 }}
-          exit={{ y: 20, opacity: 0 }}
-          onClick={(e) => e.stopPropagation()}
-          className="w-full max-w-sm rounded-3xl bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 shadow-2xl p-6"
-        >
-          <div className="w-12 h-12 mx-auto mb-4 bg-indigo-50 dark:bg-indigo-950 text-indigo-600 rounded-2xl flex items-center justify-center">
-            <Home size={22} />
+        {title}
+      </h3>
+      <NeedsServer action="change Household Sources">
+        {status ? (
+          <>
+            <p className="text-center text-sm text-zinc-500 dark:text-zinc-400 mt-3 leading-relaxed">
+              {body}
+            </p>
+            {buttons}
+          </>
+        ) : failed ? (
+          <>
+            <p className="text-center text-sm text-zinc-500 dark:text-zinc-400 mt-3 leading-relaxed">
+              Couldn't load your sources from MyTV. Try again later.
+            </p>
+            <div className="mt-6 flex gap-2">{cancel}</div>
+          </>
+        ) : (
+          <div className="flex justify-center py-8 text-zinc-400">
+            <Loader2 className="animate-spin" size={20} />
           </div>
-          <h3 className="text-center text-lg font-black text-zinc-900 dark:text-zinc-100">
-            {title}
-          </h3>
-          <NeedsServer action="change Household Sources">
-            {status ? (
-              <>
-                <p className="text-center text-sm text-zinc-500 dark:text-zinc-400 mt-3 leading-relaxed">
-                  {body}
-                </p>
-                {buttons}
-              </>
-            ) : failed ? (
-              <>
-                <p className="text-center text-sm text-zinc-500 dark:text-zinc-400 mt-3 leading-relaxed">
-                  Couldn't load your sources from MyTV. Try again later.
-                </p>
-                <div className="mt-6 flex gap-2">{cancel}</div>
-              </>
-            ) : (
-              <div className="flex justify-center py-8 text-zinc-400">
-                <Loader2 className="animate-spin" size={20} />
-              </div>
-            )}
-          </NeedsServer>
-        </motion.div>
-      </motion.div>
-    </Portal>
+        )}
+      </NeedsServer>
+    </Dialog>
   );
 }
