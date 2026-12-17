@@ -64,10 +64,7 @@ class UpcomingRules {
     for (final season in seasons) {
       final number = _number(season, 'season') ?? 0;
       if (number <= 0 || number < current) continue;
-      final count =
-          ShowPayloadHelper.asIntValue(season['episode_count']) ??
-          ShowPayloadHelper.asIntValue(season['episodeCount']) ??
-          0;
+      final count = ShowPayloadHelper.asIntValue(season['episode_count']) ?? 0;
       if (count == 0 ||
           (_maps(season['episodes']).isNotEmpty && _airDates(season).isEmpty)) {
         return (season: number, date: null);
@@ -96,14 +93,12 @@ class UpcomingRules {
       value is List ? value.whereType<Map>().toList() : const [];
 
   static int? _number(Map item, String kind) =>
-      ShowPayloadHelper.asIntValue(item['${kind}_number']) ??
-      ShowPayloadHelper.asIntValue(item['${kind}Number']);
+      ShowPayloadHelper.asIntValue(item['${kind}_number']);
 
   static List<String> _dates(Iterable<Map> items) => [
     for (final item in items)
-      if (ShowPayloadHelper.asStringValue(item['air_date']) ??
-              ShowPayloadHelper.asStringValue(item['airDate'])
-          case final date? when _calendarDate.hasMatch(date))
+      if (ShowPayloadHelper.asStringValue(item['air_date']) case final date?
+          when _calendarDate.hasMatch(date))
         date,
   ];
 

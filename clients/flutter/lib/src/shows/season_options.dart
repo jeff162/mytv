@@ -55,14 +55,10 @@ List<SeasonOption> seasonOptions(Map<String, Object?>? tmdbData) {
   final entries = <({SeasonOption option, DateTime? airDate})>[];
   for (final season in seasonsValue.whereType<Map>()) {
     final seasonMap = season.cast<String, Object?>();
-    final number =
-        ShowPayloadHelper.asIntValue(seasonMap['season_number']) ??
-        ShowPayloadHelper.asIntValue(seasonMap['seasonNumber']);
+    final number = ShowPayloadHelper.asIntValue(seasonMap['season_number']);
     if (number == null || number < 0) continue;
     final name = ShowPayloadHelper.asStringValue(seasonMap['name'])?.trim();
-    final airDateText = ShowPayloadHelper.asStringValue(
-      seasonMap['air_date'] ?? seasonMap['airDate'],
-    );
+    final airDateText = ShowPayloadHelper.asStringValue(seasonMap['air_date']);
     final year = airDateText?.split('-').first;
     final base = name == null || name.isEmpty ? 'Season $number' : name;
     entries.add((
@@ -149,14 +145,12 @@ List<EpisodeOption> episodeOptionsForSeason(
         .whereType<Map>()
         .map((episode) => episode.cast<String, Object?>())
         .map((episode) {
-          final number =
-              ShowPayloadHelper.asIntValue(episode['episode_number']) ??
-              ShowPayloadHelper.asIntValue(episode['episodeNumber']);
+          final number = ShowPayloadHelper.asIntValue(
+            episode['episode_number'],
+          );
           if (number == null || number <= 0) return null;
           final name = ShowPayloadHelper.asStringValue(episode['name']);
-          final airDate = ShowPayloadHelper.asStringValue(
-            episode['air_date'] ?? episode['airDate'],
-          );
+          final airDate = ShowPayloadHelper.asStringValue(episode['air_date']);
           final defaultName = RegExp(
             r'^Episode \d+$',
             caseSensitive: false,
@@ -182,13 +176,9 @@ List<EpisodeOption> episodeOptionsForSeason(
   }
 
   final count =
-      ShowPayloadHelper.asIntValue(selectedSeason['episode_count']) ??
-      ShowPayloadHelper.asIntValue(selectedSeason['episodeCount']) ??
-      0;
+      ShowPayloadHelper.asIntValue(selectedSeason['episode_count']) ?? 0;
   if (count <= 0) return const [];
-  final airDate = ShowPayloadHelper.asStringValue(
-    selectedSeason['air_date'] ?? selectedSeason['airDate'],
-  );
+  final airDate = ShowPayloadHelper.asStringValue(selectedSeason['air_date']);
   final seasonHasAired = airDate == null || _hasAiredByDate(airDate);
   if (!seasonHasAired) {
     return const [];
@@ -213,8 +203,7 @@ bool containsEpisode(List<EpisodeOption> episodes, int episodeNumber) {
 }
 
 int? _seasonNumber(Map season) =>
-    ShowPayloadHelper.asIntValue(season['season_number']) ??
-    ShowPayloadHelper.asIntValue(season['seasonNumber']);
+    ShowPayloadHelper.asIntValue(season['season_number']);
 
 Map<String, Object?>? _season(
   Map<String, Object?>? tmdbData,

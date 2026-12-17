@@ -299,9 +299,7 @@ export interface ContactInput {
 // `/tv/:id` response (snake_case fields) with our injected `service`
 // suggestion field added at the top level, or for a movie the
 // `/movie/:id` response with its release dates (the watch region's only)
-// and no `service`; both add `watch_region` and `watch_providers`. Older rows may have been
-// written with camelCase season fields, which is why utils.ts
-// helpers fall back via `season_number ?? seasonNumber`.
+// and no `service`; both add `watch_region` and `watch_providers`.
 export interface TmdbShowData {
   id?: number;
   name?: string;
@@ -360,28 +358,21 @@ export interface TmdbEpisodeRef {
   name?: string;
 }
 
-// Canonical (snake_case) season shape from TMDB. Older cached rows
-// may carry camelCase aliases (`seasonNumber`, `episodeCount`,
-// `airDate`); helpers must tolerate both.
+// A season as TMDB gives it, with its episodes when they were fetched for it
+// (`episodeDateSeasonTargets` in server/services/tmdb.ts).
 export interface TmdbSeason {
   season_number?: number;
   episode_count?: number;
   air_date?: string | null;
   name?: string;
   episodes?: TmdbSeasonEpisode[];
-  // camelCase aliases observed in older cached rows
-  seasonNumber?: number;
-  episodeCount?: number;
-  airDate?: string | null;
 }
 
 export interface TmdbSeasonEpisode {
   // TMDB's own id, which an episode mark records. Older cached rows lack it.
   id?: number;
   episode_number?: number;
-  episodeNumber?: number;
   air_date?: string | null;
-  airDate?: string | null;
   name?: string;
 }
 

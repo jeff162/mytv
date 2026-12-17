@@ -24,33 +24,19 @@ export function cn(...inputs: ClassValue[]) {
 //
 // `Show.tmdbData` is `string | TmdbShowData | null`: rows read from
 // the SQLite API arrive as JSON-encoded strings, while the search
-// and details endpoints return the parsed object inline. Older
-// cached rows additionally carry camelCase season aliases
-// (`seasonNumber`, `episodeCount`, `airDate`) instead of the
-// canonical snake_case fields. `parseTmdbData` is the single point
-// where that variance is resolved: it accepts any of the three
-// representations, returns a normalized `TmdbShowData` (or null on
-// junk), and shifts every camelCase alias onto its snake_case home
-// so downstream helpers can stop hedging with `?? `.
+// and details endpoints return the parsed object inline.
+// `parseTmdbData` accepts either and returns the object, or null on junk.
 
 export function parseTmdbData(
   raw: Show["tmdbData"] | TmdbShowData | string | null | undefined,
 ): TmdbShowData | null {
   if (!raw) return null;
-  let parsed: TmdbShowData;
-  if (typeof raw === "string") {
-    try {
-      parsed = JSON.parse(raw) as TmdbShowData;
-    } catch {
-      return null;
-    }
-  } else {
-    parsed = raw;
+  if (typeof raw !== "string") return raw;
+  try {
+    return JSON.parse(raw) as TmdbShowData;
+  } catch {
+    return null;
   }
-  if (parsed.seasons) {
-    parsed = { ...parsed, seasons: parsed.seasons.map(normalizeSeason) };
-  }
-  return parsed;
 }
 
 // The details line on a recommendation card: the year of the first air
@@ -71,20 +57,6 @@ export function getRecommendationDetails(raw: TmdbShowData | string | null | und
     year: year || undefined,
     seasonsCount: typeof seasons === "number" && seasons > 0 ? seasons : undefined,
     rating: typeof vote === "number" && vote > 0 ? Math.round(vote * 10) : undefined,
-  };
-}
-
-function normalizeSeason(s: TmdbSeason): TmdbSeason {
-  return {
-    ...s,
-    season_number: s.season_number ?? s.seasonNumber,
-    episode_count: s.episode_count ?? s.episodeCount,
-    air_date: s.air_date ?? s.airDate ?? null,
-    episodes: s.episodes?.map((e) => ({
-      ...e,
-      episode_number: e.episode_number ?? e.episodeNumber,
-      air_date: e.air_date ?? e.airDate ?? null,
-    })),
   };
 }
 

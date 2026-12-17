@@ -979,8 +979,7 @@ function importFullBackup(
         if (!restoredProfileIds.has(profileId)) deleteProfileRows(profileId);
       }
 
-      // Order doesn't matter — there are no FK constraints in this
-      // schema (the explicit FK on sources was removed in v2). Wipe
+      // The schema has no foreign keys, so order doesn't matter: wipe
       // everything, then bulk-insert.
       for (const table of Object.values(FULL_BACKUP_TABLES)) {
         db.prepare(`DELETE FROM ${table}`).run();

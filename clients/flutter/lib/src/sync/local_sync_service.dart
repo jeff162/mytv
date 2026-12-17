@@ -17,6 +17,25 @@ import 'sync_client.dart';
 import 'sync_collisions.dart';
 import 'sync_types.dart';
 
+// This device's side of syncing one log, a profile's or the household source
+// list's. SyncOrchestrator decides the order of the steps.
+//
+// A queued change ends one of these ways:
+// - The server applies it, and it leaves the queue. Fields that lost to a
+//   newer edit made elsewhere are only toasted.
+// - The server rejects it, and it is dropped, recorded in the rejected-changes
+//   report and told to the user, so none disappears unseen.
+// - It collides with a change made elsewhere that no rule settles
+//   (sync_collisions.dart). It stays queued and is held for the user, and
+//   held changes are not sent until the user decides.
+// - The log was reset on the server (its generation changed, or this device
+//   was away past the purge point). It stays queued and the sync stops with
+//   SyncResetPending, for the user to choose between the copies.
+//
+// While a row has a change queued here, pulls and snapshots leave this
+// device's version of it alone: the comparison before sending decides
+// between the two, and the snapshot after it brings the server's row. An
+// authoritative snapshot also removes rows the server lacks, except those.
 class LocalSyncService {
   LocalSyncService({
     required this.database,

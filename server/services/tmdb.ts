@@ -3,14 +3,10 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-// Thin wrapper over the TMDB REST API.
-//
-// The functions below are the only places we hit
-// `api.themoviedb.org`. Each route handler that previously did its
-// own `fetch(...themoviedb...)` call now goes through here. The
-// service deliberately returns `null` (rather than throwing) on
-// non-OK responses so callers can choose between "skip this row"
-// (`/api/shows/refresh` iterates many) and "surface a 4xx/5xx"
+// Thin wrapper over the TMDB REST API, and the only code that calls
+// `api.themoviedb.org`. It returns `null` rather than throwing on a
+// non-OK response, so each caller chooses between skipping the row
+// (`/api/shows/refresh` iterates many) and answering with the error
 // (`/api/search` returns one).
 //
 // `tmdbApiKey()` is exposed so route handlers can quickly check
@@ -96,8 +92,7 @@ async function enrichShowDetailsWithEpisodeDates(
   return {
     ...details,
     seasons: details.seasons.map((season: any) => {
-      const seasonNumber = season.season_number ?? season.seasonNumber;
-      const episodes = episodesBySeason.get(seasonNumber);
+      const episodes = episodesBySeason.get(season.season_number);
       if (!episodes) return season;
       return {
         ...season,
@@ -128,9 +123,8 @@ function episodeDateSeasonTargets(details: any, currentSeason?: number | null): 
   const now = Date.now();
   const regularSeasons = seasons
     .map((season: any) => ({
-      seasonNumber: season.season_number ?? season.seasonNumber,
-      airDate: season.air_date ?? season.airDate ?? null,
-      episodeCount: season.episode_count ?? season.episodeCount ?? 0,
+      seasonNumber: season.season_number,
+      airDate: season.air_date ?? null,
     }))
     .filter((season: any) => typeof season.seasonNumber === "number" && season.seasonNumber > 0);
   const airedSeasons = regularSeasons
@@ -145,9 +139,7 @@ function episodeDateSeasonTargets(details: any, currentSeason?: number | null): 
   // Specials have a timeline of their own, so which have aired, and which is
   // newest, needs all their dates (src/lib/utils.ts). One more request, which
   // takes no regular season's place.
-  const hasSpecials = seasons.some(
-    (season: any) => (season.season_number ?? season.seasonNumber) === 0,
-  );
+  const hasSpecials = seasons.some((season: any) => season.season_number === 0);
   return [...[...targets].slice(0, 4), ...(hasSpecials ? [0] : [])];
 }
 

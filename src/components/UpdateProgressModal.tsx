@@ -62,10 +62,6 @@ interface UpdateProgressModalProps {
   show: AnnotatedShow;
   isOpen: boolean;
   onClose: () => void;
-  // Optional callback for components that want a hook after a save
-  // (e.g., to clear UI state). Library state propagation no longer
-  // needs it — handled by LibraryContext's optimistic updateShow.
-  onSuccess?: () => void;
   // Opens at the specials, from a card's line naming them.
   atSpecials?: boolean;
 }
@@ -74,7 +70,6 @@ export default function UpdateProgressModal({
   show,
   isOpen,
   onClose,
-  onSuccess,
   atSpecials = false,
 }: UpdateProgressModalProps) {
   const { shows, sources, updateProgress, addSource } = useLibrary();
@@ -272,7 +267,6 @@ export default function UpdateProgressModal({
         const { saved, undo } = updateProgress(show.id, updates, marks);
         if (await saved) toast.undo(`Updated: ${show.title}`, undo);
       }
-      onSuccess?.();
       onClose();
     } catch (error) {
       console.error(error);

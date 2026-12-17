@@ -23,20 +23,10 @@ import ServicePicker from "./ServicePicker";
 interface ArchiveModalProps {
   show: AnnotatedShow;
   onClose: () => void;
-  // Retained as an optional callback for components that want to do
-  // something after a successful archive (e.g., clear share selection).
-  // Library state propagation no longer needs it — that happens via
-  // LibraryContext's optimistic updateShow.
-  onSuccess?: () => void;
   mode?: "archive" | "review";
 }
 
-export default function ArchiveModal({
-  show,
-  onClose,
-  onSuccess,
-  mode = "archive",
-}: ArchiveModalProps) {
+export default function ArchiveModal({ show, onClose, mode = "archive" }: ArchiveModalProps) {
   const { updateShow, deleteShow, sources } = useLibrary();
   const { recommendersFor, saveRecommenders } = useRecs();
   const [recommenders, setRecommenders] = useState<RecommenderEntry[]>(() =>
@@ -92,7 +82,6 @@ export default function ArchiveModal({
 
       await updateShow(show.id, updateData);
       await saveRecommenders("show", show.id, recommenders);
-      onSuccess?.();
       onClose();
     } catch (e) {
       console.error(e);

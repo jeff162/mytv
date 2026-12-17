@@ -18,20 +18,6 @@ repository in `notes/reviews/2026-12/`; the prompts that produced them are kept 
 Remove an item when it is done, and the file when it is empty. An item marked _unconfirmed_ needs the
 check its report gives before it is worth fixing.
 
-## 7. Comments
-
-- **Missing system comments** at two entry points a reader has to reverse-engineer:
-  `applySyncOperation` in `server/services/syncApplier.ts` (the conflict model) and `LocalSyncService`
-  (cursor, generations, held changes).
-- **A false comment.** `LibraryContext.tsx` says only that file subscribes to the refresh event and that
-  `processSyncQueue` fires it; RecsContext subscribes too, and the queue fires `offline-sync-complete`.
-- **Change-log phrasing** to rewrite in the present tense: the "Background: before this context
-  existed" paragraphs in LibraryContext and RecsContext, `updateClause.ts`, `services/tmdb.ts`, the
-  error comment in `api.ts`, and the `dataIO.ts` note about a schema version from before the baseline.
-- **Dead code kept by comments:** the `onSuccess` props of ArchiveModal and UpdateProgressModal, and an
-  unread `deletingId` in RecList.
-- `parseTmdbData` in `utils.ts` converts old cached rows with no expiry.
-
 ## 8. Stale docs
 
 - `flutter-parity.md` (Rec Cards, Accept) and `RecommendationMutationService`'s comment say Accept makes

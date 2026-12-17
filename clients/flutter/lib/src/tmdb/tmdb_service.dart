@@ -358,9 +358,7 @@ class TmdbService {
     details['seasons'] = seasonsValue.map((season) {
       if (season is! Map) return season;
       final seasonMap = season.cast<String, Object?>();
-      final seasonNumber =
-          (seasonMap['season_number'] as num?)?.toInt() ??
-          (seasonMap['seasonNumber'] as num?)?.toInt();
+      final seasonNumber = (seasonMap['season_number'] as num?)?.toInt();
       final episodes = episodesBySeason[seasonNumber];
       if (episodes == null) return seasonMap;
       return <String, Object?>{...seasonMap, 'episodes': episodes};
@@ -390,52 +388,35 @@ class TmdbService {
           .whereType<Map>()
           .map((season) => season.cast<String, Object?>())
           .where((season) {
-            final number =
-                (season['season_number'] as num?)?.toInt() ??
-                (season['seasonNumber'] as num?)?.toInt() ??
-                0;
+            final number = (season['season_number'] as num?)?.toInt() ?? 0;
             return number > 0;
           })
           .toList();
       final aired =
           seasons.where((season) {
-            final airDate = (season['air_date'] ?? season['airDate'])
-                ?.toString();
+            final airDate = season['air_date']?.toString();
             final parsed = airDate == null ? null : DateTime.tryParse(airDate);
             return parsed != null && !parsed.isAfter(now);
           }).toList()..sort((a, b) {
-            final left =
-                (a['season_number'] as num?)?.toInt() ??
-                (a['seasonNumber'] as num?)?.toInt() ??
-                0;
-            final right =
-                (b['season_number'] as num?)?.toInt() ??
-                (b['seasonNumber'] as num?)?.toInt() ??
-                0;
+            final left = (a['season_number'] as num?)?.toInt() ?? 0;
+            final right = (b['season_number'] as num?)?.toInt() ?? 0;
             return left.compareTo(right);
           });
       if (aired.isNotEmpty) {
-        add(aired.last['season_number'] ?? aired.last['seasonNumber']);
+        add(aired.last['season_number']);
       }
       final upcoming =
           seasons.where((season) {
-            final airDate = (season['air_date'] ?? season['airDate'])
-                ?.toString();
+            final airDate = season['air_date']?.toString();
             final parsed = airDate == null ? null : DateTime.tryParse(airDate);
             return parsed != null && parsed.isAfter(now);
           }).toList()..sort((a, b) {
-            final left =
-                (a['season_number'] as num?)?.toInt() ??
-                (a['seasonNumber'] as num?)?.toInt() ??
-                0;
-            final right =
-                (b['season_number'] as num?)?.toInt() ??
-                (b['seasonNumber'] as num?)?.toInt() ??
-                0;
+            final left = (a['season_number'] as num?)?.toInt() ?? 0;
+            final right = (b['season_number'] as num?)?.toInt() ?? 0;
             return left.compareTo(right);
           });
       if (upcoming.isNotEmpty) {
-        add(upcoming.first['season_number'] ?? upcoming.first['seasonNumber']);
+        add(upcoming.first['season_number']);
       }
     }
 
@@ -445,10 +426,7 @@ class TmdbService {
     final hasSpecials =
         seasonsValue is List<dynamic> &&
         seasonsValue.whereType<Map>().any(
-          (season) =>
-              ((season['season_number'] ?? season['seasonNumber']) as num?)
-                  ?.toInt() ==
-              0,
+          (season) => ((season['season_number']) as num?)?.toInt() == 0,
         );
     return [...targets.take(4), if (hasSpecials) 0];
   }

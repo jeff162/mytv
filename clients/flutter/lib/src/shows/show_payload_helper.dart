@@ -302,10 +302,7 @@ class ShowPayloadHelper {
       return episodeNumber <= _airedEpisodeCount(season, now: now);
     }
     final episode = _episodeByNumber(season, episodeNumber);
-    return _hasAiredByDate(
-      asStringValue(episode?['air_date']) ?? asStringValue(episode?['airDate']),
-      now: now,
-    );
+    return _hasAiredByDate(asStringValue(episode?['air_date']), now: now);
   }
 
   /// Aired episodes against what has been watched: regular ones, and
@@ -348,9 +345,7 @@ class ShowPayloadHelper {
 
     for (final season in seasonsValue.whereType<Map>()) {
       final seasonMap = season.cast<String, Object?>();
-      final seasonNumber =
-          asIntValue(seasonMap['season_number']) ??
-          asIntValue(seasonMap['seasonNumber']);
+      final seasonNumber = asIntValue(seasonMap['season_number']);
       if (seasonNumber == null || seasonNumber < 1) continue;
 
       final airedCount = _airedEpisodeCount(seasonMap, now: now);
@@ -402,10 +397,8 @@ class ShowPayloadHelper {
     return [
       for (final episode in episodes.whereType<Map>())
         if ((
-              asIntValue(episode['episode_number']) ??
-                  asIntValue(episode['episodeNumber']),
-              asStringValue(episode['air_date']) ??
-                  asStringValue(episode['airDate']),
+              asIntValue(episode['episode_number']),
+              asStringValue(episode['air_date']),
             )
             case (final number?, final airDate?)
             when _hasAiredByDate(airDate, now: now))
@@ -537,8 +530,7 @@ class ShowPayloadHelper {
       _seasonByNumber(seasons, seasonNumber),
       episodeNumber,
     );
-    return asStringValue(episode?['air_date']) ??
-        asStringValue(episode?['airDate']);
+    return asStringValue(episode?['air_date']);
   }
 
   /// The specials a show's card says are there: aired, neither watched nor
@@ -597,10 +589,7 @@ class ShowPayloadHelper {
     final now = DateTime.now();
     return seasonsValue.whereType<Map>().any((season) {
       final seasonMap = season.cast<String, Object?>();
-      final seasonNumber =
-          asIntValue(seasonMap['season_number']) ??
-          asIntValue(seasonMap['seasonNumber']) ??
-          0;
+      final seasonNumber = asIntValue(seasonMap['season_number']) ?? 0;
       if (seasonNumber <= 0) return false;
       return _airedEpisodeCount(seasonMap, now: now) > 0;
     });
@@ -757,22 +746,14 @@ class ShowPayloadHelper {
             .whereType<Map>()
             .map((season) => season.cast<String, Object?>())
             .where((season) {
-              final seasonNumber =
-                  asIntValue(season['season_number']) ??
-                  asIntValue(season['seasonNumber']);
+              final seasonNumber = asIntValue(season['season_number']);
               if (seasonNumber == null) return false;
               return _airedEpisodeCount(season, now: now) > 0;
             })
             .toList()
           ..sort((a, b) {
-            final aSeason =
-                asIntValue(a['season_number']) ??
-                asIntValue(a['seasonNumber']) ??
-                0;
-            final bSeason =
-                asIntValue(b['season_number']) ??
-                asIntValue(b['seasonNumber']) ??
-                0;
+            final aSeason = asIntValue(a['season_number']) ?? 0;
+            final bSeason = asIntValue(b['season_number']) ?? 0;
             if (aSeason != bSeason) return aSeason.compareTo(bSeason);
             return _airedEpisodeCount(
               a,
@@ -783,10 +764,7 @@ class ShowPayloadHelper {
     if (airedSeasons.isEmpty) return null;
     final latest = airedSeasons.last;
     return (
-      season:
-          asIntValue(latest['season_number']) ??
-          asIntValue(latest['seasonNumber']) ??
-          0,
+      season: asIntValue(latest['season_number']) ?? 0,
       episode: _airedEpisodeCount(latest, now: now),
     );
   }
@@ -875,18 +853,14 @@ class ShowPayloadHelper {
       final currentSeasonData = _seasonByNumber(seasonsValue, nextSeason);
       final episodeCount = _hasEpisodeDates(currentSeasonData)
           ? _airedEpisodeCount(currentSeasonData)
-          : asIntValue(currentSeasonData?['episode_count']) ??
-                asIntValue(currentSeasonData?['episodeCount']) ??
-                0;
+          : asIntValue(currentSeasonData?['episode_count']) ?? 0;
       if (currentSeasonData != null &&
           episodeCount > 0 &&
           nextEpisode > episodeCount) {
         final nextSeasonData = _seasonByNumber(seasonsValue, nextSeason + 1);
         final nextSeasonEpisodeCount = _hasEpisodeDates(nextSeasonData)
             ? _airedEpisodeCount(nextSeasonData)
-            : asIntValue(nextSeasonData?['episode_count']) ??
-                  asIntValue(nextSeasonData?['episodeCount']) ??
-                  0;
+            : asIntValue(nextSeasonData?['episode_count']) ?? 0;
         if (nextSeasonData != null && nextSeasonEpisodeCount > 0) {
           nextSeason += 1;
           nextEpisode = 1;
@@ -901,16 +875,11 @@ class ShowPayloadHelper {
       if (_hasEpisodeDates(nextSeasonData)) {
         final episode = _episodeByNumber(nextSeasonData, nextEpisode);
         if (episode == null ||
-            !_hasAiredByDate(
-              asStringValue(episode['air_date']) ??
-                  asStringValue(episode['airDate']),
-            )) {
+            !_hasAiredByDate(asStringValue(episode['air_date']))) {
           return null;
         }
       } else {
-        final airDate =
-            asStringValue(nextSeasonData?['air_date']) ??
-            asStringValue(nextSeasonData?['airDate']);
+        final airDate = asStringValue(nextSeasonData?['air_date']);
         if (airDate != null && !_hasAiredByDate(airDate)) return null;
       }
     }
@@ -982,9 +951,7 @@ class ShowPayloadHelper {
   ) {
     for (final season in seasons.whereType<Map>()) {
       final seasonMap = season.cast<String, Object?>();
-      final candidate =
-          asIntValue(seasonMap['season_number']) ??
-          asIntValue(seasonMap['seasonNumber']);
+      final candidate = asIntValue(seasonMap['season_number']);
       if (candidate == seasonNumber) return seasonMap;
     }
     return null;
@@ -1015,9 +982,7 @@ class ShowPayloadHelper {
     if (episodes is! List<dynamic>) return null;
     for (final episode in episodes.whereType<Map>()) {
       final episodeMap = episode.cast<String, Object?>();
-      final candidate =
-          asIntValue(episodeMap['episode_number']) ??
-          asIntValue(episodeMap['episodeNumber']);
+      final candidate = asIntValue(episodeMap['episode_number']);
       if (candidate == episodeNumber) return episodeMap;
     }
     return null;
@@ -1034,19 +999,14 @@ class ShowPayloadHelper {
     if (episodes is List<dynamic> && episodes.isNotEmpty) {
       return episodes.whereType<Map>().where((episode) {
         final episodeMap = episode.cast<String, Object?>();
-        final airDate =
-            asStringValue(episodeMap['air_date']) ??
-            asStringValue(episodeMap['airDate']);
+        final airDate = asStringValue(episodeMap['air_date']);
         return _hasAiredByDate(airDate, now: now);
       }).length;
     }
 
-    final airDate =
-        asStringValue(season['air_date']) ?? asStringValue(season['airDate']);
+    final airDate = asStringValue(season['air_date']);
     if (airDate == null || _hasAiredByDate(airDate, now: now)) {
-      return asIntValue(season['episode_count']) ??
-          asIntValue(season['episodeCount']) ??
-          0;
+      return asIntValue(season['episode_count']) ?? 0;
     }
     return 0;
   }

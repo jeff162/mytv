@@ -620,10 +620,6 @@ export default function RecList() {
     return () => clearTimeout(timer);
   }, [newRec.title, isAdding]);
 
-  // Recs / contacts / pending state and their fetch + force-refresh
-  // wiring live in RecsContext now. RecList just reads from useRecs()
-  // and calls its mutators.
-
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeProfile || !newRec.title) return;

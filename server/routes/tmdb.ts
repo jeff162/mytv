@@ -59,7 +59,6 @@ function readTmdbNumber(value: string, min: 0 | 1): number | null {
   return Number.isSafeInteger(number) && number >= min ? number : null;
 }
 
-// Get Season details (episodes)
 router.get("/api/tmdb/show/:id/season/:season", authMiddleware, async (req, res) => {
   if (!tmdbApiKey()) return res.status(400).json({ error: "TMDB not configured" });
   const tmdbId = readTmdbNumber(req.params.id, 1);

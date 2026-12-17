@@ -3,26 +3,20 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-// Shared library state for shows + sources.
+// Shared library state: the active profile's shows and sources.
 //
-// Background: before this context existed, every page that displayed
-// shows (WatchNow, ShowList, RecList, AddShowModal, ShareModal, ...)
-// independently fetched shows and sources, computed `isSuspended`
-// from the cross-reference, listened for `mytv-force-refresh-data`,
-// and re-fetched the entire list after every mutation. The two
-// flagship pages were effectively two parallel applications coupled
-// only by a string event name.
+// Every page that shows the library (WatchNow, ShowList, RecList,
+// AddShowModal, ShareModal, ...) reads it through `useLibrary()` rather
+// than fetching its own copy, so a change made on one page shows on the
+// others, and `isSuspended` is worked out in one place. Mutators update
+// the shared copy first and refetch only on failure, so a `markWatched`
+// that succeeds costs no round trip.
 //
-// LibraryContext owns shows + sources for the active profile. Pages
-// consume `useLibrary()` and render off shared state. Mutators apply
-// optimistic local updates and reconcile with a refetch on failure
-// — so a `markWatched` no longer triggers a round-trip refetch on
-// success and the UI stays snappy.
-//
-// `mytv-force-refresh-data` should only be subscribed to in this
-// file. The event still fires from `api.processSyncQueue()` after
-// the offline write queue flushes; we re-fetch to surface the
-// reconciled server state.
+// When the offline queue finishes replaying, `api.processSyncQueue()`
+// fires `offline-sync-complete` and App.tsx passes it on as
+// `mytv-force-refresh-data`. The contexts that hold server data, this one
+// and RecsContext, refetch on it to show what the server made of the
+// replayed changes; pages leave the event to them.
 
 import React, {
   createContext,
@@ -95,9 +89,8 @@ interface LibraryContextType {
   // Resolves false if the delete was not saved (and the show is back).
   deleteShow: (id: string) => Promise<boolean>;
   // Bumps episode/season; rolls into the next aired season when
-  // the current one is exhausted, and marks the show watching. Mirrors the calculation
-  // previously inlined in WatchNow.markWatched. Returns this click's
-  // undo; the save itself continues in the background.
+  // the current one is exhausted, and marks the show watching. Returns
+  // this click's undo; the save itself continues in the background.
   markWatched: (show: AnnotatedShow) => () => void;
   // Un-archive: clears `isArchived` and sets status to 'want-to-watch',
   // because unarchiving shows interest and not a decision to start.
@@ -160,7 +153,13 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     sourcesRef.current = typeof next === "function" ? next(sourcesRef.current) : next;
     setSourcesState(sourcesRef.current);
   }, []);
-  const [loading, setLoading] = useState(true);
+  // The profile the lists were last loaded for: null for no profile,
+  // undefined before the first load. Loading is worked out from it rather
+  // than set by the effect below, because the render with a new profile
+  // comes before that effect, and would otherwise say the previous
+  // profile's lists are loaded.
+  const [loadedFor, setLoadedFor] = useState<string | null>();
+  const loading = loadedFor !== (activeProfile?.id ?? null);
   const [error, setError] = useState<Error | null>(null);
 
   // Annotated view derived from raw state — auto-recomputes when
@@ -172,7 +171,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     if (!activeProfile) {
       setRawShows([]);
       setSources([]);
-      setLoading(false);
+      setLoadedFor(null);
       return;
     }
     try {
@@ -184,18 +183,16 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       console.error("Library fetch failed", e);
       setError(e instanceof Error ? e : new Error(String(e)));
     } finally {
-      setLoading(false);
+      setLoadedFor(activeProfile.id);
     }
   }, [activeProfile]);
 
   // Refetch when the active profile changes.
   useEffect(() => {
-    setLoading(true);
     refetch();
   }, [refetch]);
 
-  // Single subscription to the offline-queue's "I just flushed,
-  // please reconcile" event. No other component should listen.
+  // Refetch after the offline queue replays (see the top of the file).
   useEffect(() => {
     const handler = () => {
       refetch();

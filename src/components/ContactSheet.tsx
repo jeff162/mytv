@@ -344,7 +344,6 @@ export const ContactSheet = ({
           )}
 
           <div ref={scrollContainerRef} className="flex-1 overflow-y-auto min-h-0 space-y-8 pr-1">
-            {/* My Info */}
             <section className="bg-indigo-50 dark:bg-indigo-950/20 rounded-2xl p-4 border border-indigo-100 dark:border-indigo-900/50">
               <h3 className="text-[10px] font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-widest mb-3 flex items-center gap-2">
                 <Info size={12} />
@@ -406,7 +405,6 @@ export const ContactSheet = ({
               </div>
             </section>
 
-            {/* Friends List */}
             <section>
               <div className="flex justify-between items-center mb-4">
                 <h3 className="text-[10px] font-black text-zinc-400 uppercase tracking-widest flex items-center gap-2">

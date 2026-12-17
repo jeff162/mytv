@@ -3,30 +3,22 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-// Shared recs / contacts / inbox state — the social-graph half of
-// the app, parallel to LibraryContext which owns shows + sources.
+// Shared recs, contacts and inbox state: the social half of the app,
+// alongside LibraryContext's shows and sources.
 //
-// Background: before this context existed, RecList held all of recs,
-// contacts, and the pending-recommendations inbox in its own local
-// state and refetched on every tab visit. Because tabs unmount on
-// switch, switching to Recs always showed a "Loading recommendations..."
-// flash even when the data was unchanged from two seconds ago.
-// ContactSheet and ShareModal independently fetched contacts too,
-// so the contacts list was the same data fanned out across three
-// independent caches.
-//
-// RecsContext owns the canonical copy of all three lists for the
-// active profile. Consumers read via `useRecs()` and call the
-// exposed mutators, which apply optimistic updates and reconcile
-// with a refetch on failure (mirroring LibraryContext's pattern).
+// RecsContext holds the one copy of all three lists for the active
+// profile. It outlives the tabs, which unmount on switch, so going back to
+// Recs shows the lists at once rather than a loading flash, and RecList,
+// ContactSheet and ShareModal share one contacts list. Consumers read via
+// `useRecs()` and call its mutators, which update the shared copy first
+// and refetch on failure, as LibraryContext's do.
 // Accepting a recommendation lists the new show through the Library's
 // `addShow`, and accepting a pending share triggers `refetchLibrary`,
 // because both create rows on the library side.
 //
-// The `mytv-force-refresh-data` subscription handles offline-queue
-// flushes the same way LibraryContext does — both contexts re-fetch
-// on the event so the offline-queued mutations on either domain
-// surface cleanly when the queue drains.
+// Like LibraryContext, it refetches on `mytv-force-refresh-data` after the
+// offline queue replays, to show what the server made of queued changes to
+// recs and contacts (see LibraryContext for where the event comes from).
 
 import React, {
   createContext,
@@ -205,7 +197,9 @@ export function RecsProvider({ children }: { children: React.ReactNode }) {
   const [pendingSeenThreshold, setPendingSeenThreshold] = useState<number>(() =>
     readThreshold(activeProfile?.id),
   );
-  const [loading, setLoading] = useState(true);
+  // The profile the lists were last loaded for, as in LibraryContext.
+  const [loadedFor, setLoadedFor] = useState<string | null>();
+  const loading = loadedFor !== (activeProfile?.id ?? null);
   const [error, setError] = useState<Error | null>(null);
 
   const pendingDotCount = useMemo(() => {
@@ -218,7 +212,7 @@ export function RecsProvider({ children }: { children: React.ReactNode }) {
       setContacts([]);
       setRecommenders([]);
       setPendingRecommendations([]);
-      setLoading(false);
+      setLoadedFor(null);
       return;
     }
     try {
@@ -237,14 +231,13 @@ export function RecsProvider({ children }: { children: React.ReactNode }) {
       console.error("Recs fetch failed", e);
       setError(e instanceof Error ? e : new Error(String(e)));
     } finally {
-      setLoading(false);
+      setLoadedFor(activeProfile.id);
     }
   }, [activeProfile]);
 
   // Refetch when the active profile changes; also rehydrate the
   // per-profile last-seen threshold from localStorage.
   useEffect(() => {
-    setLoading(true);
     setPendingSeenThreshold(readThreshold(activeProfile?.id));
     refetch();
   }, [refetch, activeProfile?.id]);

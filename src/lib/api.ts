@@ -343,15 +343,11 @@ async function fetchWithAuth(
     if (!onlineOnly && isGet) writeOfflineCopy(fallbackKey, data);
     return data;
   } catch (e) {
-    // The two failure modes here used to silently `return []` for GETs:
-    //   1) the server is mid-restart and is serving the placeholder
-    //      `<title>Starting Server...</title>` HTML — transient.
-    //   2) we got back something that isn't JSON at all — a real bug
-    //      somewhere upstream.
-    // Both got conflated with "no data," and a caller renderered an
-    // empty list when it should have surfaced an error or retried.
-    // We throw on both now; consumers that want the empty-list UX can
-    // catch and produce it themselves.
+    // A body that is not JSON is an error, not an empty answer: either the
+    // server is mid-restart and serving its `<title>Starting Server...</title>`
+    // placeholder (transient), or something upstream is broken. Answering
+    // `[]` would render an empty list where the user should see an error or
+    // a retry; a caller that wants the empty list catches and makes one.
     if (text.includes("<title>Starting Server...</title>")) {
       throw new Error("Server is starting or restarting, please wait a moment and try again.");
     }

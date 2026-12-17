@@ -86,6 +86,28 @@ export interface ApplySyncOperationResult {
   lostFields?: string[];
 }
 
+// The server's rules for a pushed change, by kind of data (ADR-006):
+// - A delete leaves a tombstone. A create or update made no later than it is
+//   refused, and so is a delete of a row edited since the delete was made. A
+//   create after the delete starts the row afresh.
+// - A field without a version goes to the newest edit of that field
+//   (sync_field_edits), not of the row, so edits of different fields both
+//   keep. A field that loses comes back in lostFields for the device to tell
+//   its user; the rest of the update applies.
+// - Show progress carries the progressVersion its device last saw. A stale
+//   one is refused unless it moves the position farther (showProgress.ts).
+//   Episode marks are judged one by one, newest edit winning.
+// - A source's details, availability and links are versioned separately, and
+//   a change based on an older version of its group is refused.
+// - A row's updatedAt never goes back (applyNewerUpdate).
+// - Received, sent and recommender rows are only created, so a replayed
+//   create is ignored by id.
+// - canonicalPayload replaces the logged payload, so devices pull the row as
+//   the server resolved it.
+//
+// routes/sync.ts reads a refusal's `reason` text: COLLISION_REASONS are held
+// for the device's user, "unsupported …" and "no supported …" stay in the log
+// for newer clients, and anything else is dropped and reported to the device.
 export function applySyncOperation(
   operation: ApplySyncOperationInput,
   context: ApplySyncOperationContext,

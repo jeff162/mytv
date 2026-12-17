@@ -176,17 +176,14 @@ test("a season's stored episodes are read in the season route's shape", () => {
           { episode_number: 2, name: "", air_date: null },
         ],
       },
-      // An older cached row's camelCase.
-      { seasonNumber: 3, episodes: [{ episodeNumber: 1, airDate: "2026-01-01" }] },
     ],
   };
-  assert.deepEqual(storedSeasonEpisodes(tmdbData, 2), [
+  const season2 = [
     { id: 71, episodeNumber: 1, name: "Pilot", airDate: "2025-01-01" },
     { episodeNumber: 2, name: "Episode 2", airDate: null },
-  ]);
-  assert.deepEqual(storedSeasonEpisodes(JSON.stringify(tmdbData), 3), [
-    { episodeNumber: 1, name: "Episode 1", airDate: "2026-01-01" },
-  ]);
+  ];
+  assert.deepEqual(storedSeasonEpisodes(tmdbData, 2), season2);
+  assert.deepEqual(storedSeasonEpisodes(JSON.stringify(tmdbData), 2), season2);
   // Only a count: Add Show asks TMDB for these.
   assert.equal(storedSeasonEpisodes(tmdbData, 1), null);
   assert.equal(storedSeasonEpisodes(tmdbData, 4), null);
