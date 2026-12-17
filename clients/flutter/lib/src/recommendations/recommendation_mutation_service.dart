@@ -155,12 +155,22 @@ class RecommendationMutationService {
   ///   it is never copied, and nothing is added to Sources. A movie has no
   ///   service.
   ///
-  /// Returns the new show, so the caller can undo.
-  Future<LocalShow> acceptRecommendation(
-    LocalRecommendation recommendation, {
+  /// The recommendation accepted is the stored one, not the caller's copy,
+  /// so a change pulled since the list drew it is kept. Returns the new show
+  /// and the recommendation as accepted, so the caller can undo; null when
+  /// the recommendation is gone, deleted or accepted on another device
+  /// meanwhile, as the server refuses it then.
+  Future<({LocalShow show, LocalRecommendation accepted})?>
+  acceptRecommendation(
+    LocalRecommendation drawn, {
     required String? service,
     TmdbShowBundle? tmdbBundle,
-  }) async {
+  }) => database.transaction(() async {
+    final recommendation = await database.getRecommendation(
+      profileId: drawn.profileId,
+      id: drawn.id,
+    );
+    if (recommendation == null) return null;
     final now = DateTime.now().millisecondsSinceEpoch;
     final showId = _uuid.v4();
     final raw = ShowPayloadHelper.decodeObjectMap(recommendation.rawJson);
@@ -209,34 +219,32 @@ class RecommendationMutationService {
       rawJson: jsonEncode(showPayload),
     );
 
-    await database.transaction(() async {
-      await database.storeLocalEdit(
-        show: show,
-        operations: [
-          LocalSyncQueueItem(
-            operationId: _uuid.v4(),
-            profileId: recommendation.profileId,
-            entityType: 'show',
-            entityId: showId,
-            action: 'create',
-            payloadJson: jsonEncode(showPayload),
-            createdAt: now,
-          ),
-        ],
-      );
-      // After the show's create, so the server has the show when its rows
-      // arrive, and before the delete, which takes the recommendation's.
-      await _recommenders.copy(
-        profileId: recommendation.profileId,
-        fromKind: 'recommendation',
-        fromId: recommendation.id,
-        toKind: 'show',
-        toId: showId,
-      );
-      await deleteRecommendation(recommendation);
-    });
-    return show;
-  }
+    await database.storeLocalEdit(
+      show: show,
+      operations: [
+        LocalSyncQueueItem(
+          operationId: _uuid.v4(),
+          profileId: recommendation.profileId,
+          entityType: 'show',
+          entityId: showId,
+          action: 'create',
+          payloadJson: jsonEncode(showPayload),
+          createdAt: now,
+        ),
+      ],
+    );
+    // After the show's create, so the server has the show when its rows
+    // arrive, and before the delete, which takes the recommendation's.
+    await _recommenders.copy(
+      profileId: recommendation.profileId,
+      fromKind: 'recommendation',
+      fromId: recommendation.id,
+      toKind: 'show',
+      toId: showId,
+    );
+    await deleteRecommendation(recommendation);
+    return (show: show, accepted: recommendation);
+  });
 
   /// Puts back a deleted recommendation with [recommenders], for undoing
   /// Accept. It gets a new id, as on the web, because the server refuses a

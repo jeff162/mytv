@@ -74,11 +74,11 @@ void main() {
         posterUrl: 'https://image.tmdb.org/t/p/w500/tmdb-poster.jpg',
       );
 
-      final show = await service.acceptRecommendation(
+      final show = (await service.acceptRecommendation(
         recommendation,
         service: 'Max',
         tmdbBundle: bundle,
-      );
+      ))!.show;
 
       final stored = (await database.getShows(
         profileId: recommendation.profileId,
@@ -149,10 +149,10 @@ void main() {
       );
     }
 
-    final show = await service.acceptRecommendation(
+    final show = (await service.acceptRecommendation(
       recommendation,
       service: null,
-    );
+    ))!.show;
 
     // The recommendation's own went with it.
     final rows = await database.getRecommenders(profileId: profileId);
@@ -182,10 +182,10 @@ void main() {
       'and leaves comments empty with no notes', () async {
     final (service, recommendation) = await seed(notes: null);
 
-    final show = await service.acceptRecommendation(
+    final show = (await service.acceptRecommendation(
       recommendation,
       service: null,
-    );
+    ))!.show;
 
     final payload = payloadOf(show);
     expect(payload['tmdbId'], 111803);
@@ -197,12 +197,12 @@ void main() {
       'whatever the recommendation names', () async {
     final (movies, movie) = await seed(mediaType: MediaType.movie);
     expect(
-      (await movies.acceptRecommendation(movie, service: 'Max')).service,
+      (await movies.acceptRecommendation(movie, service: 'Max'))!.show.service,
       isNull,
     );
     final (shows, show) = await seed();
     expect(
-      (await shows.acceptRecommendation(show, service: ' ')).service,
+      (await shows.acceptRecommendation(show, service: ' '))!.show.service,
       isNull,
     );
   });
@@ -217,7 +217,7 @@ void main() {
     );
 
     final payload = payloadOf(
-      await service.acceptRecommendation(recommendation, service: null),
+      (await service.acceptRecommendation(recommendation, service: null))!.show,
     );
     expect(payload['tmdbId'], 111803);
     expect(payload['totalSeasons'], 3);
@@ -225,6 +225,40 @@ void main() {
     expect(
       payload['posterUrl'],
       'https://image.tmdb.org/t/p/w500/rec-poster.jpg',
+    );
+  });
+
+  test('accept takes notes pulled since the list drew it', () async {
+    final (service, drawn) = await seed();
+    await database.upsertRecommendation(
+      LocalRecommendation(
+        id: drawn.id,
+        profileId: drawn.profileId,
+        title: drawn.title,
+        updatedAt: drawn.updatedAt + 1000,
+        service: drawn.service,
+        notes: 'Skip the first episode',
+        rawJson: drawn.rawJson,
+      ),
+    );
+
+    final result = await service.acceptRecommendation(drawn, service: null);
+
+    expect(payloadOf(result!.show)['comments'], 'Skip the first episode');
+    // Undo puts back the recommendation as accepted.
+    expect(result.accepted.notes, 'Skip the first episode');
+  });
+
+  test('accept of a recommendation gone since the list drew it does '
+      'nothing', () async {
+    final (service, drawn) = await seed();
+    await database.deleteEntity(table: 'recommendations', id: drawn.id);
+
+    expect(await service.acceptRecommendation(drawn, service: null), isNull);
+    expect(await database.getShows(profileId: drawn.profileId), isEmpty);
+    expect(
+      await database.getQueuedOperations(profileId: drawn.profileId),
+      isEmpty,
     );
   });
 

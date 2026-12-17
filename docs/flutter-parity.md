@@ -23,7 +23,8 @@ current work order, so a new session can pick up the next item here. Not all of 
 item when it is done.
 
 1. The rest of the [code review findings](backlog/code-review-2026-12.md), in the order of its
-   sections. Sections 1 to 3 (security, the web offline queue and server write paths) are done.
+   sections. Sections 1 to 4 (security, the web offline queue, server write paths and Flutter edits)
+   are done.
 
 Not yet scheduled: the open questions in [sharing-design.md](backlog/sharing-design.md#questions-to-settle),
 and [guest connections](backlog/guest-connections.md), which needs a native app.

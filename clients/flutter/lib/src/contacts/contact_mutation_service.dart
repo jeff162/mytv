@@ -62,43 +62,63 @@ class ContactMutationService {
     return contact;
   }
 
+  /// Saves an edit made from [contact], the copy the caller loaded. Only the
+  /// fields set to something other than that copy has are written, onto the
+  /// row as it is stored now, so a change pulled while the edit was open
+  /// (a link made on another device) is kept. A friend deleted meanwhile
+  /// stays deleted.
   Future<void> updateContact(
     LocalContact contact, {
     required String name,
     required String? friendProfileId,
   }) async {
-    final changes = <String, Object?>{
+    final edit = <String, Object?>{
       if (name != contact.name) 'name': name,
       if (friendProfileId != contact.friendProfileId)
         'friendProfileId': friendProfileId,
     };
-    // Nothing changed, so there is nothing to save or send.
-    if (changes.isEmpty) return;
-    final now = DateTime.now().millisecondsSinceEpoch;
-    final payload = <String, Object?>{
-      ..._storedFields(contact),
-      'id': contact.id,
-      'profileId': contact.profileId,
-      'name': name,
-      'friendProfileId': friendProfileId,
-      'updatedAt': now,
-    };
-    // Only what changed is sent, as for every update.
-    final operation = <String, Object?>{
-      'id': contact.id,
-      'profileId': contact.profileId,
-      ...changes,
-      'updatedAt': now,
-    };
+    if (edit.isEmpty) return;
 
     await database.transaction(() async {
+      final current = await database.getContact(
+        profileId: contact.profileId,
+        id: contact.id,
+      );
+      if (current == null) return;
+      final stored = <String, Object?>{
+        'name': current.name,
+        'friendProfileId': current.friendProfileId,
+      };
+      final changes = <String, Object?>{
+        for (final MapEntry(:key, :value) in edit.entries)
+          if (value != stored[key]) key: value,
+      };
+      // Nothing changed, so there is nothing to save or send.
+      if (changes.isEmpty) return;
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final payload = <String, Object?>{
+        ..._storedFields(current),
+        'id': current.id,
+        'profileId': current.profileId,
+        ...stored,
+        ...changes,
+        'updatedAt': now,
+      };
+      // Only what changed is sent, as for every update.
+      final operation = <String, Object?>{
+        'id': contact.id,
+        'profileId': contact.profileId,
+        ...changes,
+        'updatedAt': now,
+      };
+
       await database.upsertContact(
         LocalContact(
-          id: contact.id,
-          profileId: contact.profileId,
-          name: name,
+          id: current.id,
+          profileId: current.profileId,
+          name: payload['name'] as String,
           updatedAt: now,
-          friendProfileId: friendProfileId,
+          friendProfileId: payload['friendProfileId'] as String?,
           rawJson: jsonEncode(payload),
         ),
       );

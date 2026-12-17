@@ -1246,7 +1246,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     _requestOpportunisticSync();
   }
 
-  Future<void> _updateLocalShow(
+  Future<LocalShow?> _updateLocalShow(
     LocalShow show, {
     required String title,
     required String? service,
@@ -1255,7 +1255,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     Map<String, Object?> payloadUpdates = const <String, Object?>{},
     Duration? syncDebounceDelay,
   }) async {
-    await _showMutationService.updateShow(
+    final written = await _showMutationService.updateShow(
       show,
       title: title,
       service: service,
@@ -1266,6 +1266,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
     _refreshSnapshot();
     _requestOpportunisticSync(initialDebounceDelay: syncDebounceDelay);
+    return written;
   }
 
   Future<void> _deleteLocalShow(LocalShow show) async {
@@ -1772,26 +1773,20 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     }
   }
 
-  /// The Sources page's Edit sheet. Availability is read from the current
-  /// row, in case it changed while the sheet was open. Returns whether it
-  /// saved; on failure the sheet stays open, as on the web.
+  /// The Sources page's Edit sheet, which does not change availability.
+  /// Returns whether it saved; on failure the sheet stays open, as on the
+  /// web.
   Future<bool> _saveSourceEdit(LocalSource source, SourceEdit edit) async {
-    final current =
-        SourceHelper.sourceById(
-          _lastSnapshot?.sources ?? const [],
-          source.id,
-        ) ??
-        source;
     try {
       await _updateLocalSource(
-        current,
+        source,
         name: edit.name,
         type: edit.type,
         networkName: edit.networkName,
         aliasForSourceId: edit.aliasForSourceId,
         providedBySourceId: edit.providedBySourceId,
-        suspendedAt: current.suspendedAt,
-        isActive: current.isActive,
+        suspendedAt: source.suspendedAt,
+        isActive: source.isActive,
       );
       return true;
     } catch (e) {
@@ -1883,7 +1878,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       if (service == null) return false;
     }
 
-    final LocalShow show;
+    final ({LocalShow show, LocalRecommendation accepted})? result;
     final List<RecommenderEntry> recommenders;
     try {
       // Kept for Undo, which puts them back on the restored recommendation.
@@ -1893,7 +1888,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         parentId: recommendation.id,
       );
       final tmdbBundle = await _fetchTmdbBundleForAccept(recommendation);
-      show = await _recommendationMutationService.acceptRecommendation(
+      result = await _recommendationMutationService.acceptRecommendation(
         recommendation,
         service: service,
         tmdbBundle: tmdbBundle,
@@ -1906,12 +1901,17 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       _requestOpportunisticSync();
     }
 
+    // Gone since the list drew it: deleted, or accepted on another device.
+    if (result == null) {
+      _showMessage('Failed to accept recommendation.');
+      return false;
+    }
+    final (:show, :accepted) = result;
     if (mounted) {
       _toasts.undo(
-        'Accepted: ${recommendation.title}',
-        () => unawaited(
-          _undoAcceptRecommendation(recommendation, show, recommenders),
-        ),
+        'Accepted: ${accepted.title}',
+        () =>
+            unawaited(_undoAcceptRecommendation(accepted, show, recommenders)),
       );
     }
     return true;
@@ -3193,7 +3193,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _setShowStatus(LocalShow show, String status) =>
+  Future<LocalShow?> _setShowStatus(LocalShow show, String status) =>
       _updateLocalShow(
         show,
         title: show.title,
@@ -3209,11 +3209,11 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       await _setShowStatus(show, ShowStatus.watching);
       return;
     }
-    await _setShowStatus(show, ShowStatus.wantToWatch);
-    if (!mounted) return;
+    final written = await _setShowStatus(show, ShowStatus.wantToWatch);
+    if (!mounted || written == null) return;
     _toasts.undo(
       'Watch later: ${show.title}',
-      () => unawaited(_setShowStatus(show, show.status)),
+      () => unawaited(_setShowStatus(written, show.status)),
     );
   }
 

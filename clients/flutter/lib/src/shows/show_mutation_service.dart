@@ -37,18 +37,27 @@ class ShowMutationService {
   // a second Watched tap that lands before the list redraws would otherwise
   // repeat the first tap's edit, with the same position and base progress
   // version, and the server rejects it as stale. Reading inside the queue
-  // also stops two taps from both reading the row before either writes it.
+  // also stops two taps from both reading the row before either writes it,
+  // and reading in the edit's transaction stops a sync from writing the row
+  // between the read and the write. A show deleted meanwhile, here or by a
+  // pull, stays deleted: the edit is dropped.
   Future<void> _pendingShowEdit = Future<void>.value();
 
-  Future<T> _serializeShowEdit<T>(Future<T> Function() edit) {
-    final result = _pendingShowEdit.then((_) => edit());
+  Future<T?> _editStoredShow<T>(
+    LocalShow show,
+    Future<T?> Function(LocalShow current) edit,
+  ) {
+    final result = _pendingShowEdit.then(
+      (_) => database.transaction(() async {
+        final current = await database.getShow(
+          profileId: show.profileId,
+          id: show.id,
+        );
+        return current == null ? null : edit(current);
+      }),
+    );
     _pendingShowEdit = result.then<void>((_) {}, onError: (_) {});
     return result;
-  }
-
-  Future<LocalShow> _storedShow(LocalShow show) async {
-    return await database.getShow(profileId: show.profileId, id: show.id) ??
-        show;
   }
 
   Future<int> refreshTmdbMetadataForActiveProfile() async {
@@ -212,8 +221,7 @@ class ShowMutationService {
   /// the position moves it there, and an Up Next the position has passed is
   /// marked watched ([watchedChoice]). Returns its undo.
   Future<ProgressUndo?> markWatched(LocalShow show, {required int watchedAt}) {
-    return _serializeShowEdit(() async {
-      final current = await _storedShow(show);
+    return _editStoredShow(show, (current) async {
       final payload = ShowPayloadHelper.decodeObjectMap(current.rawJson);
       // Becoming caught up, or watching a special, changes what is set aside
       // ([ShowPayloadHelper.progressRecord]); the undo puts it back too.
@@ -249,9 +257,9 @@ class ShowMutationService {
     });
   }
 
-  /// Writes a change of what has been watched: the show's fields and the
-  /// episodes whose mark changes with it ([changedMarks]). Returns its undo,
-  /// or null when nothing changed.
+  /// Writes a change of what has been watched, made from [show]: the show's
+  /// fields ([_ShowEdit]) and the episodes whose mark changes with it
+  /// ([changedMarks]). Returns its undo, or null when nothing changed.
   Future<ProgressUndo?> updateProgress(
     LocalShow show, {
     required String? service,
@@ -260,16 +268,24 @@ class ShowMutationService {
     Map<String, Object?> payloadUpdates = const <String, Object?>{},
     List<MarkChange> marks = const [],
   }) {
-    return _serializeShowEdit(
-      () async => _writeProgress(
-        await _storedShow(show),
+    return _editStoredShow(show, (current) {
+      final edit = _ShowEdit.from(
+        show,
+        title: show.title,
         service: service,
         status: status,
         isArchived: isArchived,
         payloadUpdates: payloadUpdates,
+      ).onto(current);
+      return _writeProgress(
+        current,
+        service: edit.service,
+        status: edit.status,
+        isArchived: edit.isArchived,
+        payloadUpdates: edit.payloadUpdates,
         marks: marks,
-      ),
-    );
+      );
+    });
   }
 
   /// - Watching something (a new position or a watched mark) sets
@@ -308,10 +324,12 @@ class ShowMutationService {
       marks: marks,
       now: now,
     );
-    if (!written) return null;
+    if (written == null) return null;
     final restored = restoredMarks(ProgressState.of(before).marks, marks);
+    // Made from the show as this change left it, so each field it changed
+    // goes back.
     return () => updateProgress(
-      current,
+      written,
       service: current.service,
       status: current.status,
       isArchived: current.isArchived,
@@ -320,9 +338,9 @@ class ShowMutationService {
     );
   }
 
-  /// Fields not in [payloadUpdates] come from the stored row, so a stale
-  /// [show] cannot write old values back over a newer local edit.
-  Future<void> updateShow(
+  /// Saves an edit made from [show] ([_ShowEdit]). Returns the show as
+  /// written, or null when nothing changed or the show is gone.
+  Future<LocalShow?> updateShow(
     LocalShow show, {
     required String title,
     required String? service,
@@ -330,14 +348,22 @@ class ShowMutationService {
     required bool isArchived,
     Map<String, Object?> payloadUpdates = const <String, Object?>{},
   }) {
-    return _serializeShowEdit(() async {
-      await _writeShowUpdate(
-        await _storedShow(show),
+    return _editStoredShow(show, (current) {
+      final edit = _ShowEdit.from(
+        show,
         title: title,
         service: service,
         status: status,
         isArchived: isArchived,
         payloadUpdates: payloadUpdates,
+      ).onto(current);
+      return _writeShowUpdate(
+        current,
+        title: edit.title,
+        service: edit.service,
+        status: edit.status,
+        isArchived: edit.isArchived,
+        payloadUpdates: edit.payloadUpdates,
       );
     });
   }
@@ -348,8 +374,8 @@ class ShowMutationService {
   /// with the position where it was. Marks alone (a skip) are queued as their
   /// own `episode_mark` changes, so a delete of the show elsewhere simply
   /// wins, where an edit of the show would be a collision for the user.
-  /// Returns whether anything changed.
-  Future<bool> _writeShowUpdate(
+  /// Returns the show as written, or null when nothing changed.
+  Future<LocalShow?> _writeShowUpdate(
     LocalShow show, {
     required String title,
     required String? service,
@@ -397,7 +423,7 @@ class ShowMutationService {
       now: at,
     );
     // Nothing the server keeps changed, so there is nothing to save or send.
-    if (operation == null && dated.isEmpty) return false;
+    if (operation == null && dated.isEmpty) return null;
     if (operation == null) {
       await database.storeLocalEdit(
         marks: dated,
@@ -414,7 +440,7 @@ class ShowMutationService {
             ),
         ],
       );
-      return true;
+      return show;
     }
     // Watch Later carries a version too, but does not move the progress.
     if (operation.containsKey('currentEpisode')) {
@@ -438,17 +464,18 @@ class ShowMutationService {
       ];
     }
 
+    final written = LocalShow(
+      id: show.id,
+      profileId: show.profileId,
+      title: ShowPayloadHelper.asStringValue(payload['title']) ?? title,
+      status: ShowPayloadHelper.asStringValue(payload['status']) ?? status,
+      updatedAt: at,
+      service: ShowPayloadHelper.asStringValue(payload['service']),
+      isArchived: isArchived,
+      rawJson: jsonEncode(payload),
+    );
     await database.storeLocalEdit(
-      show: LocalShow(
-        id: show.id,
-        profileId: show.profileId,
-        title: ShowPayloadHelper.asStringValue(payload['title']) ?? title,
-        status: ShowPayloadHelper.asStringValue(payload['status']) ?? status,
-        updatedAt: at,
-        service: ShowPayloadHelper.asStringValue(payload['service']),
-        isArchived: isArchived,
-        rawJson: jsonEncode(payload),
-      ),
+      show: written,
       marks: dated,
       operations: [
         LocalSyncQueueItem(
@@ -462,7 +489,7 @@ class ShowMutationService {
         ),
       ],
     );
-    return true;
+    return written;
   }
 
   Future<void> deleteShow(LocalShow show) async {
@@ -485,5 +512,82 @@ class ShowMutationService {
         ),
       );
     });
+  }
+}
+
+/// An edit of a show made from the caller's copy, which is whatever the
+/// screen last drew. A field set to what that copy already has is one the
+/// edit leaves alone, so it keeps the stored row's value: a dialog saves
+/// every field it shows, and a change pulled or made while it was open
+/// (a rating set on another device) must not be undone by a save that did
+/// not touch it.
+class _ShowEdit {
+  _ShowEdit._(this._changes);
+
+  /// The edit setting [show]'s columns and [payloadUpdates].
+  factory _ShowEdit.from(
+    LocalShow show, {
+    required String title,
+    required String? service,
+    required String status,
+    required bool isArchived,
+    required Map<String, Object?> payloadUpdates,
+  }) {
+    final drawn = {
+      ...ShowPayloadHelper.decodeObjectMap(show.rawJson),
+      ..._columns(show),
+    };
+    final edit = {
+      'title': title,
+      'service': service,
+      'status': status,
+      'isArchived': isArchived,
+      ...payloadUpdates,
+    };
+    final changes = {
+      for (final MapEntry(:key, :value) in edit.entries)
+        if (!ShowPayloadHelper.sameShowValue(key, drawn[key], value))
+          key: value,
+    };
+    // The position is one value: a season left as drawn still goes with a
+    // new episode, or the episode would land in a season moved to meanwhile.
+    if (changes.containsKey('currentSeason') ||
+        changes.containsKey('currentEpisode')) {
+      for (final key in const ['currentSeason', 'currentEpisode']) {
+        if (edit.containsKey(key)) changes[key] = edit[key];
+      }
+    }
+    return _ShowEdit._(changes);
+  }
+
+  final Map<String, Object?> _changes;
+
+  static Map<String, Object?> _columns(LocalShow show) => {
+    'title': show.title,
+    'service': show.service,
+    'status': show.status,
+    'isArchived': show.isArchived,
+  };
+
+  /// The edit applied to [current], the row as stored now.
+  ({
+    String title,
+    String? service,
+    String status,
+    bool isArchived,
+    Map<String, Object?> payloadUpdates,
+  })
+  onto(LocalShow current) {
+    final columns = {..._columns(current), ..._changes};
+    return (
+      title: columns['title'] as String,
+      service: columns['service'] as String?,
+      status: columns['status'] as String,
+      isArchived: columns['isArchived'] as bool,
+      payloadUpdates: {
+        for (final MapEntry(:key, :value) in _changes.entries)
+          if (!_columns(current).containsKey(key)) key: value,
+      },
+    );
   }
 }

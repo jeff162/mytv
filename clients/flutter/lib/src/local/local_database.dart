@@ -1201,6 +1201,34 @@ class LocalDatabase {
     return rows.map(LocalSource.fromRow).toList();
   }
 
+  Future<LocalSource?> getSource({
+    required String profileId,
+    required String id,
+  }) async {
+    final db = await _requireDb();
+    final rows = await db.query(
+      'sources',
+      where: 'profileId = ? AND id = ?',
+      whereArgs: [profileId, id],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : LocalSource.fromRow(rows.single);
+  }
+
+  Future<LocalRecommendation?> getRecommendation({
+    required String profileId,
+    required String id,
+  }) async {
+    final db = await _requireDb();
+    final rows = await db.query(
+      'recommendations',
+      where: 'profileId = ? AND id = ?',
+      whereArgs: [profileId, id],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : LocalRecommendation.fromRow(rows.single);
+  }
+
   Future<List<LocalRecommendation>> getRecommendations({
     required String profileId,
   }) async {
@@ -1223,6 +1251,20 @@ class LocalDatabase {
       orderBy: 'updatedAt DESC',
     );
     return rows.map(LocalContact.fromRow).toList();
+  }
+
+  Future<LocalContact?> getContact({
+    required String profileId,
+    required String id,
+  }) async {
+    final db = await _requireDb();
+    final rows = await db.query(
+      'contacts',
+      where: 'profileId = ? AND id = ?',
+      whereArgs: [profileId, id],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : LocalContact.fromRow(rows.single);
   }
 
   Future<String?> getSetting(String key) async {

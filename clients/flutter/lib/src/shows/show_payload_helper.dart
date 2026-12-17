@@ -1102,7 +1102,7 @@ class ShowPayloadHelper {
   }) {
     final changes = <String, Object?>{
       for (final field in syncedShowFields)
-        if (!_sameShowValue(field, before[field], after[field]))
+        if (!sameShowValue(field, before[field], after[field]))
           field: after[field],
     };
     if (changesProgress(before: before, after: after)) {
@@ -1143,9 +1143,10 @@ class ShowPayloadHelper {
       (asIntValue(before['currentEpisode']) ?? 0) !=
           (asIntValue(after['currentEpisode']) ?? 0);
 
-  // Server rows and device edits spell some values differently: flags as
-  // 0/1 or a bool, TMDB data as JSON text or a map, a rating as 3 or 3.0.
-  static bool _sameShowValue(String field, Object? a, Object? b) {
+  /// Whether [a] and [b] are the same value of a show's [field]. Server rows
+  /// and device edits spell some values differently: flags as 0/1 or a
+  /// bool, TMDB data as JSON text or a map, a rating as 3 or 3.0.
+  static bool sameShowValue(String field, Object? a, Object? b) {
     if (field == 'isArchived' ||
         field == 'suggestToOthers' ||
         field == 'watchingSpecials') {

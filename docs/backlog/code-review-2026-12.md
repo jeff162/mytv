@@ -18,15 +18,6 @@ repository in `notes/reviews/2026-12/`; the prompts that produced them are kept 
 Remove an item when it is done, and the file when it is empty. An item marked _unconfirmed_ needs the
 check its report gives before it is worth fixing.
 
-## 4. Flutter
-
-- **Edits that start from the caller's copy.** `ContactMutationService.updateContact` writes the copy
-  the friend sheet loaded, so a link pulled while the sheet was open is undone locally. When the show
-  was deleted meanwhile, `ShowMutationService._storedShow` falls back to the caller's copy and brings
-  the row back. Approach: work out what changed by comparing against the caller's copy, write it onto
-  the stored row, and drop the edit when the row is gone. Read and write inside a
-  `LocalDatabase.transaction`.
-
 ## 5. Guards and tests
 
 - **The full-backup round trip covers one show.** `backupImport.test.ts` seeds one profile and one show;

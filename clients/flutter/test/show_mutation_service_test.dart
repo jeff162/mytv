@@ -402,6 +402,176 @@ void main() {
       },
     );
 
+    group('an edit from the copy on screen', () {
+      late String profileId;
+      late String showId;
+      late ShowMutationService service;
+
+      // The copy the screen drew, at S2E4 with a rating of 3.
+      LocalShow drawn() => LocalShow(
+        id: showId,
+        profileId: profileId,
+        title: 'Drawn Show',
+        status: 'watching',
+        updatedAt: 1782043200000,
+        rawJson: jsonEncode({
+          'id': showId,
+          'profileId': profileId,
+          'title': 'Drawn Show',
+          'currentSeason': 2,
+          'currentEpisode': 4,
+          'progressVersion': 7,
+          'rating': 3,
+          'comments': 'Slow start',
+        }),
+      );
+
+      // The row as a pull left it while the screen still showed [drawn].
+      Future<void> pulled(Map<String, Object?> changes) async {
+        final row = drawn();
+        await database.upsertShow(
+          LocalShow(
+            id: row.id,
+            profileId: row.profileId,
+            title: row.title,
+            status: (changes['status'] as String?) ?? row.status,
+            updatedAt: 1782043250000,
+            rawJson: jsonEncode({
+              ...ShowPayloadHelper.decodeObjectMap(row.rawJson),
+              ...changes,
+            }),
+          ),
+        );
+      }
+
+      Future<Map<String, Object?>> stored() async =>
+          ShowPayloadHelper.decodeObjectMap(
+            (await database.getShow(profileId: profileId, id: showId))!.rawJson,
+          );
+
+      Future<List<Map<String, Object?>>> queued() async => [
+        for (final item in await database.getQueuedOperations(
+          profileId: profileId,
+        ))
+          (jsonDecode(item.payloadJson!) as Map).cast<String, Object?>(),
+      ];
+
+      setUp(() async {
+        final suffix = DateTime.now().microsecondsSinceEpoch.toString();
+        profileId = 'profile-$suffix';
+        showId = 'show-$suffix';
+        await database.upsertShow(drawn());
+        service = ShowMutationService(
+          database: database,
+          tmdbService: TmdbService(database: database),
+          profileIdProvider: () async => profileId,
+        );
+      });
+
+      test('keeps a pulled value of a field it left as drawn', () async {
+        await pulled({'rating': 5, 'status': 'want_to_watch'});
+        final show = drawn();
+
+        // A review saves every field the dialog shows.
+        await service.updateShow(
+          show,
+          title: show.title,
+          service: show.service,
+          status: show.status,
+          isArchived: show.isArchived,
+          payloadUpdates: const {'rating': 3, 'comments': 'Got good'},
+        );
+
+        final row = await stored();
+        expect(row['rating'], 5);
+        expect(row['status'], 'want_to_watch');
+        expect(row['comments'], 'Got good');
+        final sent = (await queued()).single;
+        expect(sent['comments'], 'Got good');
+        expect(sent.containsKey('rating'), isFalse);
+        expect(sent.containsKey('status'), isFalse);
+      });
+
+      test('moves season and episode together', () async {
+        await pulled({'currentSeason': 3, 'currentEpisode': 1});
+
+        await service.updateProgress(
+          drawn(),
+          service: null,
+          status: 'watching',
+          isArchived: false,
+          payloadUpdates: const {'currentSeason': 2, 'currentEpisode': 6},
+        );
+
+        final row = await stored();
+        expect((row['currentSeason'], row['currentEpisode']), (2, 6));
+      });
+
+      test('of a show deleted meanwhile is dropped', () async {
+        await database.deleteEntity(table: 'shows', id: showId);
+        final show = drawn();
+
+        final written = await service.updateShow(
+          show,
+          title: show.title,
+          service: show.service,
+          status: 'archived',
+          isArchived: true,
+        );
+        final progressUndo = await service.updateProgress(
+          show,
+          service: null,
+          status: 'watching',
+          isArchived: false,
+          payloadUpdates: const {'currentEpisode': 5},
+        );
+        final watchedUndo = await service.markWatched(show, watchedAt: 1000);
+
+        expect(written, isNull);
+        expect(progressUndo, isNull);
+        expect(watchedUndo, isNull);
+        expect(
+          await database.getShow(profileId: profileId, id: showId),
+          isNull,
+        );
+        expect(await queued(), isEmpty);
+      });
+
+      test('is undone from the show it wrote', () async {
+        // Watch Later's undo sets the drawn status back.
+        final show = drawn();
+        final written = await service.updateShow(
+          show,
+          title: show.title,
+          service: show.service,
+          status: 'want_to_watch',
+          isArchived: false,
+        );
+        await service.updateShow(
+          written!,
+          title: show.title,
+          service: show.service,
+          status: show.status,
+          isArchived: false,
+        );
+        expect((await stored())['status'], 'watching');
+
+        // A progress undo puts back the status the move changed.
+        await pulled({'status': 'want_to_watch'});
+        final undo = await service.updateProgress(
+          drawn(),
+          service: null,
+          status: 'watching',
+          isArchived: false,
+          payloadUpdates: const {'currentSeason': 2, 'currentEpisode': 5},
+        );
+        await undo!();
+        final row = await stored();
+        expect(row['status'], 'want_to_watch');
+        expect(row['currentEpisode'], 4);
+      });
+    });
+
     group('archiving sets lastWatchedAt', () {
       Future<(LocalShow, ShowMutationService)> storeShow({
         required bool isArchived,

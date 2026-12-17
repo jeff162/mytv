@@ -94,6 +94,17 @@ class SourceMutationService {
     });
   }
 
+  /// Saves an edit made from [source], the copy the caller drew, onto the
+  /// row as it is stored now:
+  ///
+  /// - A field set to what [source] already has is one the edit leaves
+  ///   alone, so a change pulled while the edit was open is kept. A suspend
+  ///   and its date go together, and so do the two links, because each pair
+  ///   is one setting.
+  /// - Each version comes from the stored row, so a second edit made before
+  ///   the screen redraws builds on the first, rather than repeating its
+  ///   base version and being refused as stale.
+  /// - A source deleted meanwhile stays deleted: the edit is dropped.
   Future<void> updateSource(
     LocalSource source, {
     required String name,
@@ -104,90 +115,116 @@ class SourceMutationService {
     required int? suspendedAt,
     required bool isActive,
   }) async {
-    final now = DateTime.now().millisecondsSinceEpoch;
     final normalizedAliasForSourceId = SourceHelper.normalizeOptionalValue(
       aliasForSourceId,
     );
     final normalizedProvidedBySourceId = normalizedAliasForSourceId != null
         ? null
         : SourceHelper.normalizeOptionalValue(providedBySourceId);
-    final changesDetails =
-        name != source.name ||
-        type != source.type ||
-        networkName != source.networkName;
-    final changesAvailability =
-        isActive != source.isActive || suspendedAt != source.suspendedAt;
-    final changesRelationships =
-        normalizedAliasForSourceId != source.aliasForSourceId ||
-        normalizedProvidedBySourceId != source.providedBySourceId;
-    final nextDetailsVersion = changesDetails
-        ? source.detailsVersion + 1
-        : source.detailsVersion;
-    final nextAvailabilityVersion = changesAvailability
-        ? source.availabilityVersion + 1
-        : source.availabilityVersion;
-    final nextRelationshipVersion = changesRelationships
-        ? source.relationshipVersion + 1
-        : source.relationshipVersion;
-    // Nothing changed, so there is nothing to save or send.
-    if (!changesDetails && !changesAvailability && !changesRelationships) {
-      return;
-    }
-    final payload = <String, Object?>{
-      'id': source.id,
-      'profileId': source.profileId,
-      'name': name,
-      'type': type,
-      'isActive': isActive,
-      'networkName': networkName,
-      'aliasForSourceId': normalizedAliasForSourceId,
-      'providedBySourceId': normalizedProvidedBySourceId,
-      'suspendedAt': suspendedAt,
-      'detailsVersion': nextDetailsVersion,
-      'availabilityVersion': nextAvailabilityVersion,
-      'relationshipVersion': nextRelationshipVersion,
-      'updatedAt': now,
-    };
-    // The server applies every field it is sent, so the update carries only
-    // the groups that changed, each whole and with the version it started
-    // from. Sending the others would write this device's copy of them over
-    // newer changes from elsewhere (a rename would undo a suspend).
-    final operation = <String, Object?>{
-      'id': source.id,
-      'profileId': source.profileId,
-      if (changesDetails) ...{
-        'name': name,
-        'type': type,
-        'networkName': networkName,
-      },
-      if (changesAvailability) ...{
+    final edit = <String, Object?>{
+      if (name != source.name) 'name': name,
+      if (type != source.type) 'type': type,
+      if (networkName != source.networkName) 'networkName': networkName,
+      if (isActive != source.isActive || suspendedAt != source.suspendedAt) ...{
         'isActive': isActive,
         'suspendedAt': suspendedAt,
       },
-      if (changesRelationships) ...{
+      if (normalizedAliasForSourceId != source.aliasForSourceId ||
+          normalizedProvidedBySourceId != source.providedBySourceId) ...{
         'aliasForSourceId': normalizedAliasForSourceId,
         'providedBySourceId': normalizedProvidedBySourceId,
       },
-      'baseVersions': {
-        if (changesDetails) 'details': source.detailsVersion,
-        if (changesAvailability) 'availability': source.availabilityVersion,
-        if (changesRelationships) 'relationships': source.relationshipVersion,
-      },
-      'updatedAt': now,
     };
+    if (edit.isEmpty) return;
 
     await database.transaction(() async {
+      final current = await database.getSource(
+        profileId: source.profileId,
+        id: source.id,
+      );
+      if (current == null) return;
+      final stored = <String, Object?>{
+        'name': current.name,
+        'type': current.type,
+        'networkName': current.networkName,
+        'isActive': current.isActive,
+        'suspendedAt': current.suspendedAt,
+        'aliasForSourceId': current.aliasForSourceId,
+        'providedBySourceId': current.providedBySourceId,
+      };
+      final next = {...stored, ...edit};
+      bool changes(List<String> group) =>
+          group.any((field) => next[field] != stored[field]);
+      final changesDetails = changes(const ['name', 'type', 'networkName']);
+      final changesAvailability = changes(const ['isActive', 'suspendedAt']);
+      final changesRelationships = changes(const [
+        'aliasForSourceId',
+        'providedBySourceId',
+      ]);
+      // Nothing changed, so there is nothing to save or send.
+      if (!changesDetails && !changesAvailability && !changesRelationships) {
+        return;
+      }
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final nextDetailsVersion = changesDetails
+          ? current.detailsVersion + 1
+          : current.detailsVersion;
+      final nextAvailabilityVersion = changesAvailability
+          ? current.availabilityVersion + 1
+          : current.availabilityVersion;
+      final nextRelationshipVersion = changesRelationships
+          ? current.relationshipVersion + 1
+          : current.relationshipVersion;
+      final payload = <String, Object?>{
+        'id': current.id,
+        'profileId': current.profileId,
+        ...next,
+        'detailsVersion': nextDetailsVersion,
+        'availabilityVersion': nextAvailabilityVersion,
+        'relationshipVersion': nextRelationshipVersion,
+        'updatedAt': now,
+      };
+      // The server applies every field it is sent, so the update carries
+      // only the groups that changed, each whole and with the version it
+      // started from. Sending the others would write this device's copy of
+      // them over newer changes from elsewhere (a rename would undo a
+      // suspend).
+      final operation = <String, Object?>{
+        'id': current.id,
+        'profileId': current.profileId,
+        if (changesDetails) ...{
+          'name': next['name'],
+          'type': next['type'],
+          'networkName': next['networkName'],
+        },
+        if (changesAvailability) ...{
+          'isActive': next['isActive'],
+          'suspendedAt': next['suspendedAt'],
+        },
+        if (changesRelationships) ...{
+          'aliasForSourceId': next['aliasForSourceId'],
+          'providedBySourceId': next['providedBySourceId'],
+        },
+        'baseVersions': {
+          if (changesDetails) 'details': current.detailsVersion,
+          if (changesAvailability) 'availability': current.availabilityVersion,
+          if (changesRelationships)
+            'relationships': current.relationshipVersion,
+        },
+        'updatedAt': now,
+      };
+
       await database.upsertSource(
         LocalSource(
-          id: source.id,
-          profileId: source.profileId,
-          name: name,
-          type: type,
-          isActive: isActive,
-          networkName: networkName,
-          aliasForSourceId: normalizedAliasForSourceId,
-          providedBySourceId: normalizedProvidedBySourceId,
-          suspendedAt: suspendedAt,
+          id: current.id,
+          profileId: current.profileId,
+          name: next['name'] as String,
+          type: next['type'] as String,
+          isActive: next['isActive'] as bool,
+          networkName: next['networkName'] as String?,
+          aliasForSourceId: next['aliasForSourceId'] as String?,
+          providedBySourceId: next['providedBySourceId'] as String?,
+          suspendedAt: next['suspendedAt'] as int?,
           detailsVersion: nextDetailsVersion,
           availabilityVersion: nextAvailabilityVersion,
           relationshipVersion: nextRelationshipVersion,
@@ -199,9 +236,9 @@ class SourceMutationService {
       await database.enqueueOperation(
         LocalSyncQueueItem(
           operationId: _uuid.v4(),
-          profileId: source.profileId,
+          profileId: current.profileId,
           entityType: 'source',
-          entityId: source.id,
+          entityId: current.id,
           action: 'update',
           payloadJson: jsonEncode(operation),
           createdAt: now,
