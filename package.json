@@ -101,7 +101,8 @@
       "uninstallDisplayName": "MyTV"
     },
     "portable": {
-      "artifactName": "${productName}-${version}-Portable.${ext}"
+      "artifactName": "${productName}-${version}-Portable.${ext}",
+      "splashImage": "build/portable-splash.bmp"
     },
     "linux": {
       "target": [
