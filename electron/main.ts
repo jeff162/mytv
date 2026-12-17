@@ -286,7 +286,7 @@ function createWindow() {
           const { ipcRenderer } = require('electron');
 
           // Only one of the Settings panel and the debug log is open at a time; they share the space
-          // below the header.
+          // below the buttons with the QR code.
           function togglePanel(name) {
             const settings = document.getElementById('settings-container');
             const log = document.getElementById('log-container');
@@ -299,13 +299,14 @@ function createWindow() {
 
           // The QR code another device scans to open MyTV, from the server's GET /api/https. Asked for
           // again on focus and every half minute, since Caddy may start, or make its certificate,
-          // after the window first asks. Hidden while Settings or the log is open, which need the room.
-          // The notice that the certificate changed (server/caddyRootChange.ts) stays in view.
+          // after the window first asks. It shares the space below the buttons with Settings and the
+          // log, showing when neither is open, so switching between them never moves the buttons.
+          // The notice that the certificate changed (server/caddyRootChange.ts) stays in view above.
           let deviceSetup = null;
           function showDeviceSetup() {
             const panelOpen = document.getElementById('settings-container').style.display !== 'none'
               || document.getElementById('log-container').style.display !== 'none';
-            document.getElementById('device-setup').style.display = deviceSetup?.address && !panelOpen ? 'flex' : 'none';
+            document.getElementById('device-setup').style.display = deviceSetup?.address && !panelOpen ? 'block' : 'none';
             document.getElementById('certificate-changed').style.display = deviceSetup?.changed ? 'block' : 'none';
           }
           async function refreshDeviceSetup() {
@@ -536,7 +537,15 @@ function createWindow() {
             <button id="certificate-changed-acknowledge" onclick="acknowledgeCertificate()" style="${PRIMARY_BUTTON_STYLE}">${escapeHtml(messages.certificateChangedAcknowledge)}</button>
             <span id="certificate-changed-error" style="margin-left: 8px; color: #f87171;"></span>
           </div>
-          <div id="device-setup" style="display: none; margin: 0 0 16px 0; gap: 16px; align-items: center; text-align: left; max-width: 560px; user-select: text;">
+          <p id="tmdb-missing" style="display: none; margin: 0 0 14px 0; font-size: 13px; color: #fbbf24;">Add TMDB key to enable searching for shows and movies.</p>
+          <div style="display: flex; gap: 10px;">
+            <button onclick="require('electron').ipcRenderer.send('open-data-dir')" style="${BUTTON_STYLE}">Open Data Directory</button>
+            <button id="settings-button" onclick="togglePanel('settings')" style="${BUTTON_STYLE}">Settings</button>
+            <button id="log-button" onclick="togglePanel('log')" style="${BUTTON_STYLE}">Show Debug Log</button>
+          </div>
+        </div>
+        <div id="device-setup" style="display: none; flex: 1 1 auto; min-height: 0; border-top: 1px solid #27272a; overflow: auto; user-select: text;">
+          <div style="display: flex; gap: 16px; align-items: center; justify-content: center; text-align: left; max-width: 560px; margin: 0 auto; padding: 20px;">
             <div id="device-setup-code" style="width: 132px; height: 132px; flex: 0 0 auto; border-radius: 6px; overflow: hidden;"></div>
             <div style="font-size: 12px; color: #a1a1aa; line-height: 1.45;">
               <div style="font-size: 13px; font-weight: 600; color: #fafafa; margin-bottom: 2px;">${escapeHtml(messages.deviceSetupTitle)}</div>
@@ -547,12 +556,6 @@ function createWindow() {
                 <div id="device-setup-sha256" style="font-family: monospace; font-size: 11px; color: #d4d4d8; word-break: break-all;"></div>
               </div>
             </div>
-          </div>
-          <p id="tmdb-missing" style="display: none; margin: 0 0 14px 0; font-size: 13px; color: #fbbf24;">Add TMDB key to enable searching for shows and movies.</p>
-          <div style="display: flex; gap: 10px;">
-            <button onclick="require('electron').ipcRenderer.send('open-data-dir')" style="${BUTTON_STYLE}">Open Data Directory</button>
-            <button id="settings-button" onclick="togglePanel('settings')" style="${BUTTON_STYLE}">Settings</button>
-            <button id="log-button" onclick="togglePanel('log')" style="${BUTTON_STYLE}">Show Debug Log</button>
           </div>
         </div>
         <div id="settings-container" style="display: none; flex: 1 1 auto; min-height: 0; border-top: 1px solid #27272a; overflow: auto; user-select: text;">
