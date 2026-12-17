@@ -102,8 +102,7 @@
     },
     "portable": {
       "artifactName": "${productName}-${version}-Portable.${ext}",
-      "splashImage": "build/portable-splash.bmp",
-      "useZip": true
+      "splashImage": "build/portable-splash.bmp"
     },
     "linux": {
       "target": [
