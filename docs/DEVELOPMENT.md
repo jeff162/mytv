@@ -333,8 +333,12 @@ Server tests use Node's built-in test runner and temporary SQLite databases:
 npm test
 ```
 
-`npm test` runs `server/tests/*.test.ts`. `npm run test:flutter` runs the
-Flutter suite from the repository root.
+`npm test` runs `server/tests/*.test.ts`. Web app code runs there too:
+`offlineQueue.test.ts` replays the offline queue against the real API, and
+`webContexts.test.ts` renders `LibraryContext` and `RecsContext` in a
+stand-in page (`happy-dom`, `@testing-library/react`), so a rule those two
+keep is tested there. `npm run test:flutter` runs the Flutter suite from the
+repository root.
 
 `npm run test:cross-client` checks that changes made in one client reach the
 other: it starts the server's API on a throwaway database and runs

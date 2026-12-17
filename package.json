@@ -127,6 +127,7 @@
   "devDependencies": {
     "@electron/asar": "^3.4.1",
     "@tailwindcss/vite": "^4.1.14",
+    "@testing-library/react": "^16.3.3",
     "@types/better-sqlite3": "^9.6.0",
     "@types/express": "^5.0.6",
     "@types/multicast-dns": "^7.2.4",
@@ -138,6 +139,7 @@
     "clsx": "^2.1.1",
     "electron": "^45.2.1",
     "electron-builder": "^26.8.1",
+    "happy-dom": "^21.0.4",
     "lucide-react": "^1.66.0",
     "markdownlint-cli2": "^0.24.1",
     "motion": "^14.9.0",
