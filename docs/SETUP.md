@@ -234,8 +234,8 @@ Devices download the MyTV app from the server's HTTPS address, which the server'
    - Tap **Show Details**
    - Tap **visit this website**
 
-3. On MyTV's first page:
-   - Tap **Browser warning about this server? Install its certificate**.
+3. MyTV's first page is an **Install MyTV** checklist. Under **Install the server's certificate**:
+   - Tap **Show the Steps**.
    - Tap **Download the certificate** and allow the configuration profile.
    - In Settings, open **General → VPN & Device Management** and install the downloaded profile.
    - In Settings, open **General → About → Certificate Trust Settings** and turn on full trust for the certificate.
@@ -252,7 +252,7 @@ Devices download the MyTV app from the server's HTTPS address, which the server'
 
 2. Chrome warns that the connection is not private. Tap **Advanced**, then **Proceed**.
 
-3. On MyTV's first page, tap **Browser warning about this server? Install its certificate**:
+3. MyTV's first page is an **Install MyTV** checklist. Under **Install the server's certificate**, tap **Show the Steps**:
    - Tap **Download the certificate**.
    - In Settings, search for "CA certificate" (usually under **Security → Encryption & credentials → Install a certificate**).
    - Choose **CA certificate**, confirm the warning, and pick the downloaded file. Android then says the network may be monitored. That is expected for a certificate installed this way.
@@ -271,7 +271,7 @@ Any computer on the network can use MyTV at `http://mytv.local:3000` with nothin
 
 2. The browser warns that the connection is not private. Click **Advanced**, then **Continue** (or **Proceed**).
 
-3. On MyTV's first page, click **Browser warning about this server? Install its certificate**, then **Download the certificate**, and trust it:
+3. MyTV's first page is an **Install MyTV** checklist. Under **Install the server's certificate**, click **Show the Steps**, then **Download the certificate**, and trust it:
    - **Windows**: open the Downloads folder and double-click `root-certificate.crt` (if Windows asks which app to use, choose **Crypto Shell Extensions**). Choose **Install Certificate**, then **Current User**, then **Place all certificates in the following store**, **Browse**, and **Trusted Root Certification Authorities**. Any other store appears to work and does not. Accept the security warning.
    - **Mac**: open the file, which adds it to Keychain Access. Open the certificate, expand **Trust**, and set **When using this certificate** to **Always Trust**.
    - **Linux**: in the browser's settings, open the certificate manager and its **Authorities** list. Import the file and trust it for identifying websites.
