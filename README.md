@@ -2,11 +2,11 @@
 
 [![Download Latest Release](https://img.shields.io/github/v/release/jeff162/mytv?label=Download&style=for-the-badge)](https://github.com/jeff162/mytv/releases/latest)
 
-MyTV is a personal show tracker designed to help manage what you are watching across streaming services. It monitors episode availability and signals when new content or seasons are released. MyTV is designed to run on a phone or tablet either as a standalone application or in conjunction with a local server it can use for synchronization, backups, sharing and  updates.
+MyTV is a personal show tracker designed to help manage what you are watching across streaming services. It monitors episode availability and signals when new content or seasons are released. MyTV is designed to run on a phone or tablet either as a standalone application or in conjunction with a local server it can use for synchronization, backups, sharing and updates.
 
-A  server can be any machine running Windows, macOS or Linux. Phones and tablets obtain a copy of the application from a server. After installing on a phone or tablet, the server can be shut down and only started periodically to take a backup or provide an update, or the server be configured to start at boot, always be running, etc. The server version also supports a browser interface so it can be used from a computer on the local network.
+A server can be any machine running Windows, macOS or Linux. Phones and tablets obtain a copy of the application from a server. After installing on a phone or tablet, the server can be shut down and only started periodically, for backups or updates, or the server can be configured to start at boot and always be available on the local network. The server version also supports a browser interface so it can be used from a computer on the local network.
 
-Each user creates a profile which tracks what shows they are watching. If a user wants their profile on multiple devices it is easiest to leave the server running and the server handles the synchronization across the devices. The server also supports sending recommendations to other people who are connected and it acts as a backup should the device decide to evict the application due to space constraints (this is unlikely once the app is installed on the home screen but possible).
+Each user creates a profile which tracks what shows they are watching. If a user wants their profile on multiple devices it is easiest to leave the server running and the server handles the synchronization across the devices. The server also supports sending recommendations between profiles and it acts as a backup should the device decide to evict the application due to space constraints (this is unlikely once the app is installed on the home screen but possible).
 
 <div align="center">
   <table>
@@ -20,73 +20,61 @@ Each user creates a profile which tracks what shows they are watching. If a user
 
 ## Installing MyTV
 
-MyTV has two parts: the server, which runs on a computer at home, and the MyTV app, which each phone or tablet gets from the server.
+MyTV has two parts: the server, which runs on a computer, and the MyTV app, which a phone or tablet downloads from the server.
 
-### 1. Get a TMDB Key
+### Get a TMDB Key
 
-MyTV gets its show information from The Movie Database (TMDB), which needs a key. The key is free: see [Getting a TMDB API Key](./docs/USER_GUIDE.md#getting-a-tmdb-api-key).
+MyTV gets its show information from The Movie Database (TMDB), which needs a key. The key is free:
 
-### 2. Pick a Version
+1. Sign up for an account at [The Movie Database (TMDB)](https://www.themoviedb.org/).
 
-The server comes in two versions:
+2. Go to **Account Settings \> API**.
 
-- **Desktop app**: a program with a window, for Windows, macOS or Linux. MyTV runs while the window is open and stops when it is closed.
-- **Server package**: for a Linux machine or Raspberry Pi without a screen. It runs in the background and can start when the machine does.
+3. Request an API Key (Developer).
 
-On Windows and Linux, each version comes two ways (on macOS the desktop app is simply installed):
+4. Fill out the form.
 
-- **Installed**: installed like any other program, and removed the same way.
-- **Portable**: nothing to install. The file runs from any folder, a USB drive for example. The desktop app's portable version keeps its data in a `mytv-data` folder next to it.
+5. Copy the "**API Key (v3 auth)**" for use in the setup process.
+
+### Pick a Version
+
+MyTV comes in two flavors:
+
+- **Desktop version**: a program with a window, for Windows, macOS or Linux.
+- **Server version**: for a Linux machine (x64 or arm64). MyTV runs in the background and can be started automatically.
+
+On Windows and Linux, each version is available as an installable package or as a portable application. On macOS the only choice is the installable package.
+
+- **Installable package**: installed like any other program, and removed the same way. Data is kept in the user's directory (for the server, in `/var/lib/mytv`).
+- **Portable application**: nothing to install, the program goes in a folder of your choosing. The desktop versions keep their data in a `mytv-data` folder next to the program. The server tarball keeps it in `~/.local/share/mytv`.
+
+## Installation Instructions
+
+The following are the instructions for installing the various configurations:
 
 | Machine | Installed | Portable |
 | --- | --- | --- |
-| Windows | `MyTV-Setup-<version>.exe` | `MyTV-<version>-Portable.exe` |
-| Mac (Apple silicon) | `MyTV-<version>-arm64.dmg` | |
-| Linux desktop | `mytv_<version>_amd64.deb` | `MyTV-<version>.AppImage` |
-| Linux server | `mytv-server_<version>_amd64.deb` | `mytv-server-<version>-linux-x64.tar.gz` |
-| Raspberry Pi (64-bit OS) | `mytv-server_<version>_arm64.deb` | `mytv-server-<version>-linux-arm64.tar.gz` |
-
-### 3. Install the Server
-
-Download the file from [Releases](https://github.com/jeff162/mytv/releases/latest) and follow its steps in the [User Setup Guide](./docs/USER_GUIDE.md): [Windows](./docs/USER_GUIDE.md#windows), [macOS](./docs/USER_GUIDE.md#macos), [Linux desktop](./docs/USER_GUIDE.md#linux) or [Linux server](./docs/USER_GUIDE.md#linux-server-no-desktop).
-
-The desktop app opens its **Settings** for the TMDB key the first time it starts ([The Desktop App](#the-desktop-app)). The server package keeps the key in its settings file, which the guide shows how to edit.
-
-### 4. Set Up Each Phone or Tablet
-
-1. Open a browser via http on the system running the downloaded copy (or connect a browser to a server if it is running in server mode), for example `http://mytv.local:3000`.
-2. Go to the settings tab and scroll down to the bottom and click on **Set Up Another Device**. This will display a QR code with the HTTPS address the devices need.
-3. Scan the QR code on the device and follow the link. This will open a page to help you download the certificate and install it as trusted on the device. You will have to continue past the untrusted certificate warning to get to the first page.
-4. Download the certificate to the device, add it to the certificate store, and mark it as trusted. Once that is done, close the browser and open the address again. The app should load without the certificate warning.
-5. The final step is to "Install" the app:
-   - **iPhone/iPad**: tap **Share**, then **Add to Home Screen**.
-   - **Android**: in Chrome's menu, tap **Add to Home screen**, then **Install**.
-   - **PC/Mac**: in Chrome or Edge, choose the install button at the right of the address bar. In Safari on a Mac, choose **File**, then **Add to Dock**.
-6. Open the installed app and create a profile or choose an existing profile there.
-
-To get started it may be easier to create the profile in a browser on a laptop, add the various shows you are watching with your current progress (if desired) and create the list of streaming services you are using. This can all be done from the phone/tablet as well.
-
-If the server's certificate changes, the app on a device will stop working without any error or notice. It simply presents a blank screen and will refuse to load if a connection to the server can be made (it will work disconnected but not connected). If you connect to the `http://mytv.local:3000` page and go to settings you will probably see a note that the server's certificate has changed. If this is not expected you should investigate the cause. Otherwise you can dismiss the warning and use the QR code to repeat the certificate download and installation process on a device. The installed app on the device is fine: once the new certificate is loaded as trusted, it will start working again.
-
-If after adding the app to your home screen on an iPhone the icon is the letter M rather than MyTV's icon, then the certificate is not installed as trusted. Remove the app from the home screen, follow the steps to get the certificate installed/trusted, and add it to the home screen again.
+| Windows | [`MyTV-Setup-<version>.exe`](./docs/SETUP.md#windows-installer) | [`MyTV-<version>-Portable.exe`](./docs/SETUP.md#windows-portable) |
+| Mac (Apple silicon) | [`MyTV-<version>-arm64.dmg`](./docs/SETUP.md#macos) | |
+| Linux desktop | [`mytv_<version>_amd64.deb`](./docs/SETUP.md#linux-desktop-deb) | [`MyTV-<version>.AppImage`](./docs/SETUP.md#linux-desktop-appimage) |
+| Linux server | [`mytv-server_<version>_amd64.deb`](./docs/SETUP.md#linux-server-deb) | [`mytv-server-<version>-linux-x64.tar.gz`](./docs/SETUP.md#linux-server-tarball) |
+| Raspberry Pi (64-bit OS) | [`mytv-server_<version>_arm64.deb`](./docs/SETUP.md#linux-server-deb) | [`mytv-server-<version>-linux-arm64.tar.gz`](./docs/SETUP.md#linux-server-tarball) |
 
 ## Getting Started
 
-Put the app on your phone with the steps in [Set Up Each Phone or Tablet](#4-set-up-each-phone-or-tablet). Once it's there:
-
-**Getting a TMDB key onto the phone.** The app searches for shows and checks for new episodes on its own, so it needs its own TMDB key. The easiest way is to let the server share its key: set `PROVIDE_TMDB_KEY_TO_CLIENTS=true` in the server's `.env` and restart it. The first time a phone connects, it copies the key and says *TMDB API key copied from server*. To fetch it later, or to replace an old key after you change the server's, use the download button beside the key in **Settings > Local Configuration**. Without a server key to share, paste your own into the same field and tap **Save Settings** ([getting a key](./docs/USER_GUIDE.md#getting-a-tmdb-api-key)).
+Once the app is on your phone ([Set Up Phones and Tablets](./docs/SETUP.md#set-up-phones-and-tablets)):
 
 **Do I need to keep the server running?** No. The server is needed to install the app, and after that the app works on its own: it keeps its own copy of your shows and runs without a connection. The server matters for three things: syncing between devices, backing up the phones' data, and delivering updates. A laptop that runs the desktop app now and then is fine. Each phone catches up whenever both are on the same network.
 
-**What if my server is only on sometimes?** Changes made on different devices meet when each one syncs. A phone that never connects again is on its own, so its data is its only copy (see [Backups](#data-storage-locations--backups)).
+**What if my server is only on sometimes?** Changes made on different devices meet when each one syncs. A phone that never connects again is on its own, so its data is its only copy (see [Backups](./docs/SETUP.md#backups)).
 
 **Can I use it away from home?** The app works anywhere. It syncs when it can reach the server, either at home or over a VPN like [Tailscale](https://tailscale.com/).
 
-**How do I get updates?** Update the server and the phones follow. Download the new version from [Releases](https://github.com/jeff162/mytv/releases/latest) and install it over the old one. Your data stays where it is. For the Linux server package, `sudo apt install ./mytv-server_<version>_<arch>.deb` updates the `.deb`, and replacing the unpacked folder updates the tarball. Each phone picks up the new version at its next launch while it can reach the server. If it doesn't, a banner offers **Tap to reload**, and **Settings > About** shows that a new version is waiting.
+**How do I get updates?** Update the server and the phones follow. Download the new version from [Releases](https://github.com/jeff162/mytv/releases/latest) and follow **Upgrading** in its [setup section](./docs/SETUP.md). Your data stays where it is. Each phone picks up the new version at its next launch while it can reach the server. If it doesn't, a banner offers **Tap to reload**, and **Settings > About** shows that a new version is waiting.
 
 **How do I find out about new versions?** MyTV doesn't check for you. On GitHub, choose **Watch > Custom > Releases** on the MyTV repository to get an email for each release.
 
-**Moving the server to another machine:** keep the same MyTV name (`MDNS_NAME`) and ports, and the phones keep their data. Each device then needs to trust the new server's certificate. Move the server's data with **Export Data** and **Import Data**, or by copying its data folder.
+**Moving the server to another machine:** see [Moving the Server](./docs/SETUP.md#moving-the-server).
 
 ## Using MyTV
 
@@ -115,7 +103,7 @@ People on the same server can share recommendations directly and friends on diff
 
 ## How Devices Use MyTV
 
-One machine on the network runs the MyTV server: the [desktop app](./docs/USER_GUIDE.md) on Windows, macOS or Linux, or the [server package](./docs/USER_GUIDE.md#linux-server-no-desktop) on a Linux machine or Raspberry Pi. The other devices obtain the MyTV app from that server.
+One machine on the network runs the MyTV server: the desktop app on Windows, macOS or Linux, or the server package on a Linux machine or Raspberry Pi. The other devices obtain the MyTV app from that server.
 
 - **Phones and tablets** install the MyTV app from the server's HTTPS address, `https://mytv.local:3001` (by default). The downloaded app keeps its own copy of the shows, works without a connection, and syncs with the server when it is back on the home network.
 - **Laptops and desktops** install it the same way from Chrome, Edge or Safari, or just open the HTTPS address in a browser.
@@ -127,89 +115,6 @@ One machine on the network runs the MyTV server: the [desktop app](./docs/USER_G
 The MyTV app is a web app that installs to the Home Screen, rather than a native app from an app store. Browsers only let a web app install and run disconnected when it comes from an HTTPS address. The server uses a program called [Caddy](https://caddyserver.com/) to provide the HTTPS connection. This is the only reason for HTTPS: it is not there to protect MyTV's data (see [Trust Model](#trust-model--deployment-assumptions)).
 
 Caddy generates a certificate for the installation, and it needs to be loaded onto whatever will be using the HTTPS version of the app before installing the app.
-
-## The Desktop App
-
-- The desktop app opens a small control window to keep the server running and provide network details.
-- It always uses the port set by `PORT` (3000 by default) and reports an error if another program is already using it.
-- It provides a link to open the app in your default browser.
-- Network access requires allowing the app through your firewall during its first run.
-
-### Configuring the Desktop App
-
-Click **Settings** in the desktop app's window to set the TMDB API key. The window opens to Settings when no key is set, since show search doesn't work without one.
-
-- **TMDB tab**: the key, with a link to TMDB's page for getting a free one and a **Test** button that asks TMDB whether it accepts the key (a newly saved key is checked automatically). Also the watch region and whether devices can copy the key. These apply as soon as they're saved.
-- **Advanced tab**: server name, network name, port, and whether to run MyTV's own Caddy. The defaults work, and changes apply after **Restart MyTV**.
-
-Settings are saved in a `.env` file in the data folder, which can also be edited by hand for any setting in [.env.example](./.env.example):
-
-- **Windows**: `%APPDATA%\mytv\.env`
-- **macOS**: `~/Library/Application Support/mytv/.env`
-- **Linux (`.deb`)**: `~/.config/mytv/.env`
-- **Portable (Windows `.exe` or Linux AppImage)**: `mytv-data/.env` alongside the program. A `.env` next to the program is read too, but the one in `mytv-data` wins.
-
-A setting set in the system environment wins over the file, and Settings shows it without letting it be changed. The database and poster cache are always kept in the data folder, so `DB_NAME` isn't needed.
-
-## Configuration
-
-By default MyTV runs without authentication — anyone who can reach the server can pick a profile and use the app. That's the right setup for household self-hosting. For remote access to your household instance, use a VPN like [Tailscale](https://tailscale.com/).
-
-MyTV reads server configuration from a `.env` file. Start by copying [.env.example](./.env.example) to `.env`, then fill in the values that apply to your install. The desktop app keeps its `.env` in its data folder instead (see [Configuring the Desktop App](#configuring-the-desktop-app)).
-
-Common settings:
-
-```env
-# Required for show search, release dates, posters, and watch-provider data.
-TMDB_API_KEY=your_tmdb_key_here
-
-# Optional: region used for TMDB watch-provider suggestions.
-TMDB_WATCH_REGION=US
-
-# Optional: hostname advertised on the local network as http://mytv.local:3000.
-MDNS_NAME=mytv
-
-# Optional: friendly name shown to native/device clients during discovery.
-MYTV_SERVER_NAME=MyTV
-
-# Optional: let native/device clients copy the server TMDB key into local settings.
-# Unset/empty defaults to false.
-#PROVIDE_TMDB_KEY_TO_CLIENTS=true
-```
-
-`PROVIDE_TMDB_KEY_TO_CLIENTS=true` is intended for trusted household deployments. When enabled, a Flutter/native client that connects to this server and has no local TMDB key can copy the server's `TMDB_API_KEY` into its own local settings, so it can keep using TMDB even when the server is unavailable. Clients should not automatically overwrite an existing local TMDB key.
-
-## Local Network Access
-
-MyTV advertises itself as `mytv.local` on the local network (or at whatever mDNS name is set in the .env file).
-
-- **URL**: [http://mytv.local:3000](http://mytv.local:3000)
-- **Bonjour**: Optional. Set `ENABLE_BONJOUR=true` in `.env` only if you want `_http._tcp` service-browser discovery in addition to the normal `mytv.local` hostname lookup.
-- **Troubleshooting**:
-  - Ensure the server's firewall allows **mDNS (UDP Port 5353)**.
-  - Ensure the server's firewall allows incoming connections on port **3000**.
-  - If `mytv.local` fails, try using the server's IP address directly (shown in the server console or debug log on startup).
-  - If the browser says the server doesn't answer to the name you used, add that name to `ALLOWED_HOSTS` in `.env` and restart the server. MyTV answers to its IP address, its `.local` and `.home.arpa` names, its HTTPS name and the computer's own name, and refuses the rest so a web page can't use a name of its own to reach your data.
-
-## Data Storage Locations & Backups
-
-Show data lives in the `mytv.db` SQLite file and posters are cached in `cache/`. The location of these files depends on your platform:
-
-- **Node.js Server**: Created directly in the project root directory.
-- **Desktop App (Installed)**: Securely stored in your system's user data directory:
-  - **Windows**: `%APPDATA%\mytv` (e.g., `C:\Users\<user>\AppData\Roaming\mytv`)
-  - **macOS**: `~/Library/Application Support/mytv`
-  - **Linux (`.deb`)**: `~/.config/mytv`
-- **Desktop App (Portable: Windows `.exe` or Linux AppImage)**: A `mytv-data/` folder is created directly alongside the program, and a new version placed in the same folder keeps using it. This prevents conflicts with installed versions, allows you to cleanly run testing builds side-by-side with live versions, and makes application cleanup as simple as deleting the folder.
-
-**Managing Backups:**
-
-- **To Backup**: Shut down the server and copy the `mytv.db` file to a safe location or cloud drive.
-- **To Restore**: Shut down the server and put the new `mytv.db` file into the appropriate data location above.
-- **Export Data**: The "Export Data" button in Settings > Manage Data creates backups of your library. You can choose a **Complete Backup** (migrating to a new system or restoring all data including profiles and sources) or a **Shows-Only Backup** (useful if two systems which use different sources might want to just share show data).
-- **Import Data**: Data exported from another MyTV instance can be imported here safely. Unlike copying/replacing `mytv.db`, importing a backup does a merge with the existing database so rename or delete `mytv.db` first if you want to start with a clean slate.
-- **Images**: TMDB posters are cached in the `cache/` folder. This folder does not need to be backed up. Missing images are automatically downloaded.
-- **The MyTV app on a phone or tablet**: The app keeps its data on the device, inside the browser that installed it, and nowhere else until it connects to a server. A household server is the easy backup: once the app syncs with it, a new or reset phone gets everything back by connecting, even if the server is only switched on now and then ([Getting Started](#getting-started)). Without one, use **Export Data** in the app's **Settings > Manage Data** to save a backup file, and **Import Data** to load it on another device. Deleting the app from an iPhone's Home Screen, or clearing Chrome's data for its address on Android, erases the app's copy.
 
 ## Trust Model & Deployment Assumptions
 
@@ -243,4 +148,4 @@ This project is source-available under the **PolyForm Noncommercial 1.0.0** lice
 
 ## Acknowledgements
 
-This product uses the **[TMDB](https://www.themoviedb.org/) API** but is not endorsed or certified by TMDB. Show metadata, posters, watch-provider information, and air-date data are sourced from TMDB. You'll need your own TMDB API key (free, see [Getting a TMDB API Key](./docs/USER_GUIDE.md#getting-a-tmdb-api-key)) to run MyTV.
+This product uses the **[TMDB](https://www.themoviedb.org/) API** but is not endorsed or certified by TMDB. Show metadata, posters, watch-provider information, and air-date data are sourced from TMDB. You'll need your own TMDB API key (free, see [Get a TMDB Key](#get-a-tmdb-key)) to run MyTV.

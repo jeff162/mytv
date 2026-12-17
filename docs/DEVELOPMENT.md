@@ -1,6 +1,6 @@
 # MyTV Development Guide
 
-> **Note:** This describes how to set up a development environment. To run the app without setting up a build environment, download the latest release and follow the [User Setup Guide](./USER_GUIDE.md).
+> **Note:** This describes how to set up a development environment. To run the app without setting up a build environment, download the latest release and follow the [Setting Up MyTV](./SETUP.md).
 
 ## Prerequisites
 
@@ -173,7 +173,7 @@ for `mytv.db` and the `cache/` folder.
 
 ### PM2 (Recommended for 24/7 Hosting)
 
-[PM2](https://pm2.keymetrics.io/) is recommended for a local production instance run from a git checkout, to keep the app running and restart it on boot. On Linux and Raspberry Pi, the [server package](./USER_GUIDE.md#linux-server-no-desktop) does this without Node or PM2.
+[PM2](https://pm2.keymetrics.io/) is recommended for a local production instance run from a git checkout, to keep the app running and restart it on boot. On Linux and Raspberry Pi, the [server package](./SETUP.md#linux-server-deb) does this without Node or PM2.
 
 1. Install PM2: `npm install -g pm2`
 2. Start the app: `pm2 start ecosystem.config.cjs`
@@ -192,7 +192,7 @@ On iPhone and Android the installed app is the Flutter client's web build, serve
 
   The phone app is then at `https://mytv.local:3001` or `https://mytv.home.arpa:3001`. The `.local` name is the server's mDNS name (`MDNS_NAME`), and the `.home.arpa` one needs a local DNS record; set `HTTPS_NAME` if the record has a different name. `FLUTTER_WEB_HTTPS_PORT` changes the port. The web app stays on plain HTTP at port 3000. After changing any of them, print the Caddyfile again and reload Caddy.
 
-  The desktop app and the [Linux server package](./USER_GUIDE.md#linux-server-no-desktop) run their own Caddy with this config, so there's nothing to set up, and a restart picks up changed settings. To use a Caddy you already run instead, add the printed config to it and turn off **Run MyTV's own Caddy** in the desktop app's Settings, or set `RUN_BUNDLED_CADDY=false` in `.env`.
+  The desktop app and the [Linux server package](./SETUP.md#linux-server-deb) run their own Caddy with this config, so there's nothing to set up, and a restart picks up changed settings. To use a Caddy you already run instead, add the printed config to it and turn off **Start Caddy Server** in the desktop app's Settings, or set `RUN_BUNDLED_CADDY=false` in `.env`.
 
   Each phone installs from the phone app's address. Keep that address the same, because the app's data belongs to the address it was installed from.
 

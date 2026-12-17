@@ -11,4 +11,4 @@ The first release of MyTV, a personal show tracker: follow the shows you are wat
 - **Desktop app** for Windows (installed or portable), macOS and Linux (AppImage or `.deb`). It runs the server, which can either simply provision or act as a server to phones, tablets and browsers on the local network.
 - **Linux server packages** (`.deb` or tarball, for x64 and arm64) for running a 'headless' (no display) server.
 
-See the [User Setup Guide](https://github.com/jeff162/mytv/blob/main/docs/USER_GUIDE.md) to get started.
+See the [Setting Up MyTV](https://github.com/jeff162/mytv/blob/main/docs/SETUP.md) to get started.
