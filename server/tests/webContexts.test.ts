@@ -9,7 +9,8 @@ import { Window } from "happy-dom";
 
 // The web app's LibraryContext and RecsContext, rendered in a stand-in page
 // (happy-dom) against the real API, for their optimistic changes: what the
-// page shows offline, and what a failed save puts back. Requests go to the
+// page shows offline, and what a failed save puts back. Also the dialogs'
+// saves, which must send only what the user changed. Requests go to the
 // test server unless a test intercepts one to make it fail.
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "mytv-web-contexts-"));
@@ -54,7 +55,12 @@ const { ToastProvider } = await import("../../src/lib/ToastContext");
 const { AuthProvider, useAuth } = await import("../../src/lib/AuthContext");
 const { LibraryProvider, useLibrary } = await import("../../src/lib/LibraryContext");
 const { RecsProvider, useRecs } = await import("../../src/lib/RecsContext");
-const { act, cleanup, render, waitFor } = await import("@testing-library/react");
+const { default: ArchiveModal } = await import("../../src/components/ArchiveModal");
+// A dialog's animations would still be running when the test unmounts it,
+// and their cancelling is reported as an unhandled rejection.
+const { MotionGlobalConfig } = await import("motion/react");
+MotionGlobalConfig.skipAnimations = true;
+const { act, cleanup, fireEvent, render, screen, waitFor } = await import("@testing-library/react");
 
 const app = express();
 app.use(buildApi());
@@ -103,9 +109,10 @@ async function queueReleased() {
 type Library = ReturnType<typeof useLibrary>;
 type Recs = ReturnType<typeof useRecs>;
 
-// Renders the app's providers and resolves once the profile's lists are
-// loaded. `library()` and `recs()` read the latest render.
-async function mount() {
+// Renders the app's providers, with [content] inside them, and resolves
+// once the profile's lists are loaded. `library()` and `recs()` read the
+// latest render.
+async function mount(content: ReactNode = null) {
   let profileId: string | undefined;
   let library: Library | null = null;
   let recs: Recs | null = null;
@@ -113,7 +120,7 @@ async function mount() {
     profileId = useAuth().activeProfile?.id;
     library = useLibrary();
     recs = useRecs();
-    return null;
+    return content;
   }
   const wrap = (...providers: Array<(props: { children: ReactNode }) => ReactNode>) =>
     providers.reduceRight<ReactNode>(
@@ -265,6 +272,26 @@ test("a failed show edit puts back only its own fields, not a later click's", as
 
   const show = library().shows.find((s) => s.id === "show-1");
   assert.deepEqual([show?.comments, show?.rating], ["before", 2]);
+});
+
+test("a review save sends only what changed, keeping text edited on another device", async () => {
+  db.prepare(
+    "INSERT INTO shows (id, profileId, title, mediaType, comments) VALUES ('show-1', ?, 'Andor', 'tv', 'before')",
+  ).run(PROFILE);
+  function Review() {
+    const show = useLibrary().shows.find((s) => s.id === "show-1");
+    return show ? createElement(ArchiveModal, { show, onClose: () => {}, mode: "review" }) : null;
+  }
+  await mount(createElement(Review));
+  // The phone edits the text after this page loaded it.
+  db.prepare("UPDATE shows SET comments = 'from the phone' WHERE id = 'show-1'").run();
+
+  fireEvent.click(screen.getByRole("button", { name: /^2 of / }));
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => {
+    const row = db.prepare("SELECT rating, comments FROM shows WHERE id = 'show-1'").get();
+    assert.deepEqual({ ...(row as object) }, { rating: 2, comments: "from the phone" });
+  });
 });
 
 test("a failed friend delete puts back the friend and their recommender links", async () => {

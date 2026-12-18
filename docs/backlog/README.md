@@ -10,14 +10,11 @@ when it is done.
 
 Ready to build:
 
-1. **Send only what changed from the web dialogs** ([web-freshness.md](web-freshness.md#send-only-what-changed)).
-   A save from a stale web page overwrites a review edited elsewhere, the only item here that loses
-   data. The rest of that file follows.
-2. **Make a server profile Local to device** ([profiles.md](profiles.md#questions-to-settle)). Settled
+1. **Make a server profile Local to device** ([profiles.md](profiles.md#questions-to-settle)). Settled
    and ready to build.
-3. **Web fixes** in [misc.md](misc.md#shows-and-library): Add Title adding the first match for a
+2. **Web fixes** in [misc.md](misc.md#shows-and-library): Add Title adding the first match for a
    picked suggestion, and the card left marked Already in Library after Undo of Accept.
-4. **Split `lib/main.dart`** ([local-first-sync.md](local-first-sync.md)). No visible change, so it fits
+3. **Split `lib/main.dart`** ([local-first-sync.md](local-first-sync.md)). No visible change, so it fits
    wherever it is convenient.
 
 Waiting on a decision: [tmdb-usage.md](tmdb-usage.md) (the most visible: the web app briefly reports
@@ -43,7 +40,7 @@ Each of these has its own file because it carries a plan, a design or open quest
 | [tmdb-usage.md](tmdb-usage.md) | Bound how the server and clients call TMDB: refresh at most once a day per profile, share work across profiles, limit and back off, and stop a slow refresh making the web app think the server is offline. |
 | [flutter-web.md](flutter-web.md) | The Flutter app's web build, the installed client on phones: the smaller gap left (first open of each screen). |
 | [laptop-provisioning.md](laptop-provisioning.md) | A household with no always-on server sets up its devices from a laptop running the desktop package, which bundles Caddy for HTTPS. Open questions: what replacing the laptop means, and a device's first save. |
-| [web-freshness.md](web-freshness.md) | Keep an open web page current with edits from other devices: conditional list loads (ETag), fetch a show when its dialog opens, and send only the fields a dialog changed, since today a stale review save overwrites text edited elsewhere. |
+| [web-freshness.md](web-freshness.md) | Keep an open web page current with edits from other devices: conditional list loads (ETag), and fetch a show when its dialog opens. |
 
 ## Smaller items
 

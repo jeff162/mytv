@@ -403,7 +403,8 @@ npm test
 `offlineQueue.test.ts` replays the offline queue against the real API, and
 `webContexts.test.ts` renders `LibraryContext` and `RecsContext` in a
 stand-in page (`happy-dom`, `@testing-library/react`), so a rule those two
-keep is tested there. `npm run test:flutter` runs the Flutter suite from the
+keep is tested there, as is what a dialog built on them sends when it
+saves. `npm run test:flutter` runs the Flutter suite from the
 repository root.
 
 `npm run test:cross-client` checks that changes made in one client reach the

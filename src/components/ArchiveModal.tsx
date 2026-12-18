@@ -65,11 +65,16 @@ export default function ArchiveModal({ show, onClose, mode = "archive" }: Archiv
     e.preventDefault();
     setSubmitting(true);
     try {
-      const updateData: ShowUpdate = {
-        rating,
-        suggestToOthers: suggestToOthers ? 1 : 0,
-        comments,
-      };
+      // Only the fields changed here are sent. The server takes each field
+      // sent as its newest edit, so sending one the user did not touch
+      // would write this page's copy over a newer edit made on another
+      // device, such as old review text over text written on a phone.
+      const updateData: ShowUpdate = {};
+      if (rating !== (show.rating || 0)) updateData.rating = rating;
+      if (suggestToOthers !== !!show.suggestToOthers) {
+        updateData.suggestToOthers = suggestToOthers ? 1 : 0;
+      }
+      if (comments !== (show.comments || "")) updateData.comments = comments;
       if (asksWatchedOn && watchedOn !== (show.service ?? "")) {
         updateData.service = watchedOn || null;
       }
@@ -80,7 +85,7 @@ export default function ArchiveModal({ show, onClose, mode = "archive" }: Archiv
         updateData.status = finalStatus;
       }
 
-      await updateShow(show.id, updateData);
+      if (Object.keys(updateData).length > 0) await updateShow(show.id, updateData);
       await saveRecommenders("show", show.id, recommenders);
       onClose();
     } catch (e) {

@@ -6,19 +6,13 @@ otherwise never asks again, and the server pushes nothing, by design: there is n
 (see _Sync Design_ in [PROJECT_OVERVIEW.md](../PROJECT_OVERVIEW.md)). The common case is harmless, which is why this is
 deferred rather than urgent: most edits are made and read on the same device.
 
-Two things make it worth doing later:
+It is still worth doing later because opening a show reads the stale copy. The review dialog
+(`src/components/ArchiveModal.tsx`) fills its rating and text from the library already in memory
+(`LibraryContext`), so a review edited on the Flutter app is not shown when the review is opened on the
+web, which is when a reader expects it. Saving from that stale copy loses nothing, because the dialogs
+send only the fields the user changed.
 
-- **Opening a show reads the stale copy.** The review dialog (`src/components/ArchiveModal.tsx`) fills
-  its rating and text from the library already in memory (`LibraryContext`), so a review edited on the
-  Flutter app is not shown when the review is opened on the web, which is when a reader expects it.
-- **Saving from the stale copy overwrites the newer edit.** The server applies the newest edit of each
-  field (`server/services/fieldEdits.ts`), and a web save is always the newest. The web dialogs send
-  fields the user did not change: the review dialog sends the rating and the text together, and the
-  progress dialog sends the status and service with the position. So changing the stars on a stale page
-  also sends the old text, and the text edited on the other device is lost with no warning.
-
-The three parts below are independent and can land separately. The third is the one that prevents lost
-data.
+The two parts below are independent and can land separately.
 
 ## Conditional list loads
 
@@ -52,20 +46,3 @@ Opening a single show is rare enough to always fetch it, so the review dialog (a
 dialogs that edit fields) start from the server's copy rather than the list in memory. The server has
 no single-show read today (only `GET /api/shows`), so this adds `GET /api/shows/:id`. Offline, the
 dialog falls back to the in-memory copy, as it does now.
-
-## Send only what changed
-
-The web's show edits send only the fields the user changed in the dialog, as the Flutter app's do, so a
-save cannot write a stale copy of a field the user did not touch over a newer edit made elsewhere. With
-the server's per-field rule, a star change and a text edit made on different devices both keep. The one
-remaining overlap is the same field edited in two places, and there the later edit wins: that is the
-rule, and it holds for typed text too, because a version can only say an edit started from an old copy,
-not which edit came later.
-
-- **Where:** the review and archive dialog (`src/components/ArchiveModal.tsx`) and the progress dialog
-  (`src/components/UpdateProgressModal.tsx`) build their update from every field they show. Each
-  compares with the copy it opened from and sends the differences. A save with nothing changed sends
-  nothing.
-- **Derived fields still go.** The progress dialog works out the status (and the acknowledged episode)
-  from the position, and the archive dialog sets the status when archiving; those are part of the
-  change the user made, so they are sent with it.
