@@ -40,6 +40,7 @@ import { isRecommenderParentKind } from "../../src/lib/recommenders";
 import { friendProfileIdFor } from "../friendLink";
 import { readSourceType } from "../sourceType";
 import { insertRecommendation, insertShow, insertSource } from "../rowInserts";
+import { hasTitleField, offerEditedDetails, SHOW_SELECT } from "../titles";
 import { showSyncPayload } from "./profileSnapshot";
 import { clearSyncTombstone, isStaleAgainstTombstone, recordSyncTombstone } from "./syncTombstones";
 import {
@@ -102,6 +103,9 @@ export interface ApplySyncOperationResult {
 // - A row's updatedAt never goes back (applyNewerUpdate).
 // - Received, sent and recommender rows are only created, so a replayed
 //   create is ignored by id.
+// - A title's details (poster, dates, TMDB data) inside a show or
+//   recommendation are no edit of it: they are offered to the title every
+//   profile shares (server/titles.ts) and are never reported as lost.
 // - canonicalPayload replaces the logged payload, so devices pull the row as
 //   the server resolved it.
 //
@@ -229,7 +233,9 @@ function applyShowOperation(
       changesProgress && baseVersions.progress != null ? VERSIONED_PROGRESS_FIELDS : undefined,
     );
     if (Object.keys(kept).length === 0) {
-      return marks.length > 0 && existingShow
+      offerEditedDetails("shows", id, context.profileId, payload);
+      const onlyDetails = Object.keys(updates).length === 0 && hasTitleField(payload);
+      return (marks.length > 0 || onlyDetails) && existingShow
         ? { status: "applied", canonicalPayload: showPayload(id, context.profileId) }
         : { status: "skipped", reason: "stale show update" };
     }
@@ -258,6 +264,7 @@ function applyShowOperation(
       Object.keys(kept).filter((field) => field !== "progressVersion"),
       incomingUpdatedAt,
     );
+    offerEditedDetails("shows", id, context.profileId, payload);
     return {
       status: "applied",
       canonicalPayload: showPayload(id, context.profileId),
@@ -341,7 +348,7 @@ function applyShowCreateToExisting(
   context: ApplySyncOperationContext,
 ): ApplySyncOperationResult {
   const existing = db
-    .prepare("SELECT * FROM shows WHERE id = ? AND profileId = ?")
+    .prepare(`${SHOW_SELECT} WHERE shows.id = ? AND shows.profileId = ?`)
     .get(id, context.profileId) as ShowRow;
   const incoming = normalizeShowUpdatePayload(payload);
   // As in an update: a position in the specials is marks, not a position.
@@ -381,6 +388,10 @@ function applyShowCreateToExisting(
       incomingUpdatedAt,
     );
   }
+  offerEditedDetails("shows", id, context.profileId, {
+    ...payload,
+    mediaType: readMediaType(payload.mediaType),
+  });
   return {
     status: "applied",
     canonicalPayload: showPayload(id, context.profileId),
@@ -618,7 +629,11 @@ function applyRecommendationOperation(
       RECOMMENDATION_UPDATABLE_COLUMNS,
     );
     if (Object.keys(updates).length === 0) {
-      return { status: "skipped", reason: "no supported recommendation updates" };
+      if (!hasTitleField(payload)) {
+        return { status: "skipped", reason: "no supported recommendation updates" };
+      }
+      offerEditedDetails("recommendations", id, context.profileId, payload);
+      return { status: "applied" };
     }
     const kept = newerFields(
       updates,
@@ -629,6 +644,7 @@ function applyRecommendationOperation(
     if (!built) return { status: "skipped", reason: "stale recommendation update" };
     applyNewerUpdate("recommendations", built, incomingUpdatedAt, id, context.profileId);
     recordFieldEdits(context.profileId, "recommendation", id, Object.keys(kept), incomingUpdatedAt);
+    offerEditedDetails("recommendations", id, context.profileId, payload);
     return { status: "applied", lostFields: lostFields(updates, kept) };
   }
 
@@ -1046,14 +1062,6 @@ function normalizeShowUpdatePayload(payload: Record<string, unknown>): Record<st
   copyNumber(payload, updates, "currentSeason");
   copyNumber(payload, updates, "currentEpisode");
   copyNullableString(payload, updates, "status");
-  copyNullableString(payload, updates, "posterUrl");
-  copyNullableString(payload, updates, "nextEpisodeReleaseDate");
-  copyNullableString(payload, updates, "lastAiredDate");
-  copyNumber(payload, updates, "totalSeasons");
-  copyNumber(payload, updates, "totalEpisodes");
-  if (Object.hasOwn(payload, "tmdbData")) {
-    updates.tmdbData = normalizeJsonText(payload.tmdbData);
-  }
   copyBooleanInteger(payload, updates, "isArchived");
   copyNullableString(payload, updates, "lastAcknowledgedEpisode");
   copyNumber(payload, updates, "rating");
@@ -1115,7 +1123,7 @@ function getShowRow(id: string, profileId: string): ShowProgressRow | null {
 
 function showPayload(id: string, profileId: string): Record<string, unknown> | undefined {
   const row = db
-    .prepare("SELECT * FROM shows WHERE id = ? AND profileId = ?")
+    .prepare(`${SHOW_SELECT} WHERE shows.id = ? AND shows.profileId = ?`)
     .get(id, profileId) as ShowRow | undefined;
   return row ? showSyncPayload(row) : undefined;
 }

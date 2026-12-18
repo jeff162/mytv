@@ -24,6 +24,7 @@ import {
 } from "../services/householdShare";
 import { registerPrivateProfile, unregisterPrivateProfile } from "../services/privateProfiles";
 import { recordSentShares } from "../services/sentRecord";
+import { SHOW_SELECT } from "../titles";
 import {
   classifyIncomingShow,
   findExistingMatch,
@@ -93,9 +94,7 @@ type OwnShow = Pick<ShowRow, "id" | "title" | "service" | "mediaType" | "tmdbId"
 function ownShows(profileId: string, showIds: string[]): OwnShow[] {
   const placeholders = showIds.map(() => "?").join(",");
   const rows = db
-    .prepare(
-      `SELECT id, title, service, mediaType, tmdbId, posterUrl FROM shows WHERE id IN (${placeholders}) AND profileId = ?`,
-    )
+    .prepare(`${SHOW_SELECT} WHERE shows.id IN (${placeholders}) AND shows.profileId = ?`)
     .all(...showIds, profileId) as OwnShow[];
   const byId = new Map(rows.map((row) => [row.id, row]));
   return showIds.map((id) => byId.get(id)).filter((row): row is OwnShow => row != null);

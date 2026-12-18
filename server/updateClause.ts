@@ -25,12 +25,6 @@ export const SHOW_UPDATABLE_COLUMNS = new Set<string>([
   "currentEpisode",
   "progressVersion",
   "status",
-  "posterUrl",
-  "nextEpisodeReleaseDate",
-  "lastAiredDate",
-  "totalSeasons",
-  "totalEpisodes",
-  "tmdbData",
   "isArchived",
   "lastAcknowledgedEpisode",
   "rating",
@@ -58,7 +52,6 @@ export const RECOMMENDATION_UPDATABLE_COLUMNS = new Set<string>([
   "notes",
   "service",
   "tmdbId",
-  "posterUrl",
 ]);
 
 export const CONTACT_UPDATABLE_COLUMNS = new Set<string>(["name", "friendProfileId"]);

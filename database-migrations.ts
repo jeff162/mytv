@@ -4,6 +4,7 @@
  */
 
 import Database from "better-sqlite3";
+import { parseTitleDetails, titleFieldsFromDetails, withEpisodesFrom } from "./server/titleDetails";
 
 /**
  * The schema `buildBaseSchema` creates, and the oldest database the
@@ -36,7 +37,7 @@ export const BASELINE_SCHEMA_VERSION = 47;
  * bump the version in `shared/protocol.json` (see `src/lib/protocol.ts`)
  * and convert the sync log here along with the rows.
  */
-export const LATEST_SCHEMA_VERSION = 49;
+export const LATEST_SCHEMA_VERSION = 50;
 
 /**
  * Instants are stored as INTEGER UTC epoch milliseconds (see
@@ -87,12 +88,6 @@ export function buildBaseSchema(db: Database.Database): void {
       currentEpisode INTEGER DEFAULT 0,
       progressVersion INTEGER NOT NULL DEFAULT 1,
       status TEXT DEFAULT 'watching',
-      posterUrl TEXT,
-      nextEpisodeReleaseDate TEXT,
-      lastAiredDate TEXT,
-      totalSeasons INTEGER,
-      totalEpisodes INTEGER,
-      tmdbData TEXT,
       isArchived BOOLEAN DEFAULT 0,
       lastAcknowledgedEpisode TEXT,
       rating INTEGER,
@@ -129,10 +124,23 @@ export function buildBaseSchema(db: Database.Database): void {
       service TEXT,
       mediaType TEXT NOT NULL DEFAULT 'tv' CHECK (mediaType IN ('tv', 'movie')),
       tmdbId INTEGER,
-      posterUrl TEXT,
-      tmdbData TEXT,
       createdAt INTEGER NOT NULL DEFAULT ${NOW_MS},
       updatedAt INTEGER NOT NULL DEFAULT ${NOW_MS}
+    );
+
+    CREATE TABLE IF NOT EXISTS titles (
+      mediaType TEXT NOT NULL CHECK (mediaType IN ('tv', 'movie')),
+      tmdbId INTEGER NOT NULL,
+      title TEXT,
+      posterUrl TEXT,
+      nextEpisodeReleaseDate TEXT,
+      lastAiredDate TEXT,
+      totalSeasons INTEGER,
+      totalEpisodes INTEGER,
+      tmdbData TEXT,
+      watchRegion TEXT,
+      fetchedAt INTEGER,
+      PRIMARY KEY (mediaType, tmdbId)
     );
 
     CREATE TABLE IF NOT EXISTS contacts (
@@ -275,6 +283,8 @@ export function buildBaseSchema(db: Database.Database): void {
     );
 
     CREATE INDEX IF NOT EXISTS idx_shows_profile ON shows (profileId, updatedAt DESC);
+    CREATE INDEX IF NOT EXISTS idx_shows_title ON shows (mediaType, tmdbId);
+    CREATE INDEX IF NOT EXISTS idx_recommendations_title ON recommendations (mediaType, tmdbId);
     CREATE INDEX IF NOT EXISTS idx_recommendations_profile ON recommendations (profileId, createdAt DESC);
     CREATE INDEX IF NOT EXISTS idx_received_recommendations_profile ON received_recommendations (profileId, friendProfileId);
     CREATE INDEX IF NOT EXISTS idx_sent_recommendations_profile ON sent_recommendations (profileId, friendProfileId);
@@ -291,6 +301,33 @@ export function buildBaseSchema(db: Database.Database): void {
   `);
   createRecommenderTriggers(db);
   createEpisodeMarkTriggers(db);
+  createTitleTriggers(db);
+}
+
+/**
+ * A title (server/titles.ts) goes with the last show or recommendation that
+ * uses it, whether that row is deleted or given another TMDB id, for the
+ * reasons given for recommenders below. A migration that rebuilds `shows` or
+ * `recommendations` must call this again.
+ */
+export function createTitleTriggers(db: Database.Database): void {
+  const uses = (table: string) =>
+    `SELECT 1 FROM ${table} WHERE mediaType = OLD.mediaType AND tmdbId = OLD.tmdbId`;
+  for (const table of ["shows", "recommendations"]) {
+    for (const [name, event] of [
+      ["deleted", "DELETE"],
+      ["changed", "UPDATE OF tmdbId"],
+    ]) {
+      db.exec(`
+        CREATE TRIGGER IF NOT EXISTS titles_${table}_${name} AFTER ${event} ON ${table}
+        WHEN OLD.tmdbId IS NOT NULL BEGIN
+          DELETE FROM titles WHERE mediaType = OLD.mediaType AND tmdbId = OLD.tmdbId
+            AND NOT EXISTS (${uses("shows")})
+            AND NOT EXISTS (${uses("recommendations")});
+        END;
+      `);
+    }
+  }
 }
 
 /**
@@ -489,6 +526,104 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
         UPDATE sync_operations SET payload = json_remove(payload, '$.userId', '$.accountId')
         WHERE json_valid(payload) AND json_type(payload) = 'object';
       `);
+    },
+    // TMDB's details move out of each profile's shows and recommendations
+    // into one `titles` row (ADR-027). Nothing says when a copy was fetched,
+    // so the one that knows the latest episode is kept, with the episodes of
+    // seasons only other copies have, and `fetchedAt` is left empty: its age
+    // is unknown. A poster on a row without a TMDB id has nowhere to go, and
+    // no client sets one.
+    50: (db) => {
+      db.exec(`
+        CREATE TABLE titles (
+      mediaType TEXT NOT NULL CHECK (mediaType IN ('tv', 'movie')),
+      tmdbId INTEGER NOT NULL,
+      title TEXT,
+      posterUrl TEXT,
+      nextEpisodeReleaseDate TEXT,
+      lastAiredDate TEXT,
+      totalSeasons INTEGER,
+      totalEpisodes INTEGER,
+      tmdbData TEXT,
+      watchRegion TEXT,
+      fetchedAt INTEGER,
+      PRIMARY KEY (mediaType, tmdbId)
+        );
+        CREATE INDEX idx_shows_title ON shows (mediaType, tmdbId);
+        CREATE INDEX idx_recommendations_title ON recommendations (mediaType, tmdbId);
+      `);
+      const columns = [
+        "posterUrl",
+        "nextEpisodeReleaseDate",
+        "lastAiredDate",
+        "totalSeasons",
+        "totalEpisodes",
+      ] as const;
+      type Copy = Record<(typeof columns)[number] | "tmdbData", string | number | null>;
+      const titles = db
+        .prepare(
+          `SELECT mediaType, tmdbId FROM shows WHERE tmdbId IS NOT NULL
+           UNION SELECT mediaType, tmdbId FROM recommendations WHERE tmdbId IS NOT NULL`,
+        )
+        .all() as Array<{ mediaType: string; tmdbId: number }>;
+      const copiesOf = db.prepare(`
+        SELECT ${columns.join(", ")}, tmdbData FROM shows
+        WHERE mediaType = @mediaType AND tmdbId = @tmdbId
+        UNION ALL
+        SELECT posterUrl, NULL, NULL, NULL, NULL, tmdbData FROM recommendations
+        WHERE mediaType = @mediaType AND tmdbId = @tmdbId
+      `);
+      const insert = db.prepare(`
+        INSERT INTO titles (mediaType, tmdbId, title, ${columns.join(", ")}, tmdbData, watchRegion)
+        VALUES (@mediaType, @tmdbId, @title, ${columns.map((c) => `@${c}`).join(", ")}, @tmdbData, @watchRegion)
+      `);
+      for (const key of titles) {
+        const copies = (copiesOf.all(key) as Copy[])
+          .map((copy) => {
+            const details = parseTitleDetails(copy.tmdbData);
+            return { copy, details, fields: details && titleFieldsFromDetails(details) };
+          })
+          .sort(
+            (a, b) =>
+              Number(b.details !== null) - Number(a.details !== null) ||
+              (b.fields?.lastAiredDate ?? "").localeCompare(a.fields?.lastAiredDate ?? "") ||
+              (b.fields?.totalEpisodes ?? 0) - (a.fields?.totalEpisodes ?? 0),
+          );
+        const fields = copies[0].fields;
+        let details = copies[0].details;
+        for (const other of copies.slice(1)) {
+          if (details) details = withEpisodesFrom(details, other.details);
+        }
+        const values = Object.fromEntries(
+          columns.map((column) => [
+            column,
+            (column === "posterUrl" ? null : fields?.[column]) ??
+              copies
+                .map(({ copy }) => copy[column])
+                .find((value) => value != null && value !== "") ??
+              null,
+          ]),
+        );
+        insert.run({
+          ...key,
+          ...values,
+          title: fields?.title ?? null,
+          tmdbData: details && JSON.stringify(details),
+          watchRegion: fields?.watchRegion ?? null,
+        });
+      }
+      for (const column of [...columns, "tmdbData"]) {
+        db.exec(`ALTER TABLE shows DROP COLUMN ${column}`);
+      }
+      for (const column of ["posterUrl", "tmdbData"]) {
+        db.exec(`ALTER TABLE recommendations DROP COLUMN ${column}`);
+      }
+      // Details are no longer edits of a row, so their edit times go.
+      db.exec(`
+        DELETE FROM sync_field_edits WHERE entityType IN ('show', 'recommendation')
+          AND field IN (${[...columns, "tmdbData"].map((field) => `'${field}'`).join(", ")})
+      `);
+      createTitleTriggers(db);
     },
   };
 

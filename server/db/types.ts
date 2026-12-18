@@ -14,7 +14,9 @@
 // here when you rename a column. They aren't enforced against the
 // real schema at runtime — they're a developer aid, not validation.
 //
-// Naming convention: `<Table>Row` for the shape `SELECT *` returns.
+// Naming convention: `<Table>Row` for the shape `SELECT *` returns, except
+// shows and recommendations, which are read joined with their title:
+// `Stored<Table>Row` is the table's own.
 // For projections (`SELECT id, name FROM ...`) use `Pick<TableRow,
 // 'id' | 'name'>` at the call site rather than minting a one-off
 // type per query.
@@ -37,7 +39,28 @@ export interface ProfileRow {
   searchForMatches: 0 | 1;
 }
 
-export interface ShowRow {
+/** What TMDB says about a show or movie, once for every profile (server/titles.ts). */
+export interface TitleRow {
+  mediaType: MediaType;
+  tmdbId: number;
+  // Null until details with a name arrive; readers then use the row's own.
+  title: string | null;
+  posterUrl: string | null;
+  nextEpisodeReleaseDate: string | null;
+  lastAiredDate: string | null;
+  totalSeasons: number | null;
+  totalEpisodes: number | null;
+  // JSON text of TMDB's details, as services/tmdb.ts shapes them.
+  tmdbData: string | null;
+  // The region tmdbData's providers are for.
+  watchRegion: string | null;
+  // When TMDB last answered. Null for details that came another way, whose
+  // age is unknown.
+  fetchedAt: number | null;
+}
+
+/** The `shows` table's own columns. */
+export interface StoredShowRow {
   id: string;
   profileId: string;
   title: string;
@@ -48,12 +71,6 @@ export interface ShowRow {
   currentEpisode: number;
   progressVersion: number;
   status: string;
-  posterUrl: string | null;
-  nextEpisodeReleaseDate: string | null;
-  lastAiredDate: string | null;
-  totalSeasons: number | null;
-  totalEpisodes: number | null;
-  tmdbData: string | null;
   isArchived: 0 | 1;
   lastAcknowledgedEpisode: string | null;
   rating: number | null;
@@ -65,6 +82,18 @@ export interface ShowRow {
   availableSince: number | null;
   watchingSpecials: 0 | 1;
 }
+
+/** A show with its title's details, as SHOW_SELECT reads it. */
+export type ShowRow = StoredShowRow &
+  Pick<
+    TitleRow,
+    | "posterUrl"
+    | "nextEpisodeReleaseDate"
+    | "lastAiredDate"
+    | "totalSeasons"
+    | "totalEpisodes"
+    | "tmdbData"
+  >;
 
 export interface SourceRow {
   id: string;
@@ -82,7 +111,8 @@ export interface SourceRow {
   updatedAt: number;
 }
 
-export interface RecommendationRow {
+/** The `recommendations` table's own columns. */
+export interface StoredRecommendationRow {
   id: string;
   profileId: string;
   title: string;
@@ -90,12 +120,12 @@ export interface RecommendationRow {
   service: string | null;
   mediaType: MediaType;
   tmdbId: number | null;
-  posterUrl: string | null;
-  // JSON text of TMDB's `/tv/:id` response; see services/recommendationDetails.ts.
-  tmdbData: string | null;
   createdAt: number;
   updatedAt: number;
 }
+
+/** A recommendation with its title's details, as RECOMMENDATION_SELECT reads it. */
+export type RecommendationRow = StoredRecommendationRow & Pick<TitleRow, "posterUrl" | "tmdbData">;
 
 export interface ContactRow {
   id: string;

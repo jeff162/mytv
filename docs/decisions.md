@@ -517,3 +517,27 @@ client from before the protocol existed is told to update instead of writing
 rows in shapes the server no longer expects. `/api/config`, the image proxy and
 the Caddy root certificate answer any version, so a client can learn what it's
 talking to.
+
+## ADR-027: What TMDB says about a title is kept once, apart from each profile's row
+
+**Status:** Accepted. Built on the server; devices follow
+([shared titles](backlog/shared-titles.md)).
+
+A show or movie's TMDB details are one `titles` row, keyed by media type and
+TMDB id. A profile's show or recommendation holds only what is that profile's
+own and names its title by those two.
+
+Each profile's row used to carry a full copy, so a title several profiles had
+was stored and refreshed once for each, and a refresh for one left the others'
+copies old.
+
+- Recommendations use the same rows but keep their own table, because one is not
+  on the user's list until it is accepted.
+- A title entered by hand has no `titles` row. Two people's "The Office" may be
+  different shows, so there is nothing to share it by.
+- Seasons and episodes stay inside the stored details, because nothing queries
+  across episodes.
+- Details are not edits. They log no operation, change no `updatedAt`, and are
+  never reported as losing to a newer edit.
+- A movie's `availableSince` stays on the show, because it depends on the
+  profile's sources.

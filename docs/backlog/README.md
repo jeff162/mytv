@@ -11,7 +11,7 @@ when it is done.
 Ready to build:
 
 1. **Keep each title's details once, shared by every profile** ([shared-titles.md](shared-titles.md)).
-   Designed, in three stages starting with the server.
+   The server is built; Flutter's database is next, then syncing titles on their own.
 2. **Refresh TMDB details by age** ([tmdb-usage.md](tmdb-usage.md)), with the last stage of the item above.
    Two values are left to confirm. Its web offline fix (the web app briefly reports the server offline on
    its first load of the day) stands alone and can go first.

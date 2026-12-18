@@ -21,7 +21,7 @@ import path from "path";
 import fs from "fs";
 import crypto from "crypto";
 import { db } from "./db";
-import type { CountRow } from "./db/types";
+import type { CountRow, TitleRow } from "./db/types";
 
 export const CACHE_DIR = process.env.CACHE_DIR || path.join(process.cwd(), "cache");
 if (!fs.existsSync(CACHE_DIR)) {
@@ -44,14 +44,10 @@ export function cleanupCachedImage(imageUrl?: string | null) {
 
       if (!fs.existsSync(filePath)) return;
 
-      const showCnt = db
-        .prepare("SELECT COUNT(*) as count FROM shows WHERE posterUrl = ?")
-        .get(imageUrl) as CountRow | undefined;
-      if (showCnt && showCnt.count > 0) return;
-      const recCnt = db
-        .prepare("SELECT COUNT(*) as count FROM recommendations WHERE posterUrl = ?")
-        .get(imageUrl) as CountRow | undefined;
-      if (recCnt && recCnt.count > 0) return;
+      const titles = db
+        .prepare("SELECT COUNT(*) as count FROM titles WHERE posterUrl = ?")
+        .get(imageUrl) as CountRow;
+      if (titles.count > 0) return;
 
       fs.unlinkSync(filePath);
     } catch (e) {
@@ -75,7 +71,7 @@ export function startCacheSweeps() {
 }
 
 // Walks every file in CACHE_DIR and deletes those that no current row in
-// shows / recommendations refers to and that are older than ORPHAN_MIN_AGE_MS.
+// titles refers to and that are older than ORPHAN_MIN_AGE_MS.
 export function runCacheSweep(now = Date.now()) {
   try {
     if (!fs.existsSync(CACHE_DIR)) return;
@@ -97,17 +93,14 @@ export function runCacheSweep(now = Date.now()) {
       }
     };
 
-    const shows: any[] = db.prepare("SELECT posterUrl FROM shows").all();
-    const recs: any[] = db.prepare("SELECT posterUrl FROM recommendations").all();
-
-    shows.forEach((s) => {
-      const f = extractFileName(s.posterUrl);
-      if (f) validFileNames.add(f);
-    });
-    recs.forEach((r) => {
-      const f = extractFileName(r.posterUrl);
-      if (f) validFileNames.add(f);
-    });
+    const titles = db.prepare("SELECT posterUrl FROM titles").all() as Pick<
+      TitleRow,
+      "posterUrl"
+    >[];
+    for (const { posterUrl } of titles) {
+      const fileName = extractFileName(posterUrl);
+      if (fileName) validFileNames.add(fileName);
+    }
 
     let deletedCount = 0;
     for (const file of files) {

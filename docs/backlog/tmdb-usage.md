@@ -66,10 +66,11 @@ Flutter:
 - **A failed server refresh reports success.** `fetchTmdb` answers null on any failure, so with TMDB down or
   refusing requests every title is skipped and the route still answers `success: true`. The browser records
   the day as refreshed and Settings says the air dates were updated.
-- **A partly failed refresh loses episode dates.** When a season request fails, the show is stored without
-  that season's episodes, replacing the copy that had them. Aired episodes are then counted from the
-  season's `episode_count`, so unaired ones can show as available until a later refresh works. Flutter does
-  the same (`_withEpisodeDates` ignores any season error, a rate limit included).
+- **A partly failed refresh loses episode dates (Flutter).** When a season request fails
+  (`_withEpisodeDates` ignores any season error, a rate limit included), the show is stored without that
+  season's episodes, replacing the copy that had them. Aired episodes are then counted from the season's
+  `episode_count`, so unaired ones can show as available until a later refresh works. The server keeps the
+  stored episodes, but does not report that a season failed.
 - **A device's refresh is lost at its next sync**, which puts the server's older details back (see
   [shared-titles.md](shared-titles.md#why)).
 - **No limits or backoff.** The server does not slow down when TMDB answers 429 (too many requests).

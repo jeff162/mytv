@@ -21,8 +21,9 @@
 // start costs two queries.
 
 import { db, matchKey } from "../db";
-import type { ShowRow, SourceRow } from "../db/types";
+import type { ShowRow, SourceRow, StoredShowRow } from "../db/types";
 import { validateSourceLinks } from "../sourceRelations";
+import { SHOW_SELECT } from "../titles";
 import { recordFieldEdits } from "./fieldEdits";
 import { showSyncPayload, sourceSyncPayload } from "./profileSnapshot";
 import { recommendersOf, recordRecommender } from "./recommenders";
@@ -127,10 +128,12 @@ function combineDuplicateShows(): number {
   let removed = 0;
   for (const { profileId, mediaType, tmdbId } of titles) {
     const copies = db
-      .prepare("SELECT * FROM shows WHERE profileId = ? AND mediaType = ? AND tmdbId = ?")
+      .prepare(
+        `${SHOW_SELECT} WHERE shows.profileId = ? AND shows.mediaType = ? AND shows.tmdbId = ?`,
+      )
       .all(profileId, mediaType, tmdbId) as ShowRow[];
     const [kept, ...extra] = copies.sort(furthestFirst);
-    const filled: Partial<ShowRow> = {};
+    const filled: Partial<StoredShowRow> = {};
     for (const copy of extra) {
       if (kept.rating == null && filled.rating == null && copy.rating != null) {
         filled.rating = copy.rating;
@@ -162,7 +165,7 @@ function combineDuplicateShows(): number {
         `UPDATE shows SET ${set}, updatedAt = @now WHERE id = @id AND profileId = @profileId`,
       ).run({ ...filled, now, id: kept.id, profileId });
       recordFieldEdits(profileId, "show", kept.id, fields, now);
-      const row = db.prepare("SELECT * FROM shows WHERE id = ?").get(kept.id) as ShowRow;
+      const row = db.prepare(`${SHOW_SELECT} WHERE shows.id = ?`).get(kept.id) as ShowRow;
       recordServerSyncOperation({
         profileId,
         entityType: "show",

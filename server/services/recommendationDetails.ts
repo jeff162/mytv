@@ -3,35 +3,27 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-// TMDB details stored on a recommendation (`recommendations.tmdbData`),
-// from `/tv/:id` or `/movie/:id` by its media type with its providers, so
-// a card can show its year, seasons, rating and where the profile can
-// watch it without asking TMDB each time. Like a show's tmdbData, this is
-// refreshable cache data, not something the user edits: writing it leaves
-// `updatedAt` alone, so it never wins a last-write-wins race against a
-// user's edit, and logs no sync operation. Devices keep and refresh their
-// own copy, and take the server's from the snapshot.
+// A recommendation's TMDB details, from `/tv/:id` or `/movie/:id` by its
+// media type with its providers, so a card can show its year, seasons,
+// rating and where the profile can watch it without asking TMDB each time.
+// They are stored with the title, shared with any show of it
+// (services/fetchedTitles.ts).
 
 import { db } from "../db";
 import type { RecommendationRow } from "../db/types";
+import { storeFetchedDetails } from "./fetchedTitles";
 import { fetchRecommendationDetails } from "./tmdb";
 import type { MediaType } from "../../src/lib/titleIdentity";
 
 // Fetches and stores one recommendation's details. Returns them, or null
 // when TMDB can't answer (no key, offline, unknown id).
 export async function fillRecommendationDetails(
-  id: string,
-  profileId: string,
   mediaType: MediaType,
   tmdbId: number,
 ): Promise<unknown | null> {
   const details = await fetchRecommendationDetails(mediaType, tmdbId);
   if (!details) return null;
-  db.prepare("UPDATE recommendations SET tmdbData = ? WHERE id = ? AND profileId = ?").run(
-    JSON.stringify(details),
-    id,
-    profileId,
-  );
+  storeFetchedDetails(mediaType, tmdbId, details);
   return details;
 }
 
@@ -40,15 +32,13 @@ export async function fillRecommendationDetails(
 export async function refreshRecommendationDetails(profileId: string): Promise<number> {
   const recs = db
     .prepare(
-      "SELECT id, mediaType, tmdbId FROM recommendations WHERE profileId = ? AND tmdbId IS NOT NULL",
+      "SELECT mediaType, tmdbId FROM recommendations WHERE profileId = ? AND tmdbId IS NOT NULL",
     )
-    .all(profileId) as Pick<RecommendationRow, "id" | "mediaType" | "tmdbId">[];
+    .all(profileId) as Pick<RecommendationRow, "mediaType" | "tmdbId">[];
   let updatedCount = 0;
   for (const rec of recs) {
     if (rec.tmdbId == null) continue;
-    if (await fillRecommendationDetails(rec.id, profileId, rec.mediaType, rec.tmdbId)) {
-      updatedCount++;
-    }
+    if (await fillRecommendationDetails(rec.mediaType, rec.tmdbId)) updatedCount++;
   }
   return updatedCount;
 }

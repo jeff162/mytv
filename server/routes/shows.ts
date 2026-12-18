@@ -10,7 +10,8 @@ import { authMiddleware, type AuthedRequest } from "../auth";
 import { buildUpdateClause, SHOW_UPDATABLE_COLUMNS, sqlExpression } from "../updateClause";
 import { cleanupCachedImage } from "../imageCache";
 import { refreshRecommendationDetails } from "../services/recommendationDetails";
-import { fetchTitleDetailsWithProviders, tmdbApiKey, tmdbPosterProxyUrl } from "../services/tmdb";
+import { storeFetchedDetails } from "../services/fetchedTitles";
+import { fetchTitleDetailsWithProviders, tmdbApiKey } from "../services/tmdb";
 import { recordServerSyncOperation } from "../services/syncLog";
 import {
   hasMarkedShow,
@@ -18,9 +19,7 @@ import {
   readEpisodeMarkEdits,
   recordEpisodeMarks,
 } from "../services/episodeMarks";
-import { listShows, listSources, showSyncPayload } from "../services/profileSnapshot";
-import { availableSinceAfterRefresh } from "../../src/lib/movieAvailability";
-import { todayCalendarDate } from "../../src/lib/utils";
+import { listShows, showSyncPayload } from "../services/profileSnapshot";
 import {
   editedFields,
   fieldEditTimes,
@@ -28,11 +27,11 @@ import {
   recordFieldEdits,
   requestEditTime,
 } from "../services/fieldEdits";
-import type { ShowRow } from "../db/types";
+import type { ShowRow, StoredShowRow } from "../db/types";
 import { specialsWatched, type EpisodeMark } from "../../src/lib/episodeMarks";
-import type { Source } from "../../src/lib/types";
 import { findInvalidTimestampField } from "../timestamps";
 import { insertShow } from "../rowInserts";
+import { hasTitleField, offerEditedDetails, SHOW_SELECT, TITLE_FIELDS } from "../titles";
 import {
   isStaleShowProgressEdit,
   isStaleWatchLater,
@@ -48,23 +47,22 @@ import { readMediaType } from "../../src/lib/titleIdentity";
 const router = apiRouter();
 
 // Re-fetch TMDB metadata for every show, movie and recommendation in the
-// active profile. A movie's season and episode columns stay empty, so the
-// COALESCEs keep them so. A movie's availableSince is worked out from its
-// stored and new providers (`availableSinceAfterRefresh`), and is the one
-// column here that a refresh clears. Iterates serially — TMDB rate-limits aggressively, and serial
-// requests keep us under their per-second cap without bookkeeping.
+// active profile. What is stored, and for whom, is in
+// services/fetchedTitles.ts. The show's service is left alone: it is the
+// user's choice, and TMDB's top provider may not be one of their sources.
+// Iterates serially — TMDB rate-limits aggressively, and serial requests keep
+// us under their per-second cap without bookkeeping.
 router.post("/api/shows/refresh", authMiddleware, async (req: AuthedRequest, res) => {
   if (!tmdbApiKey()) return res.status(400).json({ error: "TMDB API Key not configured" });
 
   const shows = db
     .prepare(
-      "SELECT id, mediaType, tmdbId, title, currentSeason, tmdbData, availableSince FROM shows WHERE profileId = ? AND tmdbId IS NOT NULL",
+      "SELECT mediaType, tmdbId, title, currentSeason FROM shows WHERE profileId = ? AND tmdbId IS NOT NULL",
     )
     .all(req.profileId) as Pick<
-    ShowRow,
-    "id" | "mediaType" | "tmdbId" | "title" | "currentSeason" | "tmdbData" | "availableSince"
+    StoredShowRow,
+    "mediaType" | "tmdbId" | "title" | "currentSeason"
   >[];
-  const sources = listSources(req.profileId) as Source[];
 
   let updatedCount = 0;
   for (const show of shows) {
@@ -76,61 +74,7 @@ router.post("/api/shows/refresh", authMiddleware, async (req: AuthedRequest, res
         show.currentSeason,
       );
       if (!details) continue;
-
-      const nextEpisodeDate = details.next_episode_to_air
-        ? details.next_episode_to_air.air_date
-        : null;
-      const lastAiredDate = details.last_episode_to_air
-        ? details.last_episode_to_air.air_date
-        : null;
-      const posterUrl = tmdbPosterProxyUrl(details.poster_path);
-
-      // The title follows TMDB's, as Flutter's refresh does: a title
-      // with a TMDB id came from TMDB and is never typed, so a rename
-      // there reaches the library. The show's service is left alone: it
-      // is the user's choice, and TMDB's top provider may not be one of
-      // their sources.
-      //
-      // Unlike user edits, this deliberately leaves updatedAt alone.
-      // updatedAt is the last-write-wins clock for user-editable fields
-      // in sync, so bumping it here let a background metadata refresh
-      // beat device edits made before it but pushed after. Devices pick
-      // up refreshed metadata from the canonical show snapshot instead.
-      const updateStmt = db.prepare(`
-        UPDATE shows
-        SET
-          title = COALESCE(NULLIF(TRIM(?), ''), title),
-          nextEpisodeReleaseDate = COALESCE(?, nextEpisodeReleaseDate),
-          lastAiredDate = COALESCE(?, lastAiredDate),
-          totalSeasons = COALESCE(?, totalSeasons),
-          totalEpisodes = COALESCE(?, totalEpisodes),
-          tmdbData = COALESCE(?, tmdbData),
-          posterUrl = COALESCE(?, posterUrl),
-          availableSince = ?
-        WHERE id = ?
-      `);
-      const availableSince =
-        show.mediaType === "movie"
-          ? availableSinceAfterRefresh({
-              previousTmdbData: show.tmdbData,
-              nextTmdbData: details,
-              availableSince: show.availableSince,
-              sources,
-              now: Date.now(),
-              today: todayCalendarDate(),
-            })
-          : null;
-      updateStmt.run(
-        details.name ?? details.title ?? null,
-        nextEpisodeDate,
-        lastAiredDate,
-        details.number_of_seasons ?? null,
-        details.number_of_episodes ?? null,
-        JSON.stringify(details),
-        posterUrl,
-        availableSince,
-        show.id,
-      );
+      storeFetchedDetails(show.mediaType, show.tmdbId, details);
       updatedCount++;
     } catch (e) {
       console.error(`Failed to refresh show ${show.title}:`, e);
@@ -275,6 +219,10 @@ router.patch("/api/shows/:id", authMiddleware, (req: AuthedRequest, res) => {
   delete updates.baseVersions;
   delete updates.progressVersion;
 
+  // Its title's details are not an edit of the show.
+  const details = hasTitleField(updates) ? { ...updates } : null;
+  for (const field of TITLE_FIELDS) delete updates[field];
+
   const { editedAt, replayed } = requestEditTime(req);
   const marks = readEpisodeMarkEdits(id, updates.marks);
   if (!marks) return res.status(400).json({ error: "marks must be episode marks" });
@@ -336,7 +284,9 @@ router.patch("/api/shows/:id", authMiddleware, (req: AuthedRequest, res) => {
   }
 
   const built = buildUpdateClause(SHOW_UPDATABLE_COLUMNS, kept);
-  if (!built && marks.length === 0) return res.json({ success: true, status: "no updates" });
+  if (!built && marks.length === 0 && !details) {
+    return res.json({ success: true, status: "no updates" });
+  }
   const refusedMarks = db.transaction(() => {
     if (built) {
       // updatedAt never goes back, as in sync: a replayed edit is older.
@@ -344,6 +294,11 @@ router.patch("/api/shows/:id", authMiddleware, (req: AuthedRequest, res) => {
         `UPDATE shows SET ${built.setClause}, updatedAt = MAX(COALESCE(updatedAt, 0), ?) WHERE id = ? AND profileId = ?`,
       ).run(...built.values, editedAt, id, profileId);
       recordFieldEdits(profileId, "show", id, editedFields(kept, SHOW_UPDATABLE_COLUMNS), editedAt);
+    }
+    if (details || updates.tmdbId !== undefined) {
+      offerEditedDetails("shows", id, profileId, details ?? updates);
+    }
+    if (built) {
       const row = selectShowForSync(id, profileId);
       if (row) {
         recordServerSyncOperation({
@@ -395,7 +350,7 @@ router.delete("/api/shows/:id", authMiddleware, (req: AuthedRequest, res) => {
 function selectShowForSync(id: string, profileId: string | undefined): ShowRow | null {
   if (!profileId) return null;
   return (
-    (db.prepare("SELECT * FROM shows WHERE id = ? AND profileId = ?").get(id, profileId) as
+    (db.prepare(`${SHOW_SELECT} WHERE shows.id = ? AND shows.profileId = ?`).get(id, profileId) as
       ShowRow | undefined) ?? null
   );
 }

@@ -6,11 +6,13 @@ much simpler on top of it.
 
 ## Why
 
-Today `shows` and `recommendations` each carry a full copy of the TMDB details, per profile, on the server
-and in Flutter. So:
+The server keeps each title once (ADR-027, and
+[TMDB data is stored, not looked up](../architecture.md#tmdb-data-is-stored-not-looked-up)). In Flutter,
+`shows` and `recommendations` each still carry a full copy of the details, per profile, and sync still sends
+them inside each show. So:
 
-- A title in several profiles is stored, and fetched from TMDB, once for each.
-- A refresh for one profile leaves the others' copies old, unless every copy is found and updated.
+- A title in several profiles is stored once for each on a device, and fetched from TMDB once for each, by
+  the server too.
 - Every sync sends the details of every show (`GET /api/sync/snapshot`), changed or not. They are nearly
   all of what a sync transfers.
 - The server's details replace a device's on every sync, even when older
@@ -61,8 +63,8 @@ device each have a `titles` table.
 
 ## Stages
 
-1. **Server.** A migration creates `titles`, fills it from `shows` and `recommendations`, and drops the
-   moved columns. API and sync shapes stay the same, so there is no protocol bump.
+1. **Server.** Built: `server/titles.ts`, `server/services/fetchedTitles.ts` and migration 50. API and sync
+   shapes stayed the same, so there was no protocol bump.
 2. **Flutter.** The same in the device's database, splitting each pulled row as it is stored.
 3. **Sync titles on their own, and refresh by age.** The snapshot stops carrying details inside shows; a
    device gets the titles newer than its own and sends the ones it holds newer. This changes payloads, so it
@@ -75,22 +77,22 @@ device each have a `titles` table.
   episode dates by the rule above and leave `fetchedAt` empty, so the title counts as out of date.
 - **Details arriving inside shows (stages 1 and 2).** Until stage 3, devices still send `tmdbData` in show
   creates and edits, with no fetch time. Take it when the title has no details yet, and otherwise keep the
-  stored copy, since nothing says which is newer.
+  stored copy, since nothing says which is newer. The server also takes the episodes of a season the stored
+  copy has none for, because a show added from a recommendation's title would otherwise wait for a refresh
+  to know what has aired.
 - **Queued changes at the bump (stage 3).** Edits queued on a device or in the web's offline queue may hold
   the moved fields, so each side needs its conversion step.
 - **`availableSince` is per profile.** New details for a movie have to recompute it for every profile that
   has it, from that profile's sources (`availableSinceAfterRefresh`), whether they came from TMDB or a sync.
-- **Posters without a title row.** A show or recommendation without a TMDB id may still have a poster, so
-  check what can set one before dropping `posterUrl` from those tables. The cached-image cleanup
-  (`server/imageCache.ts`) counts uses by that column and has to count `titles` instead.
+- **Posters without a title row.** Both clients set a poster only from a picked TMDB title, so a row without
+  a TMDB id has none to keep, and the server dropped the column.
 - **Watch region.** Where a title streams depends on the region, and the server's (`TMDB_WATCH_REGION`) and a
   device's (`tmdb.watchRegion`) are set separately. Exchange titles only when they match; otherwise each
   keeps its own. Changing the region makes every stored title out of date.
 - **What a device sends is checked.** An upload changes a title for the whole household, so validate the id
   and shape, and treat a `fetchedAt` in the future as now, so a device with a wrong clock cannot block later
   updates.
-- **The moved columns leave the edit lists** (`SHOW_UPDATABLE_COLUMNS`, `RECOMMENDATION_UPDATABLE_COLUMNS`,
-  Flutter's `syncedShowFields`).
+- **The moved columns leave the edit lists**: Flutter's `syncedShowFields`, as they did the server's.
 
-When built, record the split as a decision in [decisions.md](../decisions.md) and update _TMDB data is
-stored, not looked up_ in [architecture.md](../architecture.md#tmdb-data-is-stored-not-looked-up).
+When each stage is built, update _TMDB data is stored, not looked up_ in
+[architecture.md](../architecture.md#tmdb-data-is-stored-not-looked-up).

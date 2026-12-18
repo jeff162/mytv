@@ -135,6 +135,120 @@ test("removing the account keeps every row and takes the account out of the sync
   );
 });
 
+test("profiles' copies of a title's details become one row, merged", () => {
+  const db = baselineDatabase();
+  applyMigrations(db, 49);
+  const episodes = (count: number) =>
+    Array.from({ length: count }, (_, i) => ({ episode_number: i + 1, air_date: "2025-01-01" }));
+  const older = {
+    id: 1,
+    name: "Old Name",
+    number_of_episodes: 10,
+    last_episode_to_air: { air_date: "2025-01-01" },
+    seasons: [
+      { season_number: 1, episode_count: 5, episodes: episodes(5) },
+      { season_number: 2, episode_count: 5, episodes: episodes(4) },
+    ],
+  };
+  const newer = {
+    id: 1,
+    name: "New Name",
+    watch_region: "US",
+    number_of_seasons: 2,
+    number_of_episodes: 11,
+    last_episode_to_air: { air_date: "2025-02-01" },
+    seasons: [
+      { season_number: 1, episode_count: 5 },
+      { season_number: 2, episode_count: 6, episodes: episodes(6) },
+    ],
+  };
+  const addShow = db.prepare(
+    `INSERT INTO shows (id, profileId, title, mediaType, tmdbId, posterUrl, nextEpisodeReleaseDate, totalSeasons, tmdbData, rating)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 4)`,
+  );
+  addShow.run("jo", "jo", "Old Name", "tv", 1, "/jo.jpg", "2025-03-01", 2, JSON.stringify(older));
+  addShow.run("pat", "pat", "New Name", "tv", 1, null, null, 2, JSON.stringify(newer));
+  addShow.run("film", "pat", "Film", "movie", 1, "/film.jpg", null, null, null);
+  addShow.run("typed", "pat", "Typed In", "tv", null, null, null, null, null);
+  const addRec = db.prepare(
+    "INSERT INTO recommendations (id, profileId, title, tmdbId, posterUrl, tmdbData) VALUES (?, 'pat', ?, ?, ?, ?)",
+  );
+  addRec.run("r1", "New Name", 1, "/rec.jpg", JSON.stringify({ id: 1, name: "New Name" }));
+  addRec.run(
+    "r2",
+    "Dark",
+    2,
+    "/dark.jpg",
+    JSON.stringify({ id: 2, name: "Dark", number_of_seasons: 3 }),
+  );
+  db.exec(`
+    INSERT INTO sync_field_edits (profileId, entityType, entityId, field, editedAt)
+    VALUES ('jo', 'show', 'jo', 'tmdbData', 1), ('jo', 'show', 'jo', 'rating', 1)
+  `);
+
+  applyMigrations(db);
+
+  const empty = {
+    title: null,
+    posterUrl: null,
+    nextEpisodeReleaseDate: null,
+    lastAiredDate: null,
+    totalSeasons: null,
+    totalEpisodes: null,
+    tmdbData: null,
+    watchRegion: null,
+    fetchedAt: null,
+  };
+  const titles = db.prepare("SELECT * FROM titles ORDER BY mediaType, tmdbId").all() as Array<
+    Record<string, unknown>
+  >;
+  assert.deepEqual(
+    titles.map((title) => ({
+      ...title,
+      tmdbData: JSON.parse((title.tmdbData as string) ?? "null"),
+    })),
+    [
+      { ...empty, mediaType: "movie", tmdbId: 1, posterUrl: "/film.jpg" },
+      {
+        ...empty,
+        mediaType: "tv",
+        tmdbId: 1,
+        title: "New Name",
+        posterUrl: "/jo.jpg",
+        nextEpisodeReleaseDate: "2025-03-01",
+        lastAiredDate: "2025-02-01",
+        totalSeasons: 2,
+        totalEpisodes: 11,
+        watchRegion: "US",
+        // The newer copy, with the first season's dates from the other.
+        tmdbData: {
+          ...newer,
+          seasons: [
+            { season_number: 1, episode_count: 5, episodes: episodes(5) },
+            newer.seasons[1],
+          ],
+        },
+      },
+      {
+        ...empty,
+        mediaType: "tv",
+        tmdbId: 2,
+        title: "Dark",
+        posterUrl: "/dark.jpg",
+        totalSeasons: 3,
+        tmdbData: { id: 2, name: "Dark", number_of_seasons: 3 },
+      },
+    ],
+  );
+  assert.deepEqual(db.prepare("SELECT id, title, rating FROM shows ORDER BY id").all(), [
+    { id: "film", title: "Film", rating: 4 },
+    { id: "jo", title: "Old Name", rating: 4 },
+    { id: "pat", title: "New Name", rating: 4 },
+    { id: "typed", title: "Typed In", rating: 4 },
+  ]);
+  assert.deepEqual(db.prepare("SELECT field FROM sync_field_edits").all(), [{ field: "rating" }]);
+});
+
 test("every timestamp column is an integer with no text default", () => {
   // Derived from the schema so a timestamp column added later is checked
   // without anyone remembering to list it here.

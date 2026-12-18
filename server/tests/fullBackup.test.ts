@@ -22,6 +22,7 @@ test.after(() => {
 // first test until it is in FULL_BACKUP_TABLES or here, so a full backup
 // cannot silently lose one.
 const NOT_IN_FULL_BACKUP: Record<string, string> = {
+  titles: "its details are exported inside the shows and recommendations that use them",
   instance: "this server's identity; a Replace from another system makes a new one",
   server_starts: "this server's own start record",
   sync_devices: "devices register again on their next sync",
@@ -87,13 +88,15 @@ function emptyBackupTables() {
   for (const table of backupTables) db.prepare(`DELETE FROM ${table}`).run();
 }
 
-// Every table's rows, in an order that does not depend on insertion.
+// Every table's rows, in an order that does not depend on insertion. Titles
+// come back from the rows that carried them, without when they were fetched,
+// which a backup does not say.
 function snapshot(): Record<string, unknown[]> {
   return Object.fromEntries(
-    backupTables.map((table) => [
+    [...backupTables, "titles"].map((table) => [
       table,
-      (db.prepare(`SELECT * FROM ${table}`).all() as unknown[])
-        .map((row) => JSON.stringify(row))
+      (db.prepare(`SELECT * FROM ${table}`).all() as Record<string, unknown>[])
+        .map((row) => JSON.stringify(table === "titles" ? { ...row, fetchedAt: null } : row))
         .sort()
         .map((row) => JSON.parse(row)),
     ]),
@@ -103,7 +106,7 @@ function snapshot(): Record<string, unknown[]> {
 // A column the dataset leaves empty is one the round trip cannot check.
 function assertEveryColumnSet() {
   const empty: string[] = [];
-  for (const table of backupTables) {
+  for (const table of [...backupTables, "titles"]) {
     const columns = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
     for (const { name } of columns) {
       const set = db.prepare(`SELECT 1 FROM ${table} WHERE ${name} IS NOT NULL LIMIT 1`).get();

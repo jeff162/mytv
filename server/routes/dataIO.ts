@@ -67,6 +67,12 @@ import { deleteProfileRows } from "../services/profileDeletion";
 import { friendProfileIdFor } from "../friendLink";
 import { readSourceType } from "../sourceType";
 import { insertRecommendation, insertShow, insertSource } from "../rowInserts";
+import {
+  offerEditedDetails,
+  profilePosterUrls,
+  RECOMMENDATION_SELECT,
+  SHOW_SELECT,
+} from "../titles";
 import { getSourceScopeId, HOUSEHOLD_SOURCE_SCOPE_ID, usesHouseholdSources } from "../sourceScope";
 import { dropHouseholdSourcesIfUnused } from "../services/householdSources";
 import { recordServerSyncOperation } from "../services/syncLog";
@@ -92,14 +98,10 @@ const MERGED_SHOW_FIELDS = [
   "currentSeason",
   "currentEpisode",
   "status",
-  "posterUrl",
   "rating",
   "suggestToOthers",
   "comments",
   "lastWatchedAt",
-  "totalSeasons",
-  "totalEpisodes",
-  "tmdbData",
   "isArchived",
   "lastAcknowledgedEpisode",
   "watchingSpecials",
@@ -108,7 +110,9 @@ const MERGED_SHOW_FIELDS = [
 // The tables a full backup holds, by the backup's key for each. A full
 // Replace empties exactly these before restoring them. The rest of the
 // schema (the install's identity and the sync bookkeeping) stays with the
-// server; `tests/fullBackup.test.ts` fails on a table in neither list.
+// server; `tests/fullBackup.test.ts` fails on a table in neither list. Each
+// title's details go inside the rows that use it (BACKUP_SELECTS), so a backup
+// reads the same however the server stores them.
 export const FULL_BACKUP_TABLES = {
   profiles: "profiles",
   shows: "shows",
@@ -122,6 +126,12 @@ export const FULL_BACKUP_TABLES = {
   pendingRecommendations: "pending_recommendations",
   privateProfiles: "private_profiles",
 } as const;
+
+// How a backup reads a table whose rows carry their title's details.
+const BACKUP_SELECTS: Partial<Record<string, string>> = {
+  shows: SHOW_SELECT,
+  recommendations: RECOMMENDATION_SELECT,
+};
 
 const router = apiRouter();
 
@@ -182,7 +192,7 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
         Object.fromEntries(
           Object.entries(FULL_BACKUP_TABLES).map(([key, table]) => [
             key,
-            db.prepare(`SELECT * FROM ${table}`).all(),
+            db.prepare(BACKUP_SELECTS[table] ?? `SELECT * FROM ${table}`).all(),
           ]),
         ),
       )();
@@ -203,7 +213,7 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
       return;
     }
 
-    const shows = db.prepare("SELECT * FROM shows WHERE profileId = ?").all(req.profileId);
+    const shows = db.prepare(`${SHOW_SELECT} WHERE shows.profileId = ?`).all(req.profileId);
 
     if (type === "shows") {
       const payload = {
@@ -238,7 +248,7 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
         ? db.prepare("SELECT * FROM sources WHERE profileId = ?").all(req.profileId)
         : undefined;
     const recommendations = db
-      .prepare("SELECT * FROM recommendations WHERE profileId = ?")
+      .prepare(`${RECOMMENDATION_SELECT} WHERE recommendations.profileId = ?`)
       .all(req.profileId);
     const contacts = db.prepare("SELECT * FROM contacts WHERE profileId = ?").all(req.profileId);
     const recommenders = db
@@ -278,9 +288,7 @@ router.post("/api/export/recommendations", authMiddleware, (req: AuthedRequest, 
       Pick<ProfileRow, "id" | "name"> | undefined;
     if (!user) return res.status(404).json({ error: "Profile not found." });
 
-    const shows = db
-      .prepare("SELECT title, service, mediaType, tmdbId, posterUrl FROM shows WHERE profileId = ?")
-      .all(req.profileId) as Pick<
+    const shows = db.prepare(`${SHOW_SELECT} WHERE shows.profileId = ?`).all(req.profileId) as Pick<
       ShowRow,
       "title" | "service" | "mediaType" | "tmdbId" | "posterUrl"
     >[];
@@ -701,16 +709,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
 router.delete("/api/data", authMiddleware, (req: AuthedRequest, res) => {
   try {
     const sourceScopeId = getSourceScopeId(req.profileId);
-    const shows = db
-      .prepare("SELECT posterUrl FROM shows WHERE profileId = ?")
-      .all(req.profileId) as Pick<ShowRow, "posterUrl">[];
-    const recs = db
-      .prepare("SELECT posterUrl FROM recommendations WHERE profileId = ?")
-      .all(req.profileId) as Pick<RecommendationRow, "posterUrl">[];
-    const imagesToClean = [
-      ...shows.map((s) => s.posterUrl),
-      ...recs.map((r) => r.posterUrl),
-    ].filter(Boolean);
+    const imagesToClean = profilePosterUrls(req.profileId);
 
     db.transaction(() => {
       db.prepare("DELETE FROM shows WHERE profileId = ?").run(req.profileId);
@@ -1191,8 +1190,8 @@ function mergeBackupShow(id: string, profileId: string, show: any, editedAt: num
              WHEN currentSeason IS ? AND currentEpisode IS ? THEN progressVersion
              ELSE progressVersion + 1
            END,
-           currentSeason = ?, currentEpisode = ?, status = COALESCE(?, status), posterUrl = ?, rating = ?, suggestToOthers = ?, comments = ?, lastWatchedAt = ?, updatedAt = ?,
-           totalSeasons = ?, totalEpisodes = ?, tmdbData = ?, isArchived = ?, lastAcknowledgedEpisode = ?, watchingSpecials = ?
+           currentSeason = ?, currentEpisode = ?, status = COALESCE(?, status), rating = ?, suggestToOthers = ?, comments = ?, lastWatchedAt = ?, updatedAt = ?,
+           isArchived = ?, lastAcknowledgedEpisode = ?, watchingSpecials = ?
      WHERE id = ?
   `,
   ).run(
@@ -1201,21 +1200,18 @@ function mergeBackupShow(id: string, profileId: string, show: any, editedAt: num
     show.currentSeason,
     show.currentEpisode,
     show.status,
-    show.posterUrl,
     show.rating,
     backupFlag(show.suggestToOthers),
     show.comments,
     show.lastWatchedAt,
     show.updatedAt ?? Date.now(),
-    show.totalSeasons,
-    show.totalEpisodes,
-    show.tmdbData,
     show.isArchived,
     show.lastAcknowledgedEpisode,
     backupFlag(show.watchingSpecials),
     id,
   );
   recordFieldEdits(profileId, "show", id, MERGED_SHOW_FIELDS, editedAt);
+  offerEditedDetails("shows", id, profileId, show);
 }
 
 // --- Backup rows, as both importers insert them ---

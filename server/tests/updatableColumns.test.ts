@@ -23,8 +23,7 @@ const NOT_EDITABLE: Record<string, { allowed: Set<string>; columns: string[] }> 
   sources: { allowed: SOURCE_UPDATABLE_COLUMNS, columns: ["id", "profileId", "updatedAt"] },
   recommendations: {
     allowed: RECOMMENDATION_UPDATABLE_COLUMNS,
-    // TMDB details are fetched by each side for itself, never sent as an edit.
-    columns: ["id", "profileId", "mediaType", "tmdbData", "createdAt", "updatedAt"],
+    columns: ["id", "profileId", "mediaType", "createdAt", "updatedAt"],
   },
   contacts: { allowed: CONTACT_UPDATABLE_COLUMNS, columns: ["id", "profileId", "updatedAt"] },
   profiles: {

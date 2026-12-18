@@ -18,6 +18,7 @@ import { recordRecommender } from "./recommenders";
 import type { ShareBundleData } from "./share";
 import { recordServerSyncOperation } from "./syncLog";
 import { insertRecommendation } from "../rowInserts";
+import { RECOMMENDATION_SELECT } from "../titles";
 import { readPosterUrl } from "../../src/lib/posterUrl";
 import { readMediaType, type MediaType } from "../../src/lib/titleIdentity";
 
@@ -202,7 +203,7 @@ export function importIncomingShows(input: ImportIncomingShowsInput): number {
       // The sender chose the address (src/lib/posterUrl.ts).
       posterUrl: readPosterUrl(show.posterUrl),
     });
-    const row = db.prepare("SELECT * FROM recommendations WHERE id = ?").get(recId) as
+    const row = db.prepare(`${RECOMMENDATION_SELECT} WHERE recommendations.id = ?`).get(recId) as
       RecommendationRow | undefined;
     if (row) logCreate("recommendation", recId, recommendationPayload(row));
     // After the recommendation's own create, so a device pulls the parent

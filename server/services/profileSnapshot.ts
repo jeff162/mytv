@@ -11,11 +11,12 @@
 import { db } from "../db";
 import type { RecommendationRow, ShowRow, SourceRow } from "../db/types";
 import { getSourceScopeId } from "../sourceScope";
+import { RECOMMENDATION_SELECT, SHOW_SELECT } from "../titles";
 import { recommendationPayload } from "./recommendationDetails";
 
 export function listShows(profileId: string | undefined): unknown[] {
   return db
-    .prepare("SELECT * FROM shows WHERE profileId = ? ORDER BY updatedAt DESC")
+    .prepare(`${SHOW_SELECT} WHERE shows.profileId = ? ORDER BY shows.updatedAt DESC`)
     .all(profileId);
 }
 
@@ -63,7 +64,9 @@ export function sourceSyncPayload(row: SourceRow): Record<string, unknown> {
 
 export function listRecommendations(profileId: string | undefined): Record<string, unknown>[] {
   const rows = db
-    .prepare("SELECT * FROM recommendations WHERE profileId = ? ORDER BY createdAt DESC")
+    .prepare(
+      `${RECOMMENDATION_SELECT} WHERE recommendations.profileId = ? ORDER BY recommendations.createdAt DESC`,
+    )
     .all(profileId) as RecommendationRow[];
   return rows.map(recommendationPayload);
 }

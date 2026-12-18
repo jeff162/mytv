@@ -9,6 +9,7 @@ const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "mytv-household-share-"));
 process.env.DB_NAME = path.join(tempDir, "test.db");
 
 const { db } = await import("../db");
+const { RECOMMENDATION_SELECT, SHOW_SELECT } = await import("../titles");
 const shareRoutes = (await import("../routes/share")).default;
 const syncRoutes = (await import("../routes/sync")).default;
 const profilesRoutes = (await import("../routes/profiles")).default;
@@ -46,7 +47,9 @@ async function post(baseUrl: string, path: string, profileId: string, body?: unk
 function offered(showIds: string[]) {
   return showIds.map((id) =>
     db
-      .prepare("SELECT id, title, service, mediaType, tmdbId, posterUrl FROM shows WHERE id = ?")
+      .prepare(
+        `SELECT id, title, service, mediaType, tmdbId, posterUrl FROM (${SHOW_SELECT}) WHERE id = ?`,
+      )
       .get(id),
   );
 }
@@ -320,7 +323,7 @@ test("an accepted send keeps only poster addresses MyTV loads", async () => {
     assert.deepEqual(
       db
         .prepare(
-          "SELECT title, posterUrl FROM recommendations WHERE profileId = 'bob' ORDER BY title",
+          `SELECT title, posterUrl FROM (${RECOMMENDATION_SELECT}) WHERE profileId = 'bob' ORDER BY title`,
         )
         .all(),
       [

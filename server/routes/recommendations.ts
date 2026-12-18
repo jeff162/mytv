@@ -8,6 +8,7 @@ import crypto from "crypto";
 import { db } from "../db";
 import { authMiddleware, type AuthedRequest } from "../auth";
 import { cleanupCachedImage } from "../imageCache";
+import { storeFetchedDetails } from "../services/fetchedTitles";
 import { fetchTitleDetailsWithProviders } from "../services/tmdb";
 import type { RecommendationRow, ShowRow } from "../db/types";
 import { recordServerSyncOperation } from "../services/syncLog";
@@ -18,6 +19,7 @@ import {
   recommendationPayload,
 } from "../services/recommendationDetails";
 import { insertRecommendation, insertShow } from "../rowInserts";
+import { RECOMMENDATION_SELECT, SHOW_SELECT } from "../titles";
 import { readMediaType } from "../../src/lib/titleIdentity";
 
 const router = apiRouter();
@@ -33,12 +35,7 @@ router.post("/api/recommendations/:id/details", authMiddleware, async (req: Auth
   const rec = selectRecommendationForSync(req.params.id, activeProfileId);
   if (!rec) return res.status(404).json({ error: "Recommendation not found" });
   if (rec.tmdbId == null) return res.status(400).json({ error: "Recommendation has no TMDB id" });
-  const tmdbData = await fillRecommendationDetails(
-    rec.id,
-    activeProfileId,
-    rec.mediaType,
-    rec.tmdbId,
-  );
+  const tmdbData = await fillRecommendationDetails(rec.mediaType, rec.tmdbId);
   if (!tmdbData) return res.status(502).json({ error: "TMDB details unavailable" });
   res.json({ tmdbData });
 });
@@ -136,34 +133,16 @@ router.post("/api/recommendations/:id/accept", authMiddleware, async (req: Authe
       .prepare("SELECT 1 FROM shows WHERE id = ? AND profileId = ?")
       .get(newShowId, activeProfileId);
   if (alreadyMade()) return res.json({ success: true, showId: newShowId });
-  const rec = db
-    .prepare("SELECT * FROM recommendations WHERE id = ? AND profileId = ?")
-    .get(recId, activeProfileId) as RecommendationRow | undefined;
+  const rec = selectRecommendationForSync(recId, activeProfileId);
   if (!rec) return res.status(404).json({ error: "Recommendation not found" });
   const requestedService = typeof req.body?.service === "string" ? req.body.service.trim() : "";
   const service = rec.mediaType === "movie" || !requestedService ? null : requestedService;
 
-  let tmdbDataStr = null;
-  let nextEpisodeDate = null;
-  let lastAiredDate = null;
-  let totalSeasons = null;
-  let totalEpisodes = null;
-
-  if (rec.tmdbId) {
-    // Fresh details are stored as Add Show stores them (a show's with its
-    // episode dates); the recommendation's stored details, which lack
-    // those, are the fallback when TMDB can't be reached.
-    const fresh = await fetchTitleDetailsWithProviders(rec.mediaType, rec.tmdbId);
-    const details = fresh ?? parseJsonColumn(rec.tmdbData);
-    if (details) {
-      tmdbDataStr = JSON.stringify(details);
-      nextEpisodeDate = details.next_episode_to_air ? details.next_episode_to_air.air_date : null;
-      lastAiredDate = details.last_episode_to_air ? details.last_episode_to_air.air_date : null;
-      totalSeasons = details.number_of_seasons ?? null;
-      totalEpisodes = details.number_of_episodes ?? null;
-    }
-  }
+  // Fresh details come with a show's episode dates, which a recommendation's
+  // lack; those it has are the fallback when TMDB can't be reached.
+  const fresh = rec.tmdbId ? await fetchTitleDetailsWithProviders(rec.mediaType, rec.tmdbId) : null;
   if (alreadyMade()) return res.json({ success: true, showId: newShowId });
+  if (fresh && rec.tmdbId) storeFetchedDetails(rec.mediaType, rec.tmdbId, fresh);
 
   insertShow({
     id: newShowId,
@@ -173,12 +152,10 @@ router.post("/api/recommendations/:id/accept", authMiddleware, async (req: Authe
     mediaType: rec.mediaType,
     tmdbId: rec.tmdbId || null,
     status: "want-to-watch",
-    posterUrl: rec.posterUrl || null,
-    tmdbData: tmdbDataStr,
-    nextEpisodeReleaseDate: nextEpisodeDate,
-    lastAiredDate,
-    totalSeasons,
-    totalEpisodes,
+    // Already the title's, unless the recommendation was deleted while TMDB
+    // answered and took the title with it.
+    posterUrl: rec.posterUrl,
+    tmdbData: fresh ? JSON.stringify(fresh) : rec.tmdbData,
     comments: rec.notes?.trim() ? rec.notes : null,
   });
 
@@ -189,7 +166,7 @@ router.post("/api/recommendations/:id/accept", authMiddleware, async (req: Authe
     activeProfileId,
   );
   const show = db
-    .prepare("SELECT * FROM shows WHERE id = ? AND profileId = ?")
+    .prepare(`${SHOW_SELECT} WHERE shows.id = ? AND shows.profileId = ?`)
     .get(newShowId, activeProfileId) as ShowRow | undefined;
   if (show) {
     recordServerSyncOperation({
@@ -238,20 +215,13 @@ export default router;
 function selectRecommendationForSync(id: string, profileId: string): RecommendationRow | null {
   return (
     (db
-      .prepare("SELECT * FROM recommendations WHERE id = ? AND profileId = ?")
+      .prepare(
+        `${RECOMMENDATION_SELECT} WHERE recommendations.id = ? AND recommendations.profileId = ?`,
+      )
       .get(id, profileId) as RecommendationRow | undefined) ?? null
   );
 }
 
 function recommendationSyncPayload(row: RecommendationRow): Record<string, unknown> {
   return recommendationPayload(row);
-}
-
-function parseJsonColumn(value: string | null): any {
-  if (!value) return null;
-  try {
-    return JSON.parse(value);
-  } catch {
-    return value;
-  }
 }

@@ -8,6 +8,8 @@ const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "mytv-sync-applier-"));
 process.env.DB_NAME = path.join(tempDir, "test.db");
 
 const { db } = await import("../db");
+const { RECOMMENDATION_SELECT, SHOW_SELECT } = await import("../titles");
+const { insertRecommendation, insertShow: insertShowRow } = await import("../rowInserts");
 const { applySyncOperation } = await import("../services/syncApplier");
 
 test.after(() => {
@@ -22,29 +24,18 @@ test.beforeEach(() => {
 });
 
 test("applies show updates with JSON and boolean payload values", () => {
-  db.prepare(
-    `
-    INSERT INTO shows (
-      id, profileId, title, service, tmdbId, currentSeason, currentEpisode,
-      status, posterUrl, tmdbData, isArchived, createdAt, updatedAt
-    )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `,
-  ).run(
-    "show-1",
-    "profile-1",
-    "Original title",
-    "Original service",
-    101,
-    1,
-    2,
-    "watching",
-    "/poster-old.jpg",
-    JSON.stringify({ id: 101, name: "Original title" }),
-    0,
-    1782036000000,
-    1782036000000,
-  );
+  insertShowRow({
+    id: "show-1",
+    profileId: "profile-1",
+    title: "Original title",
+    service: "Original service",
+    mediaType: "tv",
+    tmdbId: 101,
+    currentSeason: 1,
+    currentEpisode: 2,
+    createdAt: 1782036000000,
+    updatedAt: 1782036000000,
+  });
 
   const result = applySyncOperation(
     {
@@ -59,7 +50,7 @@ test("applies show updates with JSON and boolean payload values", () => {
         profileId: "profile-1",
         title: "Updated title",
         tmdbData: {
-          id: 202,
+          id: 101,
           name: "Updated title",
           seasons: [{ season_number: 1, episode_count: 8 }],
         },
@@ -75,7 +66,7 @@ test("applies show updates with JSON and boolean payload values", () => {
 
   assert.equal(result.status, "applied");
   const row = db
-    .prepare("SELECT * FROM shows WHERE id = ? AND profileId = ?")
+    .prepare(`${SHOW_SELECT} WHERE shows.id = ? AND shows.profileId = ?`)
     .get("show-1", "profile-1") as Record<string, unknown> | undefined;
   assert.ok(row);
   assert.equal(row?.title, "Updated title");
@@ -83,7 +74,7 @@ test("applies show updates with JSON and boolean payload values", () => {
   assert.equal(row?.updatedAt, 1782043200000);
   assert.equal(typeof row?.tmdbData, "string");
   assert.deepEqual(JSON.parse(row?.tmdbData as string), {
-    id: 202,
+    id: 101,
     name: "Updated title",
     seasons: [{ season_number: 1, episode_count: 8 }],
   });
@@ -673,22 +664,18 @@ test("skips source renames with duplicate names in the active source scope", () 
 });
 
 test("applies newer recommendation updates with editable fields", () => {
-  db.prepare(
-    `
-    INSERT INTO recommendations (id, profileId, title, notes, service, tmdbId, posterUrl, createdAt, updatedAt)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `,
-  ).run(
-    "rec-1",
-    "profile-1",
-    "Original title",
-    "Original notes",
-    "Original service",
-    101,
-    "/poster-old.jpg",
-    1782036000000,
-    1782036000000,
-  );
+  insertRecommendation({
+    id: "rec-1",
+    profileId: "profile-1",
+    title: "Original title",
+    notes: "Original notes",
+    service: "Original service",
+    mediaType: "tv",
+    tmdbId: 101,
+    posterUrl: "/poster-old.jpg",
+    createdAt: 1782036000000,
+    updatedAt: 1782036000000,
+  });
 
   const result = applySyncOperation(
     {
@@ -719,7 +706,9 @@ test("applies newer recommendation updates with editable fields", () => {
 
   assert.equal(result.status, "applied");
   const row = db
-    .prepare("SELECT * FROM recommendations WHERE id = ? AND profileId = ?")
+    .prepare(
+      `${RECOMMENDATION_SELECT} WHERE recommendations.id = ? AND recommendations.profileId = ?`,
+    )
     .get("rec-1", "profile-1") as Record<string, unknown> | undefined;
   assert.ok(row);
   assert.equal(row?.title, "Updated title");
@@ -1093,7 +1082,9 @@ test("a pushed recommendation create keeps its TMDB details", () => {
   );
 
   assert.equal(result.status, "applied");
-  const row = db.prepare("SELECT tmdbData FROM recommendations WHERE id = 'rec-details'").get() as {
+  const row = db
+    .prepare(`${RECOMMENDATION_SELECT} WHERE recommendations.id = 'rec-details'`)
+    .get() as {
     tmdbData: string | null;
   };
   assert.deepEqual(JSON.parse(row.tmdbData!), {

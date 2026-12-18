@@ -11,6 +11,7 @@ process.env.DB_NAME = path.join(tempDir, "test.db");
 process.env.CACHE_DIR = cacheDir;
 
 const { db } = await import("../db");
+const { insertShow } = await import("../rowInserts");
 const { runCacheSweep } = await import("../imageCache");
 
 test.after(() => {
@@ -35,12 +36,14 @@ test("a sweep removes old orphans, and keeps posters rows refer to and ones just
   const oldOrphan = cachedPoster("old-orphan", 2 * HOUR);
   const newOrphan = cachedPoster("new-orphan", 0);
   const referenced = cachedPoster("referenced", 48 * HOUR);
-  db.prepare("INSERT INTO shows (id, profileId, title, posterUrl) VALUES (?, ?, ?, ?)").run(
-    "show-1",
-    "profile-1",
-    "Example",
-    referenced.posterUrl,
-  );
+  insertShow({
+    id: "show-1",
+    profileId: "profile-1",
+    title: "Example",
+    mediaType: "tv",
+    tmdbId: 1,
+    posterUrl: referenced.posterUrl,
+  });
 
   runCacheSweep();
 

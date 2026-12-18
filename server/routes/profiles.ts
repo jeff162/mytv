@@ -15,8 +15,9 @@ import {
   requestEditTime,
 } from "../services/fieldEdits";
 import { buildUpdateClause, PROFILE_UPDATABLE_COLUMNS } from "../updateClause";
-import type { ProfileRow, RecommendationRow, ShowRow } from "../db/types";
+import type { ProfileRow } from "../db/types";
 import { deleteProfileRows } from "../services/profileDeletion";
+import { profilePosterUrls } from "../titles";
 import { recordServerSyncOperation } from "../services/syncLog";
 import {
   insertProfile,
@@ -184,16 +185,7 @@ router.delete("/api/profiles/:id", authMiddleware, (req: AuthedRequest, res) => 
     return res.status(403).json({ error: "Forbidden" });
   }
 
-  const shows = db.prepare("SELECT posterUrl FROM shows WHERE profileId = ?").all(id) as Pick<
-    ShowRow,
-    "posterUrl"
-  >[];
-  const recs = db
-    .prepare("SELECT posterUrl FROM recommendations WHERE profileId = ?")
-    .all(id) as Pick<RecommendationRow, "posterUrl">[];
-  const imagesToClean = [...shows.map((s) => s.posterUrl), ...recs.map((r) => r.posterUrl)].filter(
-    Boolean,
-  );
+  const imagesToClean = profilePosterUrls(id);
 
   db.transaction(() => {
     deleteProfileRows(id);

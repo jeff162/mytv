@@ -27,6 +27,9 @@ const TABLES_WITHOUT_OWNER: Record<string, "linked" | "not per profile" | "kept"
   // A private profile is not on the server; its registration has its own
   // removal (services/privateProfiles.ts).
   private_profiles: "not per profile",
+  // Shared by every profile, and removed with the last row that uses it
+  // (titles.test.ts).
+  titles: "not per profile",
   instance: "not per profile",
   server_starts: "not per profile",
   // Generations only go up, so a deleted profile's is kept.

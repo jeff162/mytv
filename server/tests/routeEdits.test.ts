@@ -10,6 +10,8 @@ const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "mytv-route-edits-"));
 process.env.DB_NAME = path.join(tempDir, "test.db");
 
 const { db } = await import("../db");
+const { RECOMMENDATION_SELECT, SHOW_SELECT } = await import("../titles");
+const { insertShow } = await import("../rowInserts");
 const recommendationsRoutes = (await import("../routes/recommendations")).default;
 const contactsRoutes = (await import("../routes/contacts")).default;
 const profilesRoutes = (await import("../routes/profiles")).default;
@@ -1960,7 +1962,7 @@ test("household inbox accept follows the share import rules", async () => {
       body: JSON.stringify({
         shows: db
           .prepare(
-            "SELECT id, title, service, tmdbId, posterUrl FROM shows WHERE profileId = 'alice' ORDER BY rowid",
+            "SELECT id, title, service, tmdbId FROM shows WHERE profileId = 'alice' ORDER BY rowid",
           )
           .all(),
         recipientProfileIds: ["bob", "carol"],
@@ -2258,7 +2260,7 @@ test("accepting a TV recommendation stores its providers, and a refresh takes TM
     assert.equal(accepted.status, 200);
     const { showId } = (await accepted.json()) as { showId: string };
     const stored = () =>
-      db.prepare("SELECT title, tmdbData, updatedAt FROM shows WHERE id = ?").get(showId) as {
+      db.prepare(`${SHOW_SELECT} WHERE shows.id = ?`).get(showId) as {
         title: string;
         tmdbData: string;
         updatedAt: number;
@@ -2315,16 +2317,15 @@ test("a refresh records when a movie becomes available on a source, and clears i
     db.prepare(
       "INSERT INTO sources (id, profileId, name, type) VALUES ('src-avail-netflix', 'primary-user', 'Netflix', 'streaming')",
     ).run();
-    const insertMovie = db.prepare(
-      "INSERT INTO shows (id, profileId, title, mediaType, tmdbId, tmdbData) VALUES (?, 'primary-user', ?, 'movie', ?, ?)",
-    );
-    insertMovie.run(
+    const insertMovie = (id: string, title: string, tmdbId: number, tmdbData: string) =>
+      insertShow({ id, profileId: "primary-user", title, mediaType: "movie", tmdbId, tmdbData });
+    insertMovie(
       "movie-arriving",
       "Arriving",
       9101,
       JSON.stringify({ watch_providers: { rent: [{ provider_name: "Apple TV" }] } }),
     );
-    insertMovie.run(
+    insertMovie(
       "movie-already-there",
       "Already There",
       9102,
@@ -2379,7 +2380,7 @@ test("recommendation TMDB details are stored and refreshed without touching upda
       "INSERT INTO recommendations (id, profileId, title, tmdbId, updatedAt) VALUES ('rec-1', 'primary-user', 'Severance', 95396, 1000)",
     ).run();
     const stored = () =>
-      db.prepare("SELECT tmdbData, updatedAt FROM recommendations WHERE id = 'rec-1'").get() as {
+      db.prepare(`${RECOMMENDATION_SELECT} WHERE recommendations.id = 'rec-1'`).get() as {
         tmdbData: string | null;
         updatedAt: number;
       };

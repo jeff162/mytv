@@ -9,6 +9,8 @@ const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "mytv-backup-import-"));
 process.env.DB_NAME = path.join(tempDir, "test.db");
 
 const { db } = await import("../db");
+const { RECOMMENDATION_SELECT, SHOW_SELECT } = await import("../titles");
+const { insertRecommendation, insertShow } = await import("../rowInserts");
 const dataIORoutes = (await import("../routes/dataIO")).default;
 const profilesRoutes = (await import("../routes/profiles")).default;
 const showsRoutes = (await import("../routes/shows")).default;
@@ -298,9 +300,7 @@ test("a device backup imports into a profile", async () => {
 
     assert.equal(response.status, 200, await response.clone().text());
     const shows = db
-      .prepare(
-        "SELECT title, tmdbData, isArchived, rating FROM shows WHERE profileId = ? ORDER BY title",
-      )
+      .prepare(`${SHOW_SELECT} WHERE shows.profileId = ? ORDER BY shows.title`)
       .all(profileId) as Array<{
       title: string;
       tmdbData: string | null;
@@ -315,7 +315,7 @@ test("a device backup imports into a profile", async () => {
     assert.equal(JSON.parse(severance!.tmdbData!).name, "Severance");
     assert.equal(shows.find((show) => show.title !== "Severance")!.isArchived, 1);
     const recommendation = db
-      .prepare("SELECT title, tmdbData FROM recommendations WHERE profileId = ?")
+      .prepare(`${RECOMMENDATION_SELECT} WHERE recommendations.profileId = ?`)
       .get(profileId) as { title: string; tmdbData: string | null };
     assert.equal(recommendation.title, "The Bear");
     assert.equal(JSON.parse(recommendation.tmdbData!).name, "The Bear");
@@ -346,16 +346,22 @@ test("a device shows-only backup imports", async () => {
 test("a device backup has the server's current format and columns", () => {
   const backup = deviceBackup.expected.profile;
   assert.equal(backup.backupFormat, BACKUP_FORMAT_VERSION);
-  // The server exports rows with SELECT *, so a column added to one of
-  // these tables must reach the device export too.
+  // The server exports whole rows, so a column added to one of these tables
+  // must reach the device export too.
   const columns = (table: string) =>
     (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>)
       .map((c) => c.name)
       .sort();
+  const selected = (select: string) =>
+    db
+      .prepare(select)
+      .columns()
+      .map((c) => c.name)
+      .sort();
   const keys = (row: Record<string, unknown>) => Object.keys(row).sort();
-  assert.deepEqual(keys(backup.shows[0]), columns("shows"));
+  assert.deepEqual(keys(backup.shows[0]), selected(SHOW_SELECT));
   assert.deepEqual(keys(backup.sources[0]), columns("sources"));
-  assert.deepEqual(keys(backup.recommendations[0]), columns("recommendations"));
+  assert.deepEqual(keys(backup.recommendations[0]), selected(RECOMMENDATION_SELECT));
   assert.deepEqual(keys(backup.contacts[0]), columns("contacts"));
   assert.deepEqual(keys(backup.recommenders[0]), columns("recommenders"));
   assert.deepEqual(keys(backup.episodeMarks[0]), columns("episode_marks"));
@@ -661,6 +667,16 @@ function insertRow(table: string, row: Record<string, unknown>) {
   ).run(...columns.map((column) => row[column] as never));
 }
 
+// Shows and recommendations, whose title details go to a table of their own.
+function insertTitledRows(
+  profileId: string,
+  rows: Record<"shows" | "recommendations", Array<Record<string, unknown>>>,
+) {
+  for (const show of rows.shows) insertShow({ mediaType: "tv", ...show, profileId } as any);
+  for (const rec of rows.recommendations)
+    insertRecommendation({ mediaType: "tv", ...rec, profileId } as any);
+}
+
 // By code unit, as the Flutter test sorts, so the fixture has one order for
 // names that are not ASCII.
 const byLowerCase = (key: string) => (a: Record<string, unknown>, b: Record<string, unknown>) => {
@@ -678,14 +694,8 @@ const byTitle = (a: Record<string, unknown>, b: Record<string, unknown>) =>
 async function importMergeFixture(baseUrl: string, strategy: "additive" | "replace") {
   const profileId = await createProfile(baseUrl, `Merge Fixture ${strategy}`);
   db.prepare("DELETE FROM contacts").run();
-  for (const table of [
-    "shows",
-    "sources",
-    "recommendations",
-    "contacts",
-    "recommenders",
-    "episodeMarks",
-  ] as const) {
+  insertTitledRows(profileId, mergeFixture.target);
+  for (const table of ["sources", "contacts", "recommenders", "episodeMarks"] as const) {
     for (const row of mergeFixture.target[table])
       insertRow(table === "episodeMarks" ? "episode_marks" : table, { ...row, profileId });
   }
@@ -787,7 +797,8 @@ const recommendationsFixture = JSON.parse(
 test("importing as recommendations follows the shared fixture", async () => {
   await withApp(async (baseUrl) => {
     const profileId = await createProfile(baseUrl, "Recommendations Fixture");
-    for (const table of ["shows", "recommendations", "contacts", "recommenders"] as const) {
+    insertTitledRows(profileId, recommendationsFixture.target);
+    for (const table of ["contacts", "recommenders"] as const) {
       for (const row of recommendationsFixture.target[table])
         insertRow(table, { ...row, profileId });
     }
@@ -801,7 +812,7 @@ test("importing as recommendations follows the shared fixture", async () => {
     assert.equal(response.status, 200, await response.clone().text());
     const recommendations = db
       .prepare(
-        "SELECT title, tmdbId, notes, service, posterUrl FROM recommendations WHERE profileId = ?",
+        `SELECT title, tmdbId, notes, service, posterUrl FROM (${RECOMMENDATION_SELECT}) WHERE profileId = ?`,
       )
       .all(profileId) as Array<Record<string, unknown>>;
     assert.deepEqual(
@@ -1088,6 +1099,7 @@ test("a restored show or recommendation without its creation time is dated by it
           id: "undated-rec",
           title: "Undated Rec",
           mediaType: "tv",
+          tmdbId: 9001,
           tmdbData: '{"name":"Undated Rec"}',
           updatedAt: 6000,
         },
@@ -1107,7 +1119,9 @@ test("a restored show or recommendation without its creation time is dated by it
     );
     assert.deepEqual(
       db
-        .prepare("SELECT createdAt, updatedAt, tmdbData FROM recommendations WHERE profileId = ?")
+        .prepare(
+          `SELECT createdAt, updatedAt, tmdbData FROM (${RECOMMENDATION_SELECT}) WHERE profileId = ?`,
+        )
         .get(profileId),
       { createdAt: 6000, updatedAt: 6000, tmdbData: '{"name":"Undated Rec"}' },
     );
@@ -1162,6 +1176,7 @@ test("a full Replace keeps a recommendation's details and last change", async ()
           profileId,
           title: "Detailed Rec",
           mediaType: "tv",
+          tmdbId: 9002,
           tmdbData: '{"name":"Detailed Rec"}',
           createdAt: 2000,
           updatedAt: 3000,
@@ -1177,7 +1192,9 @@ test("a full Replace keeps a recommendation's details and last change", async ()
     assert.equal(response.status, 200, await response.clone().text());
     assert.deepEqual(
       db
-        .prepare("SELECT createdAt, updatedAt, tmdbData FROM recommendations WHERE id = 'full-rec'")
+        .prepare(
+          `SELECT createdAt, updatedAt, tmdbData FROM (${RECOMMENDATION_SELECT}) WHERE id = 'full-rec'`,
+        )
         .get(),
       { createdAt: 2000, updatedAt: 3000, tmdbData: '{"name":"Detailed Rec"}' },
     );
