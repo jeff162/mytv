@@ -1,12 +1,13 @@
 # TMDB Usage
 
-Make every client and the server call TMDB in a deliberate, bounded way: refresh at most once a day per
-profile unless the user asks, share work instead of repeating it, and never let a slow TMDB answer look
-like the household server going offline.
+Make every client and the server call TMDB in a deliberate, bounded way: fetch a title only when its stored
+details are out of date, share the answer instead of repeating the request, and never let a slow TMDB answer
+look like the household server going offline.
 
-Deferred because it is not a parity issue, but it is user-visible: on the first web load of the day the
-web app reports the server offline and then back online a few seconds later (see the first problem
-below).
+[shared-titles.md](shared-titles.md) comes first, because refreshing by age rests on its `titles` table and
+`fetchedAt`. The [web offline fix](#web-a-refresh-must-not-look-like-the-server-going-offline) depends on
+nothing here and can be done at any time. It is the part users see: on the first web load of the day the web
+app reports the server offline and then back online a few seconds later.
 
 ## Where TMDB is called today
 
@@ -15,7 +16,7 @@ Server (`server/services/tmdb.ts` is the only place that reaches `api.themoviedb
 - `POST /api/shows/refresh` refreshes every show and movie with a TMDB id in the profile, and its
   recommendations. Shows are done one at a time, each with one request for the details with providers
   appended, then one for each season needed for episode dates (`episodeDateSeasonTargets`, at most
-  four). A movie is one request, with its release dates and providers appended. It refreshes on every
+  four, plus the specials). A movie is one request, with its release dates and providers appended. It refreshes on every
   call.
 - `GET /api/tmdb/search`, `GET /api/tmdb/show/:id`, `GET /api/tmdb/show/:id/season/:season`,
   `POST /api/search` and `GET /api/search/:mediaType/:tmdbId` answer the web's Add Title and Update
@@ -61,46 +62,72 @@ Flutter:
 - **The server refreshes whenever asked.** It keeps no record of when it last refreshed, so each
   browser, tab, replay and Refresh tap repeats the full set of TMDB calls, and two requests at once run
   two refreshes side by side.
-- **The same show is fetched once per profile.** Profiles in one household often share shows, and each
-  profile's refresh fetches them again.
-- **No limits or backoff.** Neither the server nor Flutter limits how many TMDB requests run at once,
-  and the server does not slow down when TMDB answers 429 (too many requests). Flutter stops a refresh
-  on a 429 and waits before the next try, but does not read `Retry-After`. Flutter's TMDB requests have
-  no timeout.
+- **The same show is fetched once per profile**, and again by each device.
+- **A failed server refresh reports success.** `fetchTmdb` answers null on any failure, so with TMDB down or
+  refusing requests every title is skipped and the route still answers `success: true`. The browser records
+  the day as refreshed and Settings says the air dates were updated.
+- **A partly failed refresh loses episode dates.** When a season request fails, the show is stored without
+  that season's episodes, replacing the copy that had them. Aired episodes are then counted from the
+  season's `episode_count`, so unaired ones can show as available until a later refresh works. Flutter does
+  the same (`_withEpisodeDates` ignores any season error, a rate limit included).
+- **A device's refresh is lost at its next sync**, which puts the server's older details back (see
+  [shared-titles.md](shared-titles.md#why)).
+- **No limits or backoff.** The server does not slow down when TMDB answers 429 (too many requests).
+  Flutter stops a refresh on a 429 and waits before the next try, but does not read `Retry-After`. Neither
+  sets a timeout on its TMDB requests.
 
 ## Direction
 
-1. **Server: refresh at most once a day per profile.** Record when each profile was last refreshed. A
-   request on a day already refreshed answers straight away that it is done (with no TMDB calls). A
-   request that arrives while a refresh is running waits for that run instead of starting another.
-2. **Manual refresh skips the daily check, with a short minimum gap**, because someone pressing
-   Refresh wants fresh air dates, but repeated taps should not repeat the work.
-3. **Web: a refresh is not a queued change.** Send it with `queueOffline: false` and a timeout long
-   enough for a refresh; a refresh missed offline is covered by the next one.
-4. **Web: a timeout alone does not mean offline.** On a timeout, ping the server (the existing
-   `checkServerPing`) before switching to offline mode; a request that fails outright still switches
-   straight away.
-5. **One TMDB client with a concurrency limit and 429 handling** (wait for `Retry-After`) on the
-   server, and a timeout on Flutter's requests.
-6. **Optional: share TMDB answers across profiles**, keyed by TMDB id and kept for the day, so a show
-   in several profiles is fetched once.
-7. **Web Update Progress reads the stored seasons** instead of asking TMDB each time it opens.
-8. **One request per show**, as under [One request per show](#one-request-per-show).
-9. **Refresh only what needs it**, once settled: see
-   [What a refresh should cover](#what-a-refresh-should-cover).
+### Web: a refresh must not look like the server going offline
+
+- **A refresh is not a queued change.** Send it with `onlineOnly: true` and `SLOW_REQUEST_TIMEOUT_MS`
+  (`src/lib/api.ts`); a refresh missed offline is covered by the next one.
+- **A timeout alone does not mean offline.** On a timeout, ping the server (`checkServerPing`) before
+  switching to offline mode; a request that fails outright still switches straight away. Do this with
+  [the slow server check](misc.md#one-slow-server-check-shows-the-web-app-as-offline), which needs the same
+  rule. An edit that timed out may already be saved on the server, so decide how it is sent again.
+
+### Refresh by age
+
+- **Each title has its own age**, `titles.fetchedAt`, in place of today's daily record per profile
+  (`dailyRefresh.ts`, the `tmdb-refresh` tasks). A refresh covers the profile's titles that are out of date,
+  so one that stops partway carries on from there next time.
+- **Flutter syncs first, then fetches what is still out of date**, with its own key, so it uses what the
+  server or another device already fetched. When the server can't be reached it goes straight to fetching.
+  Each title fetched is stored at once and sent to the server, at the next sync if it is offline now.
+- **The web asks the server**, which applies the same rule with its own key. Requests that arrive during a
+  refresh wait for it, and a title is fetched once however many profiles have it.
+- **A refresh stops and says so when TMDB is failing**, as Flutter's does now, and skips only a title TMDB
+  does not know.
+- **Two devices opened at once may both fetch a title.** That is harmless and not worth preventing.
+- **No refresh on the server's own schedule**, because it would fetch for profiles nobody opens.
+- Remove `SyncClient.refreshShowsMetadata`, which nothing uses.
+
+Proposed, for the user to confirm before building:
+
+- **Out of date means 20 hours old.** With 24, opening the app a little earlier than the day before would
+  skip that day's refresh.
+- **Settings' Refresh fetches everything except titles fetched in the last 5 minutes**, so repeated taps
+  cost nothing.
+
+### Other changes
+
+- **Timeouts on TMDB requests, and waiting for `Retry-After` on a 429**, on the server and in Flutter.
+- **Web Update Progress reads the stored seasons** instead of asking TMDB each time it opens.
+- **One request per show**, below.
 
 ### One request per show
 
-A show takes up to five requests because its details list each season's episode count but not the
+A show takes up to six requests because its details list each season's episode count but not the
 episodes' dates, which the app needs to tell what has aired. Those come from one more request per season
-(`episodeDateSeasonTargets` on the server, `_episodeDateSeasonTargets` in Flutter, each at most four). A
-season that does not exist, such as the one after the latest, costs a request too.
+(`episodeDateSeasonTargets` on the server, `_episodeDateSeasonTargets` in Flutter, each at most four, plus the
+specials). A season that does not exist, such as the one after the latest, costs a request too.
 
 TMDB's `append_to_response` can carry seasons in the details request, beside the providers already
 there: `/tv/123?append_to_response=watch/providers,season/4,season/5`, up to 20 sections.
 
 - **A show in the library** takes one request. Choose its seasons from the stored details and the user's
-  position, plus the season after the last one known, in case it was announced since.
+  position (on the server, every profile's that has the show), plus the season after the last one known, in case it was announced since.
 - **Check the answer with the existing season rule**, and make one more request, with the missing seasons
   appended, when it wants any not asked for.
 - **A show being added** takes at most two, because there are no stored seasons to choose from.
@@ -114,10 +141,11 @@ together.
 
 ### What a refresh should cover
 
-To discuss. A refresh covers every title with a TMDB id in the profile, so a 100-show library makes at
-least 100 requests a day even at one request per show, plus its movies and recommendations. Many of
-those titles rarely change, or change in ways the user is never shown. What should be refreshed daily,
-what less often, and what not at all unless something asks for it?
+To discuss, and not needed for the first version, which treats every title alike. A refresh covers every
+title with a TMDB id in the profile, so a 100-show library makes at least 100 requests a day even at one
+request per show, plus its movies and recommendations, though a title shared between profiles and devices is
+fetched once. Many of those titles rarely change, or change in ways the user is never shown. What should be
+refreshed daily, what less often, and what not at all unless something asks for it?
 
 | Title | What a refresh can change for the user | Worth asking |
 | --- | --- | --- |
@@ -130,7 +158,6 @@ what less often, and what not at all unless something asks for it?
 | Movie watched | Nothing it is listed by | Never? |
 | Recommendation | Its card's details and where to watch | When its card shows, if the details are old? |
 
-- **Titles refreshed less often need a date of their own**, where today's record is one per profile.
 - **Acting on an old title may need a refresh first**: unarchiving, starting to watch or turning a source
   on all read what has aired.
 - **Does Settings' Refresh still cover everything**, whatever the schedule says?
@@ -153,14 +180,3 @@ fills in the TMDB id, details and poster and keeps the progress, rating and comm
 design first: it is a user edit that syncs (and so can conflict with an edit on another device),
 backup merges match shows by TMDB id, and the match may already be in the library, which would make
 two copies of one show.
-
-## Open questions
-
-- Which day counts: the server's local date is the obvious choice, but a client in another time zone
-  would see "today" change at a different hour.
-- Should the server run the daily refresh on its own schedule, so clients never trigger it and only
-  read the result? That removes the client timeout problem entirely, but the server then refreshes
-  profiles nobody has opened.
-- While connected to a server, should Flutter keep refreshing on the device with its own key, or take
-  the server's refreshed data through sync and refresh itself only when offline or without a server?
-- Remove `SyncClient.refreshShowsMetadata`, or use it if Flutter is to lean on the server's refresh.

@@ -10,15 +10,19 @@ when it is done.
 
 Ready to build:
 
-1. **Make a server profile Local to device** ([profiles.md](profiles.md#questions-to-settle)). Settled
+1. **Keep each title's details once, shared by every profile** ([shared-titles.md](shared-titles.md)).
+   Designed, in three stages starting with the server.
+2. **Refresh TMDB details by age** ([tmdb-usage.md](tmdb-usage.md)), with the last stage of the item above.
+   Two values are left to confirm. Its web offline fix (the web app briefly reports the server offline on
+   its first load of the day) stands alone and can go first.
+3. **Make a server profile Local to device** ([profiles.md](profiles.md#questions-to-settle)). Settled
    and ready to build.
-2. **Web fixes** in [misc.md](misc.md#shows-and-library): Add Title adding the first match for a
+4. **Web fixes** in [misc.md](misc.md#shows-and-library): Add Title adding the first match for a
    picked suggestion, and the card left marked Already in Library after Undo of Accept.
-3. **Split `lib/main.dart`** ([local-first-sync.md](local-first-sync.md)). No visible change, so it fits
+5. **Split `lib/main.dart`** ([local-first-sync.md](local-first-sync.md)). No visible change, so it fits
    wherever it is convenient.
 
-Waiting on a decision: [tmdb-usage.md](tmdb-usage.md) (the most visible: the web app briefly reports
-the server offline on its first load of the day), [sharing-design.md](sharing-design.md),
+Waiting on a decision: [sharing-design.md](sharing-design.md),
 [profiles.md](profiles.md) (household sources for private profiles, removing a profile from the
 server), [tvmaze.md](tvmaze.md) and [laptop-provisioning.md](laptop-provisioning.md).
 
@@ -37,7 +41,8 @@ Each of these has its own file because it carries a plan, a design or open quest
 | [profiles.md](profiles.md) | The profile editor, private profiles (on the device, taking household sends), settling which server a device has reached before anything talks to it, and a device listing only its own profiles. Open questions: household sources for private profiles, removing a profile from the server. |
 | [guest-connections.md](guest-connections.md) | Visiting another household's server from a native app: sends between guest and host, and the host's household sources while there. One home server per profile; not possible from the iPhone web build. |
 | [sharing-design.md](sharing-design.md) | The share records MyTV keeps (received, sent, the household inbox and recommenders) and open questions about them: showing the received and sent records, and cleaning up rows no record uses. |
-| [tmdb-usage.md](tmdb-usage.md) | Bound how the server and clients call TMDB: refresh at most once a day per profile, share work across profiles, limit and back off, and stop a slow refresh making the web app think the server is offline. |
+| [shared-titles.md](shared-titles.md) | A `titles` table holding each show's or movie's details once, on the server and on each device, with profiles' rows keeping only what is theirs. Comes before the TMDB refresh work. |
+| [tmdb-usage.md](tmdb-usage.md) | Bound how the server and clients call TMDB: fetch a title only when its details are out of date, share the answer across profiles and devices, back off when TMDB refuses, and stop a slow refresh making the web app think the server is offline. |
 | [flutter-web.md](flutter-web.md) | The Flutter app's web build, the installed client on phones: the smaller gap left (first open of each screen). |
 | [laptop-provisioning.md](laptop-provisioning.md) | A household with no always-on server sets up its devices from a laptop running the desktop package, which bundles Caddy for HTTPS. Open questions: what replacing the laptop means, and a device's first save. |
 | [web-freshness.md](web-freshness.md) | Keep an open web page current with edits from other devices: conditional list loads (ETag), and fetch a show when its dialog opens. |
