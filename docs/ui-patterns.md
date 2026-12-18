@@ -18,7 +18,7 @@ This document records the UI patterns MyTV should follow to maintain visual and 
 The Watch Now and Library cards reach the same two dialogs the same way, in both clients, so a habit learned on one works on the other. A movie card on Watch Now follows the same layout:
 
 - **Its availability line takes the progress line's place** and lists every provider by kind, with the JustWatch credit and Add as source on a service that is not yet a source.
-- **The pencil opens the Notes dialog**, which also holds the movie's Delete, since Watch Now cards have no delete rail and adding one only for movies would make the two kinds of card differ.
+- **The Notes dialog also holds the movie's Delete**, since Watch Now cards have no delete rail and adding one only for movies would make the two kinds of card differ.
 - **Watched opens the archive dialog**, which moves the movie to the Library archive.
 
 On Watch Now's Caught Up tab a show card's wide button is what there is to do instead of Watched: Archive

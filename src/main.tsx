@@ -5,11 +5,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App.tsx";
-import { upgradeSavedAnswers, upgradeStoredTimestamps } from "./lib/storageUpgrade";
 import "./index.css";
-
-upgradeStoredTimestamps();
-upgradeSavedAnswers();
 
 // The web app has no service worker, so it behaves the same over HTTP and HTTPS: browsers run one
 // only over HTTPS and on localhost, where it let the app open without the server. Its localStorage

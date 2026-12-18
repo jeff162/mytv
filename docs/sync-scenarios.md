@@ -143,7 +143,7 @@ advance. The result must not move a user backward merely because the server's
 version changed first. Test restart/re-watch behavior separately because it is
 not simply "highest episode always wins."
 
-### 8b. Marks on single episodes
+### 8a. Marks on single episodes
 
 **Setup:** Two Flutter devices share a profile and a show. Take both offline.
 
@@ -156,7 +156,7 @@ mark is an edit of the show, so it is held for the user like any other. Keeping 
 brings its marks back with it. When one device moves the position back over a watched mark and the other moves
 it forward, the farther position wins, and the mark the move back cleared stays watched on both.
 
-### 8a. A collision no rule settles is held for the user
+### 8b. A collision no rule settles is held for the user
 
 **Setup:** Two Flutter devices share a profile and a source. Take one offline.
 
@@ -183,7 +183,7 @@ created again). "Use server's version" puts the other version on this device
 works the same way: keeping it deletes the show everywhere, using the other
 brings it back on this device. Closing the dialog leaves the change held.
 
-### 8b. Edits to different fields of a show both keep
+### 8c. Edits to different fields of a show both keep
 
 **Setup:** Two Flutter devices share a profile and a show at S1E3. Take one
 offline.

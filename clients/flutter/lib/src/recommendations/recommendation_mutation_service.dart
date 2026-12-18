@@ -138,7 +138,7 @@ class RecommendationMutationService {
     });
   }
 
-  /// Turns a recommendation into a watching show and deletes the
+  /// Turns a recommendation into a Want to Watch show and deletes the
   /// recommendation, like the server's `POST /api/recommendations/:id/accept`:
   ///
   /// - The show keeps the recommendation's title, media type, TMDB id and

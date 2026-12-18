@@ -1412,9 +1412,8 @@ function restoreRecommenders(
   }
 }
 
-// A sent row from a backup. Backups written before schema 29 carry rows
-// in the old shape (show and contact ids), which nothing can read, so
-// those are dropped.
+// A sent row from a backup. A row missing what the table needs is
+// dropped.
 function insertSentRaw(r: any): void {
   if (!r?.id || !r.profileId || !r.friendProfileId || !r.title) return;
   db.prepare(

@@ -219,11 +219,6 @@ Seen opening Settings, whose data section checks the server. Treat the server as
 missed checks, or when a request fails outright, so a slow answer alone does not. Related:
 [a slow TMDB refresh does the same](tmdb-usage.md).
 
-### Remove the browser-storage timestamp converter at 1.0
-
-(ADR-014) `src/lib/storageUpgrade.ts` exists only to read text timestamps that browser storage wrote
-before schema 20. Drop it once pre-1.0 browsers are no longer supported.
-
 ### Server test coverage gaps
 
 Server tests live under `server/tests/` using Node's built-in runner (`npm test`, also run in CI); the

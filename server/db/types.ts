@@ -181,8 +181,8 @@ export interface ReceivedRecommendationRow {
   tmdbId: number | null;
   contactId: string;
   receivedAt: number;
-  /** The sender's profile id, from the share code. Null on rows whose
-   * contact was gone when schema 22 filled this in. */
+  /** The sender's profile id, from the share code. Null only on a row
+   * restored from a backup that lacked it. */
   friendProfileId: string | null;
   title: string | null;
 }

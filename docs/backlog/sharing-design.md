@@ -10,8 +10,8 @@ is under _Sharing & Import Bundles_ in [architecture.md](../architecture.md#shar
 
 - **`received_recommendations`** ("this friend sent me this show"). Written by every share-code import,
   in both clients, and by household inbox accept, and synced as the `received` entity. The import preview uses it to say which shows
-  this friend sent before (see _Importing a share code_ in [architecture.md](../architecture.md)). Rows
-  from before schema 22 whose contact was already gone have no friend profile id and never match. The
+  this friend sent before (see _Importing a share code_ in [architecture.md](../architecture.md)). A row
+  restored from a backup without a friend profile id never matches. The
   `contactId` column is kept for the schema but nothing matches on it.
 - **`recommenders`** ("this person recommended this show or recommendation"). Set in the "Recommended
   by" field, written for the sender by share-code import and household inbox accept, and copied to the

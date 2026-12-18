@@ -879,7 +879,7 @@ function normalizeOperation(
   if (!action) return { ok: false, operationId, error: "action is required." };
 
   // Timestamps are epoch milliseconds end to end. A client still
-  // sending ISO text (an app older than schema 20) is refused here
+  // sending ISO text (an older app) is refused here
   // rather than storing values that later comparisons would misread.
   const createdAt = operation.createdAt ?? Date.now();
   const appliedAt = operation.appliedAt ?? null;
