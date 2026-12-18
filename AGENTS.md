@@ -53,7 +53,7 @@ For orientation, read `docs/PROJECT_OVERVIEW.md` and follow its "Suggested Readi
 | Writing or changing code comments | `docs/code-commenting-style.md` |
 | Editing anything in `docs/` | `docs/collaboration-notes.md` → *Documentation* |
 | Working on or answering questions about sync, persistence or shared systems | `docs/architecture.md`, and `docs/sync-scenarios.md` for sync behavior |
-| Changing Watch Now, Library, Recs, show dialogs or show-state rules (either client) | `docs/flutter-parity.md`, then the matching web implementation |
+| Changing Watch Now, Library, Recs, show dialogs or show-state rules (either client) | The matching web implementation, then `docs/client-differences.md` |
 | Building or changing UI | `docs/ui-patterns.md` |
 | Running, testing or verifying anything | `docs/DEVELOPMENT.md` |
 | Reversing or adding an architectural decision | `docs/decisions.md` |

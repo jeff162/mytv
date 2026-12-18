@@ -10,17 +10,9 @@ import { authMiddleware, type AuthedRequest } from "../auth";
 import { cleanupCachedImage } from "../imageCache";
 import { fetchTitleDetailsWithProviders } from "../services/tmdb";
 import type { RecommendationRow, ShowRow } from "../db/types";
-import { buildUpdateClause, RECOMMENDATION_UPDATABLE_COLUMNS } from "../updateClause";
 import { recordServerSyncOperation } from "../services/syncLog";
 import { recommendersOf, recordRecommender } from "../services/recommenders";
 import { listRecommendations, showSyncPayload } from "../services/profileSnapshot";
-import {
-  editedFields,
-  fieldEditTimes,
-  newerFields,
-  recordFieldEdits,
-  requestEditTime,
-} from "../services/fieldEdits";
 import {
   fillRecommendationDetails,
   recommendationPayload,
@@ -86,65 +78,6 @@ router.post("/api/recommendations", authMiddleware, (req: AuthedRequest, res) =>
     });
   }
   res.json({ id, ...req.body, mediaType });
-});
-
-router.patch("/api/recommendations/:id", authMiddleware, (req: AuthedRequest, res) => {
-  const activeProfileId = req.profileId || "default";
-  const payload = req.body as Record<string, unknown>;
-  if (payload.title !== undefined && (typeof payload.title !== "string" || !payload.title.trim())) {
-    return res.status(400).json({ error: "title must be a non-empty string when provided" });
-  }
-
-  const updates: Record<string, unknown> = {};
-  if (payload.title !== undefined) {
-    updates.title = typeof payload.title === "string" ? payload.title.trim() : payload.title;
-  }
-  if (payload.notes !== undefined) updates.notes = payload.notes;
-  if (payload.service !== undefined) updates.service = payload.service;
-  if (payload.tmdbId !== undefined) updates.tmdbId = payload.tmdbId;
-  if (payload.posterUrl !== undefined) updates.posterUrl = payload.posterUrl;
-
-  if (!selectRecommendationForSync(req.params.id, activeProfileId)) {
-    return res.status(404).json({ error: "Recommendation not found" });
-  }
-  // A replayed offline edit keeps only the fields nobody has edited since.
-  const { editedAt, replayed } = requestEditTime(req);
-  const kept = replayed
-    ? newerFields(
-        updates,
-        fieldEditTimes(activeProfileId, "recommendation", req.params.id),
-        editedAt,
-      )
-    : updates;
-  const built = buildUpdateClause(RECOMMENDATION_UPDATABLE_COLUMNS, kept);
-  if (!built) {
-    return res.json({ success: true, status: "no updates" });
-  }
-
-  db.prepare(
-    `UPDATE recommendations SET ${built.setClause}, updatedAt = MAX(COALESCE(updatedAt, 0), ?) WHERE id = ? AND profileId = ?`,
-  ).run(...built.values, editedAt, req.params.id, activeProfileId);
-  recordFieldEdits(
-    activeProfileId,
-    "recommendation",
-    req.params.id,
-    editedFields(kept, RECOMMENDATION_UPDATABLE_COLUMNS),
-    editedAt,
-  );
-  const row = selectRecommendationForSync(req.params.id, activeProfileId);
-  if (row) {
-    recordServerSyncOperation({
-      profileId: activeProfileId,
-      entityType: "recommendation",
-      entityId: req.params.id,
-      action: "update",
-      payload: recommendationSyncPayload(row),
-      createdAt: row.updatedAt,
-      requestMethod: req.method,
-      requestUrl: req.originalUrl,
-    });
-  }
-  res.json({ success: true });
 });
 
 router.delete("/api/recommendations/:id", authMiddleware, (req: AuthedRequest, res) => {

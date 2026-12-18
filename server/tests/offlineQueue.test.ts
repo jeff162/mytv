@@ -385,15 +385,8 @@ test("a replayed edit loses to a newer edit of the field, on every edit route", 
       assert.equal(response.ok, true, `${method} ${route}: ${response.status}`);
     });
 
-  await send("POST", "/api/recommendations", { id: "rec-edit", title: "Rec", mediaType: "tv" });
   await send("POST", "/api/contacts", { id: "contact-edit", name: "Friend" });
   const edits: Array<[string, string, object, () => unknown]> = [
-    [
-      "/api/recommendations/rec-edit",
-      "notes",
-      { notes: "old" },
-      () => db.prepare("SELECT notes FROM recommendations WHERE id = 'rec-edit'").get(),
-    ],
     [
       "/api/contacts/contact-edit",
       "name",

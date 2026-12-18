@@ -6,7 +6,7 @@ because that is where updates come from and how shows are shared with people in 
 profile stays private on the device. Visiting another household's server is a separate project,
 [guest-connections.md](guest-connections.md).
 
-Nothing here is scheduled; what is left is the open questions at the end.
+Making a server profile Local to device is settled and in the [work order](README.md#work-order); what else is left is the open questions at the end.
 
 ## Where things stand
 

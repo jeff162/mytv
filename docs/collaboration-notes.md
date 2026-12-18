@@ -100,7 +100,7 @@ looks right goes to the user, with what to click and what correct looks like.
   it however awkward the setup. Run cost recurs on every suite run, so that is the one to be careful
   with.
 - **Derive tests from intended behavior, not the current implementation.** For show logic, cases come
-  from the web app's behavior (see [flutter-parity.md](flutter-parity.md));
+  from the web app's behavior, with Flutter's deliberate differences in [client-differences.md](client-differences.md);
   a test written from existing Flutter code only confirms what it already does.
 - **Round-trip, migration, backup and sync tests need complete fixtures**: every relevant table and
   field, and the awkward shapes (nullable-but-set fields, forward references, tombstones). A fixture
@@ -135,7 +135,7 @@ looks right goes to the user, with what to click and what correct looks like.
   - `architecture.md`: detailed rules and cross-subsystem contracts.
   - `decisions.md`: a new or reversed architectural decision.
   - `sync-scenarios.md`: end-to-end sync behavior.
-  - `flutter-parity.md`: parity rows.
+  - `client-differences.md`: a deliberate difference between the clients.
   - `ui-patterns.md`: UI conventions.
   - `PROJECT_OVERVIEW.md`: only when direction or status changes at a high level.
   - `backlog/`: deferred work. Its README says where an item goes.

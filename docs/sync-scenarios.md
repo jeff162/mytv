@@ -6,8 +6,9 @@ application remains the reference for normal show-management outcomes; these
 cases focus on the local-first and multi-copy behavior that the web-only app
 does not exercise alone.
 
-For the underlying model, see [architecture.md](architecture.md). For page parity
-with the web app, see [flutter-parity.md](flutter-parity.md).
+For the underlying model, see [architecture.md](architecture.md). For where
+Flutter deliberately differs from the web app, see
+[client-differences.md](client-differences.md).
 
 ## How to use these scenarios
 

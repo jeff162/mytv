@@ -68,7 +68,7 @@ Once the app is on your phone ([Set Up Phones and Tablets](./docs/SETUP.md#set-u
 
 **What if my server is only on sometimes?** Changes made on different devices meet when each one syncs. A phone that never connects again is on its own, so its data is its only copy (see [Backups](./docs/SETUP.md#backups)).
 
-**Can I use it away from home?** The app works anywhere. It syncs when it can reach the server, either at home or over a VPN like [Tailscale](https://tailscale.com/).
+**Can I use it away from home?** The app works anywhere. It syncs with the server at home, and away from home over [Tailscale](https://tailscale.com/) once the server has a name that works there (see [Using MyTV Away From Home](./docs/SETUP.md#using-mytv-away-from-home)).
 
 **How do I get updates?** Update the server and the phones follow. Download the new version from [Releases](https://github.com/jeff162/mytv/releases/latest) and follow **Upgrading** in its [setup section](./docs/SETUP.md). Your data stays where it is. Each phone picks up the new version at its next launch while it can reach the server. If it doesn't, a banner offers **Tap to reload**, and **Settings > About** shows that a new version is waiting.
 

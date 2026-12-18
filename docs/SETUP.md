@@ -15,6 +15,7 @@ The sections below describe the installation process for the various configurati
 Then:
 
 - [Set Up Phones and Tablets](#set-up-phones-and-tablets)
+- [Using MyTV Away From Home](#using-mytv-away-from-home)
 - [Settings](#settings)
 - [Backups](#backups)
 - [Troubleshooting](#troubleshooting)
@@ -291,6 +292,32 @@ If the server shares its TMDB key, the app copies it the first time it connects 
 To get started it may be easier to create the profile in a browser on a laptop, add the various shows you are watching with your current progress (if desired) and create the list of streaming services you are using. This can all be done from any device.
 
 If the server's certificate changes, the app on a device will stop working without any error or notice. It simply presents a blank screen and will refuse to load if a connection to the server can be made (it will work disconnected but not connected). If you connect to the `http://mytv.local:3000` page and go to settings you will probably see a note that the server's certificate has changed. If this is not expected you should investigate the cause. Otherwise you can dismiss the warning and use the QR code to repeat the certificate download and installation process on a device. The installed app on the device is fine: once the new certificate is loaded as trusted, it will start working again.
+
+## Using MyTV Away From Home
+
+The app works anywhere, but it syncs only when it can reach the server, and the `mytv.local` name only works on the home network. To sync away from home, the server needs a name that also works over a VPN. This uses [Tailscale](https://tailscale.com/) and a DNS server at home that can hold local names, such as pfSense, OPNsense or Pi-hole. Most routers from an ISP can't do this.
+
+1. Give the server a fixed address on the home network, either a static address or a DHCP reservation in the router.
+
+2. In the DNS server, add a record for `mytv.home.arpa` with that address. If the server's network name isn't `mytv`, use that name instead, such as `den.home.arpa` for `den`. To use any other name, add it as `HTTPS_NAME` in the settings and restart MyTV.
+
+3. Install Tailscale on the server and on each phone, tablet and laptop that uses MyTV, all in the same tailnet.
+
+4. Make one machine at home a Tailscale [subnet router](https://tailscale.com/kb/1019/subnets) for the home network. The MyTV server can do it:
+   - Advertise the home network's route, for example `sudo tailscale set --advertise-routes=192.168.1.0/24`.
+   - Approve the route in the Tailscale admin console.
+   - On a Linux laptop, run `sudo tailscale set --accept-routes`. Phones and tablets accept routes already.
+
+5. In the Tailscale admin console, open **DNS** and choose **Add nameserver → Custom**:
+   - Enter the DNS server's address.
+   - Turn on **Restrict to domain** and enter `home.arpa`.
+
+6. Open MyTV's **Settings**. Once the server finds its new name, the QR code shows it, for example `https://mytv.home.arpa:3001`.
+
+7. A device already set up from `mytv.local` needs the app installed again from the new address:
+   - At home, let the app sync, so nothing is left only in the old copy.
+   - Scan the QR code and install the app. The certificate is the same one, so it doesn't need installing again.
+   - Choose the same profile, then remove the old MyTV icon.
 
 ## Settings
 

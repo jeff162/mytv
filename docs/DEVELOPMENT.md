@@ -285,20 +285,86 @@ A phone installs it from an HTTPS address only; see
 ### Flutter conventions
 
 - Show-management behavior comes from the web app. Before changing Watch Now,
-  Library, show dialogs or show-state rules, read the matching web code (the
-  parity checklist lists the files). `ShowPayloadHelper` mirrors
+  Library, Recs, show dialogs or show-state rules, read the matching web code
+  (_Practical Entry Points_ in [PROJECT_OVERVIEW.md](./PROJECT_OVERVIEW.md#practical-entry-points)
+  lists the files) and check [client-differences.md](./client-differences.md)
+  for where Flutter deliberately differs. `ShowPayloadHelper` mirrors
   `src/lib/utils.ts`, and its tests come from web behavior cases, because tests
   written from the Flutter code only confirm what it already does.
-- `test/fixtures/show-parity.json` at the repository root is read by both the
-  server and Flutter test suites. When show-classification behavior changes,
-  add or update a fixture so both clients are held to the same result.
-  `test/fixtures/share-bundle.json` does the same for the share-code
-  message (`server/services/share.ts` and Flutter's `share_bundle.dart`).
+- A rule both clients compute is held by a shared fixture
+  ([Shared fixtures](#shared-fixtures)).
 - A workflow used from both Home and Library (update progress, archive, add
   show) is one shared component, because page-specific copies drift.
 - Local actions write to SQLite and queue a sync operation first. An ordinary
   user action does not wait on the server, since the app has to work without
   one.
+- Take colors from `MyTvPalette.of(context)` roles rather than `MyTvColors`
+  shades, so the widget also works in dark mode. A role's light value is the
+  web's shade; where no role has the shade a widget needs, add one rather
+  than shift the light color.
+- Build from the shared pieces: `SurfaceCard`, `PageHeader`,
+  `PageIconButton`, `MessageBox` and `TapTwiceDeleteButton` in
+  `lib/src/theme/` and `lib/src/home/`; `UtilityPage`, `UtilitySection`,
+  `WideButton` and `WebDialogCard` in `lib/src/theme/web_widgets.dart`;
+  `myTvInputDecoration` for text fields.
+- Use the web's Tailwind shadows as `BoxShadow`s (`palette.shadowSm`,
+  `myTvShadow2xl`), not Material `elevation`, which renders much heavier.
+- An explicit `style` on a `DropdownButtonFormField`, or a `textStyle` on a
+  `TextButton` / `FilledButton`, replaces the theme's font rather than merging
+  with it. Start from the theme's style (`labelLarge`, `titleMedium`) and
+  `copyWith`.
+- Messages show above pushed pages through `ToastLayer`; how pushed pages stay
+  current is in [ui-patterns.md](./ui-patterns.md#pages-over-the-home-screen-flutter).
+
+### Shared fixtures
+
+A fixture in `test/fixtures/` at the repository root, read by both a server
+test and a Flutter test, is how a rule is held the same in both clients: each
+implementation is checked against the same expected result, without sharing
+code. Add or update one with any rule ported from the web or changed in both,
+before or alongside the code. The ones that cover whole workflows:
+
+- `show-parity.json` (`server/tests/showParityFixtures.test.ts`,
+  `clients/flutter/test/show_parity_fixtures_test.dart`): show
+  classification: what a watched click advances to, caught up and new
+  episodes, future-dated episodes and announced seasons, archived and
+  suspended shows, specials and episode marks, and Library section membership
+  and order. It should grow as edge cases are found.
+- `backup-export.json`, `backup-merge.json` and `backup-recommendations.json`
+  (`server/tests/backupImport.test.ts`,
+  `clients/flutter/test/backup_import_test.dart`): the backup a device
+  export must produce, and what Merge & Update, Replace (`expectedReplace`)
+  and Import as Recommendations give.
+- `share-import.json` (`server/tests/shareImport.test.ts`,
+  `clients/flutter/test/share_import_service_test.dart`): how importing a
+  share code treats each show. `share-bundle.json` does the same for the
+  share-code message.
+- `source-rules.json` and `service-suggestions.json`: a source's alias root,
+  whether it can be watched now, its dependencies and the service a show
+  resolves to, and which services are suggested for a show.
+
+The others each hold one rule and are named where the rule is described in
+[architecture.md](./architecture.md).
+
+The backup fixtures carry an integrity hash, so after editing one, recompute
+it with the server's own function, from the repository root:
+
+```sh
+DB_NAME=$(mktemp -d)/rehash.db node --import tsx --input-type=module -e '
+  const fs = await import("node:fs");
+  const { computeIntegrityHash } = await import("./server/routes/dataIO.ts");
+  const f = JSON.parse(fs.readFileSync("test/fixtures/backup-merge.json", "utf8"));
+  const { integrityHash, ...rest } = f.backup;
+  console.log(computeIntegrityHash(rest));
+  process.exit(0);'
+```
+
+In `backup-export.json` the hashed files are `expected.profile` and
+`expected.showsOnly`, and its `hashVectors` hold awkward values (Unicode,
+whole-number decimals) with their server hashes.
+
+Syncing between the clients is tested against the real server API by
+`npm run test:cross-client` (see [Verify changes](#verify-changes)).
 
 ### Verify changes
 
@@ -396,8 +462,18 @@ Installing packages does not download a browser; on a machine without it, run
 [agent-profile.md](./agent-profile.md).
 
 For behavioral work spanning the web and Flutter clients, also follow the
-manual cases in [sync-scenarios.md](./sync-scenarios.md) and the parity matrix
-in [flutter-parity.md](./flutter-parity.md).
+manual cases in [sync-scenarios.md](./sync-scenarios.md).
+
+Flutter widget tests:
+
+- In dialogs and sheets, `ensureVisible` before tapping: a tap on something
+  scrolled out of view misses silently and can make a "nothing happened" test
+  pass. Items of a lazily built list need `scrollUntilVisible` first.
+- A headless widget-test render at phone size is a quick way to compare
+  against `docs/screenshots/` before trying the app. Load Roboto and
+  MaterialIcons from the Flutter SDK's `material_fonts`; monospace text
+  renders as boxes there, which is only the test. An animated border can look
+  stale in a render taken one frame after a rebuild.
 
 ### Local data and reset boundaries
 

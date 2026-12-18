@@ -10,8 +10,8 @@ import 'mytv_theme.dart';
 ///
 /// - Light is the web look: each role's light value is the Tailwind shade the
 ///   ported widgets used, so light mode matches the web class by class.
-/// - Dark follows the device rather than the web (see "Dark Mode" in
-///   `docs/flutter-parity.md`): Apple's dark system colors on iPhone and Mac,
+/// - Dark follows the device rather than the web (see "Look" in
+///   `docs/client-differences.md`): Apple's dark system colors on iPhone and Mac,
 ///   Material's dark scheme elsewhere. Retuning a dark color is a one-line
 ///   change here.
 /// - Roles are split by their light shade where the web used two shades for

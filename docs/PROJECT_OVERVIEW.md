@@ -6,9 +6,9 @@ work. It is intended to make the project understandable without relying on a
 particular development conversation.
 
 For detailed implementation rules, see [architecture.md](architecture.md).
-For the active parity checklist, see
-[flutter-parity.md](flutter-parity.md). The broader
-backlog lives in [backlog/](backlog/README.md).
+Where the Flutter app deliberately differs from the web app is listed in
+[client-differences.md](client-differences.md). Deferred and planned work,
+and the order it is planned in, lives in [backlog/](backlog/README.md).
 
 Companion documents serve different maintenance needs:
 
@@ -267,6 +267,12 @@ covers syncs normally.
   source list synced as its own log,
   rejected-operation reporting, manual sync, and automatic opportunistic sync
   after local actions, app resume, and scheduled checks.
+- Flutter parity with the web app: Watch Now, Library, Recs, Settings,
+  Sources and Manage Data were checked against the web app row by row, and
+  each remaining difference is deliberate and listed in
+  [client-differences.md](client-differences.md). Shared fixtures in
+  `test/fixtures/` hold both clients to the same results for the rules most
+  likely to drift.
 - Flutter settings structure: primary settings plus Local Configuration for
   device/server/TMDB/debug controls, a server-connected dot on the profile
   button, and app licensing/about information.
@@ -277,13 +283,6 @@ covers syncs normally.
 
 ### In progress or not yet complete
 
-- **Home and Library parity:** Functional work is substantially advanced but
-  not signed off. The matrix in `docs/flutter-parity.md` remains
-  the completion contract. Visual card/header/modal fidelity and the
-  source-manager flow still need attention. A shared fixture
-  (`test/fixtures/show-parity.json`) holds both clients to the same
-  show-classification results and Library section membership and ordering; it
-  should grow as edge cases are found.
 - **Settings utilities:** Flutter's Manage Data exports backups, restores
   them with Replace, Merge & Update or as recommendations, and offers Delete
   All My Data and Clear Device Data.
@@ -325,8 +324,8 @@ difference should be conscious, documented, and narrow.
 Early broad statements that Flutter should "match" the web app were not enough:
 important workflows still drifted in details such as watched progression,
 available-now membership, archive placement, and two distinct edit dialogs.
-That is why `docs/flutter-parity.md` is a row-by-row contract,
-why shared workflows should use shared Flutter components, and why new tests
+That is why the port was checked row by row against the web app, why every
+remaining difference is listed in `docs/client-differences.md`, why shared workflows should use shared Flutter components, and why new tests
 should start from web-derived user scenarios rather than the Flutter code that
 happens to exist today.
 
@@ -433,29 +432,31 @@ only by inspecting request responses or database rows.
 
 | Area | Starting points |
 | --- | --- |
-| Web product behavior | `src/components/WatchNow.tsx`, `src/components/ShowList.tsx`, `src/components/UpdateProgressModal.tsx`, `src/lib/utils.ts`, `src/lib/LibraryContext.tsx` |
+| Web product behavior | `src/components/WatchNow.tsx`, `src/components/ShowList.tsx`, `src/components/UpdateProgressModal.tsx`, `src/components/ArchiveModal.tsx`, `src/components/ServicePicker.tsx`, `src/lib/utils.ts`, `src/lib/LibraryContext.tsx`; Recs: `src/components/RecList.tsx`, `src/components/ContactSheet.tsx`, `src/lib/RecsContext.tsx`; Sources: `src/components/SourceManager.tsx`, `src/lib/sourceGraph.ts` |
 | Server and API | `server.ts` (entry), `server/main.ts`, `server/routes/`, `server/services/syncApplier.ts`, `server/mdns.ts` |
 | Server schema | `database-migrations.ts` |
 | Flutter app shell | `clients/flutter/lib/main.dart` |
-| Flutter Home/Library | `clients/flutter/lib/src/home/`, `clients/flutter/lib/src/shows/` |
+| Flutter Home/Library | `clients/flutter/lib/src/home/`, `clients/flutter/lib/src/shows/` (`show_dialogs.dart`, `show_payload_helper.dart`, `show_mutation_service.dart`) |
+| Flutter Recs and Sources | `clients/flutter/lib/src/home/recs_tab_content.dart`, `clients/flutter/lib/src/recommendations/`, `clients/flutter/lib/src/sources/` |
 | Flutter local storage | `clients/flutter/lib/src/local/local_database.dart` |
 | Flutter session/discovery | `clients/flutter/lib/src/session/`, `clients/flutter/lib/src/discovery/`, `clients/flutter/lib/src/device/` |
 | Flutter sync | `clients/flutter/lib/src/sync/` |
 | Detailed architecture | `docs/architecture.md` |
-| Flutter parity checklist | `docs/flutter-parity.md` |
+| Deliberate client differences | `docs/client-differences.md` |
 | Deferred and future work | `docs/backlog/` |
 
 ## Suggested Reading Order for New Work
 
 1. Read this overview and the relevant sections of `docs/architecture.md`.
 2. For changes affecting Watch Now, Library, Recs, show dialogs, or show-state rules,
-   read `docs/flutter-parity.md` and inspect the corresponding web
-   implementation first.
+   inspect the corresponding web implementation first, and check
+   `docs/client-differences.md` for where Flutter deliberately differs.
 3. For sync work, trace the full path: Flutter local mutation and queue,
    `LocalSyncService`/`SyncOrchestrator`, server sync route and applier,
    canonical snapshot, then cursor ACK/retention behavior.
 4. Check `docs/backlog/README.md` before deferring work or introducing a new variant of an
    existing planned system.
-5. Update the relevant document when a shared system, invariant, or parity row
-   changes. This overview should stay high-level; detailed rules belong in the
-   architecture, parity matrix, or backlog documentation.
+5. Update the relevant document when a shared system, invariant, or
+   difference between the clients changes. This overview should stay
+   high-level; detailed rules belong in the architecture, client differences,
+   or backlog documentation.

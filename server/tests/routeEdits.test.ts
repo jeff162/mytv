@@ -1165,48 +1165,6 @@ test("duplicate source name sync operations are not broadcast", async () => {
   }
 });
 
-test("recommendation patch preserves omitted fields and updates selected ones", async () => {
-  const { server, baseUrl } = await startApp([recommendationsRoutes]);
-  try {
-    const createResponse = await fetch(`${baseUrl}/api/recommendations`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        title: "Original title",
-        notes: "Original notes",
-        service: "Original service",
-        tmdbId: 101,
-        posterUrl: "/poster-old.jpg",
-      }),
-    });
-    assert.equal(createResponse.status, 200);
-    const created = (await createResponse.json()) as { id: string };
-
-    const patchResponse = await fetch(`${baseUrl}/api/recommendations/${created.id}`, {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        title: "Updated title",
-        notes: null,
-      }),
-    });
-    assert.equal(patchResponse.status, 200);
-
-    const row = db.prepare("SELECT * FROM recommendations WHERE id = ?").get(created.id) as
-      Record<string, unknown> | undefined;
-    assert.ok(row);
-    assert.equal(row?.title, "Updated title");
-    assert.equal(row?.notes, null);
-    assert.equal(row?.service, "Original service");
-    assert.equal(row?.tmdbId, 101);
-    assert.equal(row?.posterUrl, "/poster-old.jpg");
-  } finally {
-    await new Promise<void>((resolve, reject) =>
-      server.close((error) => (error ? reject(error) : resolve())),
-    );
-  }
-});
-
 test("contact creation requires a name", async () => {
   const { server, baseUrl } = await startApp([contactsRoutes]);
   try {

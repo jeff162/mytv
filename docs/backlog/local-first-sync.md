@@ -10,7 +10,6 @@ frontend, but it should not be required for the installed app to open or manage 
 **Remaining work**, detailed in the implementation sequence below:
 
 - Step 5b: splitting `lib/main.dart` into smaller units.
-- Step 6: the Flutter client track (the Remaining Work list in `docs/flutter-parity.md`).
 
 ## Intended product shape
 
@@ -126,7 +125,9 @@ frontend, but it should not be required for the installed app to open or manage 
    client so rejected local duplicates do not linger.
 
 6. Build a Flutter client track (iOS, Android, Windows, Linux, and the web build for iPhone) as the
-   primary installed client runtime and run parity testing there. The household inbox stays on the server, because a send can
+   primary installed client runtime and run parity testing there. **Done:** every page was checked
+   against the web app, and the remaining differences are deliberate
+   ([client-differences.md](../client-differences.md)). The household inbox stays on the server, because a send can
    only arrive through it: Flutter accepts and declines on the server (offline it shows the last list,
    to act on once connected), and what an
    accept creates reaches devices through the sync log like any other server change.

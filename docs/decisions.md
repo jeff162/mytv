@@ -362,7 +362,7 @@ What is accepted with it:
   Safari's, and each screen is slow the first time it opens.
 - **It needs the household server's HTTPS address.** Browsers run the service
   worker that lets an installed app open offline only on a secure page, so a
-  household serves it over HTTPS (see `docs/backlog/https-setup.md`). It must
+  household serves it over HTTPS (see `docs/SETUP.md`). It must
   be served from the same address as the server's `/api`, which sends no
   cross-origin headers.
 - **The browser sets the limits.** It cannot look for servers on the network
@@ -444,10 +444,10 @@ device's comparison is there so the user sees the collision.
 - **Caddy is part of the setup, not an extra.** An installed web app opens offline only from an HTTPS
   address, and Caddy on the server machine provides it. The desktop app bundles Caddy
   (`docs/backlog/laptop-provisioning.md`), and the app helps each device install Caddy's certificate
-  (`docs/backlog/https-setup.md`).
+  (`docs/SETUP.md` → "Set Up Phones and Tablets").
 - **Three clients, one set of rules.** The React app, the Flutter web build and native Flutter follow
   the same show-management rules (ADR-002). A client may differ where its platform calls for it, and
-  each difference is recorded as an `intentional` row in `docs/flutter-parity.md`, so it is a choice
+  each difference is listed in `docs/client-differences.md`, so it is a choice
   rather than drift.
 
 The alternative was native Flutter as the installed app everywhere. That needs Apple's paid developer

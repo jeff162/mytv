@@ -100,8 +100,8 @@ on a source paused in the household list showed only under All.
 
 ### Windows dark palette
 
-Flutter's dark mode follows the device (see the Dark Mode row in
-[flutter-parity.md](../flutter-parity.md#dark-mode)). Windows uses Material's dark palette, whose greys
+Flutter's dark mode follows the device (see
+[client-differences.md](../client-differences.md#look)). Windows uses Material's dark palette, whose greys
 are tinted toward the indigo. If that looks wrong next to Windows 11's neutral greys, add a Windows
 palette in `mytv_palette.dart` and pick it in `buildMyTvDarkTheme`.
 
@@ -162,6 +162,33 @@ blank notes would make the two mean the same thing everywhere.
 from before the app carried its own fonts expect it, so their Reload to update can reach a build that
 skips missing files. Remove it in the week after 2026-12-05, once the household's installs have
 updated.
+
+### Away from home without a local DNS server
+
+[SETUP.md](../SETUP.md#using-mytv-away-from-home) covers a household whose DNS server can hold a
+`home.arpa` name. Most households have only their ISP's router, which cannot. For them, Tailscale's
+own HTTPS address for the server (`https://<server>.<tailnet>.ts.net`, with HTTPS certificates turned
+on for the tailnet) needs nothing on the router and no certificate on the phone, because Tailscale's
+certificates are publicly trusted. An iPhone installed the app from such an address, but the steps
+(how the server is published on the tailnet, and which port) were not written down, and Tailscale has to
+be connected whenever the app syncs, at home too. Write it up as a second route in the guide once it has
+been set up again from the written steps.
+
+### Show the DNS record in Set Up Another Device
+
+The hardest step of a `home.arpa` setup is adding the name to the household's DNS server. Set Up Another
+Device in Settings, beside the QR code, could show the exact record needed and a link to a web search
+for the user's router model with terms such as "custom local DNS record", without the app knowing how
+any router works.
+
+### Guard the install order on Android
+
+Chrome refuses to register a service worker on a page with a certificate error, so a failed
+registration on an HTTPS page could make the certificate panel's link a prominent notice before the
+user adds the app to the Home Screen. Safari on an iPhone registered it on such a page (the install
+opened offline), so this cannot catch an iPhone, where the cost of the wrong order is the icon, and the
+panel's steps worked as written. Worth building only if Android installs made in the wrong order turn
+up.
 
 ### Name the other Caddy in the "Another Caddy is running" message
 

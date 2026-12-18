@@ -603,6 +603,8 @@ function applyRecommendationOperation(
   }
 
   if (operation.action === "update") {
+    // No client edits a recommendation, but Flutter's "Keep this device's
+    // version" for a sync collision can send an update for any entity type.
     // An update carries only the fields it changes; a title it sends must
     // be text.
     if (!payload || (Object.hasOwn(payload, "title") && typeof payload.title !== "string")) {
