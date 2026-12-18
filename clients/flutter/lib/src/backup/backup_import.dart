@@ -644,30 +644,33 @@ class _MergeWriter {
   }
 
   /// The server's merge copies these from a newer backup; the title and
-  /// service stay. TMDB data the backup lacks is kept, as it is only a
-  /// cache here.
+  /// service stay. Its title's details are offered to the title, which is
+  /// no edit of the show.
   Future<void> _updateShow(
     LocalShow show,
     Map<String, Object?> row,
     int updatedAt,
   ) async {
     final existingPayload = ShowPayloadHelper.decodeObjectMap(show.rawJson);
-    final tmdbData = _decodedJson(row['tmdbData']);
+    final tmdbId = ShowPayloadHelper.extractTmdbIdFromShow(show);
+    if (tmdbId != null) {
+      await database.offerTitleDetails(
+        ShowPayloadHelper.extractMediaTypeFromShow(show),
+        tmdbId,
+        row,
+      );
+    }
     final updates = <String, Object?>{
       'currentSeason': ShowPayloadHelper.asIntValue(row['currentSeason']),
       'currentEpisode': ShowPayloadHelper.asIntValue(row['currentEpisode']),
-      'posterUrl': row['posterUrl'],
       'rating': row['rating'],
       'suggestToOthers':
           ShowPayloadHelper.asBoolValue(row['suggestToOthers']) ?? false,
       'comments': row['comments'],
       'lastWatchedAt': row['lastWatchedAt'],
-      'totalSeasons': row['totalSeasons'],
-      'totalEpisodes': row['totalEpisodes'],
       'lastAcknowledgedEpisode': row['lastAcknowledgedEpisode'],
       'watchingSpecials':
           ShowPayloadHelper.asBoolValue(row['watchingSpecials']) ?? false,
-      'tmdbData': ?tmdbData,
     };
     final status =
         ShowPayloadHelper.asStringValue(row['status']) ?? show.status;

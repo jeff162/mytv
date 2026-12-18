@@ -4,6 +4,7 @@
 import 'dart:convert';
 
 import '../shows/title_identity.dart';
+import 'title_details.dart';
 
 class LocalShow {
   const LocalShow({
@@ -38,6 +39,36 @@ class LocalShow {
       rawJson: row['rawJson'] as String?,
     );
   }
+}
+
+/// What this device knows about a show or movie from TMDB, shared by every
+/// profile's rows with its media type and TMDB id.
+class LocalTitle {
+  const LocalTitle({
+    required this.mediaType,
+    required this.tmdbId,
+    this.tmdbDataText,
+    this.fetchedAt,
+  });
+
+  final MediaType mediaType;
+  final int tmdbId;
+
+  /// The stored details as JSON text.
+  final String? tmdbDataText;
+
+  /// When TMDB last answered this device, or null when the details came
+  /// from elsewhere and nothing says how old they are.
+  final int? fetchedAt;
+
+  TitleDetails? get details => parseTitleDetails(tmdbDataText);
+
+  factory LocalTitle.fromRow(Map<String, Object?> row) => LocalTitle(
+    mediaType: _mediaType(row['mediaType']),
+    tmdbId: row['tmdbId'] as int,
+    tmdbDataText: row['tmdbData'] as String?,
+    fetchedAt: _asInt(row['fetchedAt']),
+  );
 }
 
 class LocalSource {
@@ -125,12 +156,11 @@ class LocalRecommendation {
   final String? service;
   final String? rawJson;
 
-  /// TMDB's `/tv/{id}` details stored with the recommendation, as the
-  /// server's `tmdbData`, or null before they are first fetched. Like a
-  /// show's TMDB data they are cache data: stored on the device, refreshed
-  /// daily, and never synced as a user change.
+  /// TMDB's details of its title, as the server's `tmdbData`, or null before
+  /// they are first fetched. Like a show's they are cache data: shared by the
+  /// device's profiles, refreshed daily, and never synced as a user change.
   Map<String, Object?>? get tmdbData =>
-      recommendationTmdbData(_decodeRaw(rawJson));
+      parseTitleDetails(_decodeRaw(rawJson)['tmdbData']);
 
   factory LocalRecommendation.fromRow(Map<String, Object?> row) {
     return LocalRecommendation(
@@ -449,20 +479,6 @@ class LocalEntityCounts {
   final int recommendations;
   final int contacts;
   final int queuedOperations;
-}
-
-/// The `tmdbData` in a recommendation payload: an object, or JSON text as
-/// older server rows held it.
-Map<String, Object?>? recommendationTmdbData(Map<String, Object?> payload) {
-  var value = payload['tmdbData'];
-  if (value is String && value.isNotEmpty) {
-    try {
-      value = jsonDecode(value);
-    } on FormatException {
-      return null;
-    }
-  }
-  return value is Map ? value.cast<String, Object?>() : null;
 }
 
 Map<String, Object?> _decodeRaw(String? rawJson) {

@@ -10,6 +10,8 @@ import 'package:mytv_flutter/src/local/local_models.dart';
 import 'package:mytv_flutter/src/security/secure_settings_service.dart';
 import 'package:mytv_flutter/src/session/session_bootstrap.dart';
 import 'package:mytv_flutter/src/session/session_models.dart';
+import 'package:mytv_flutter/src/shows/fetched_titles.dart';
+import 'package:mytv_flutter/src/shows/title_identity.dart';
 import 'package:mytv_flutter/src/sync/local_sync_service.dart';
 import 'package:mytv_flutter/src/sync/sync_client.dart';
 import 'package:mytv_flutter/src/sync/sync_types.dart';
@@ -1521,9 +1523,9 @@ void main() {
       expect(stored.map((row) => row.name), ['Pat']);
     });
 
-    // TMDB details are cache data: the server's copy replaces the device's
-    // even when the row is not newer, and a row without any keeps the
-    // device's.
+    // TMDB details are cache data: the server's copy replaces one the device
+    // did not fetch itself even when the row is not newer, and a row without
+    // any keeps the device's.
     test('the snapshot takes the server\'s recommendation details, and a '
         'row without details keeps the device\'s', () async {
       final suffix = '${DateTime.now().microsecondsSinceEpoch}-rec-details';
@@ -1536,7 +1538,7 @@ void main() {
         'id': id,
         'profileId': profileId,
         'title': id,
-        'tmdbId': 1,
+        'tmdbId': id.startsWith('kept') ? 9001 : 9002,
         'tmdbData': tmdbData,
         'updatedAt': updatedAt,
       };
@@ -1585,6 +1587,63 @@ void main() {
       expect(again.firstWhere((r) => r.id == 'kept-$suffix').tmdbData, {
         'vote_average': 7.0,
       });
+    });
+
+    test('a movie this device found available stays new when the server has '
+        'older details', () async {
+      final suffix = '${DateTime.now().microsecondsSinceEpoch}-movie';
+      final profileId = 'profile-$suffix';
+      const tmdbId = 9100;
+      Map<String, Object?> on(String provider) => {
+        'id': tmdbId,
+        'watch_providers': {
+          'flatrate': [
+            {'provider_name': provider},
+          ],
+        },
+      };
+      final row = {
+        'id': 'movie-$suffix',
+        'profileId': profileId,
+        'title': 'Film',
+        'status': 'watching',
+        'mediaType': 'movie',
+        'tmdbId': tmdbId,
+        'tmdbData': jsonEncode(on('Max')),
+        'availableSince': null,
+        'updatedAt': 1000,
+      };
+      await database.upsertSource(
+        LocalSource(
+          id: 'source-$suffix',
+          profileId: profileId,
+          name: 'Netflix',
+          type: 'streaming',
+          isActive: true,
+          updatedAt: 1000,
+        ),
+      );
+      final service = LocalSyncService(
+        database: database,
+        cursor: 0,
+        profileId: profileId,
+        syncClient: _snapshotSyncClient(profileId: profileId, shows: [row]),
+      );
+      await service.seedFromServerSnapshot();
+      await storeFetchedDetails(
+        database,
+        mediaType: MediaType.movie,
+        tmdbId: tmdbId,
+        details: on('Netflix'),
+      );
+
+      await service.seedFromServerSnapshot();
+
+      final stored = jsonDecode(
+        (await database.getShows(profileId: profileId)).single.rawJson!,
+      );
+      expect(stored['tmdbData'], on('Netflix'));
+      expect(stored['availableSince'], isNotNull);
     });
 
     group('pushing', () {

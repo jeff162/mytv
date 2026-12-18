@@ -7,11 +7,10 @@ import 'package:uuid/uuid.dart';
 
 import '../local/local_database.dart';
 import '../local/local_models.dart';
-import '../session/session_bootstrap.dart';
 import '../tmdb/tmdb_models.dart';
 import '../tmdb/tmdb_service.dart';
 import 'episode_marks.dart';
-import 'movie_availability.dart';
+import 'fetched_titles.dart';
 import 'show_payload_helper.dart';
 import 'show_status.dart';
 import 'title_identity.dart';
@@ -67,12 +66,6 @@ class ShowMutationService {
 
     final activeProfileId = await profileIdProvider() ?? 'flutter-demo-profile';
     final shows = await database.getShows(profileId: activeProfileId);
-    final sources = await database.getSources(
-      profileId: await SessionBootstrapService.sourceScopeId(
-        database,
-        activeProfileId,
-      ),
-    );
     var updatedCount = 0;
 
     for (final listed in shows) {
@@ -98,69 +91,17 @@ class ShowMutationService {
         if (TmdbServiceException.affectsOnlyThisTitle(error)) continue;
         rethrow;
       }
-      // Merged into the show as it is now, not as listed: an edit made while
-      // TMDB answered, such as marking an episode watched, is kept. A show
-      // deleted meanwhile, or its profile removed from this device, stays
-      // gone.
-      final show = await database.getShow(
-        profileId: listed.profileId,
-        id: listed.id,
+      // Only the title's details are written, so an edit of the show made
+      // while TMDB answered is kept, and a show deleted meanwhile, or its
+      // profile removed from this device, stays gone.
+      final stored = await storeFetchedDetails(
+        database,
+        mediaType: ShowPayloadHelper.extractMediaTypeFromShow(listed),
+        tmdbId: tmdbId,
+        details: bundle.rawDetails,
+        posterUrl: bundle.posterUrl,
       );
-      if (show == null) continue;
-      final existingPayload = ShowPayloadHelper.decodeObjectMap(show.rawJson);
-      final mediaType = ShowPayloadHelper.extractMediaTypeFromShow(show);
-      final mergedPayload = ShowPayloadHelper.buildShowPayload(
-        id: show.id,
-        profileId: show.profileId,
-        title:
-            ShowPayloadHelper.asStringValue(
-              bundle.rawDetails['name'] ?? bundle.rawDetails['title'],
-            ) ??
-            show.title,
-        // A refresh never picks a service: that is the user's choice.
-        service: show.service,
-        status: show.status,
-        isArchived: show.isArchived,
-        updatedAt: show.updatedAt,
-        existingPayload: existingPayload,
-        tmdbBundle: bundle,
-        payloadUpdates: {
-          // A movie's NEW strip, from its stored and new providers, as the
-          // server's refresh records it.
-          if (mediaType == MediaType.movie)
-            'availableSince': MovieAvailabilityRules.availableSinceAfterRefresh(
-              previousTmdbData: ShowPayloadHelper.extractTmdbData(
-                existingPayload,
-              ),
-              nextTmdbData: bundle.rawDetails,
-              availableSince: ShowPayloadHelper.asIntValue(
-                existingPayload['availableSince'],
-              ),
-              sources: sources,
-              now: DateTime.now().millisecondsSinceEpoch,
-              today: MovieAvailabilityRules.todayCalendarDate(),
-            ),
-        },
-      );
-
-      // Still only an update, so nothing deleted is written back.
-      final stillHere = await database.updateShowIfPresent(
-        LocalShow(
-          id: show.id,
-          profileId: show.profileId,
-          title:
-              ShowPayloadHelper.asStringValue(mergedPayload['title']) ??
-              show.title,
-          status:
-              ShowPayloadHelper.asStringValue(mergedPayload['status']) ??
-              show.status,
-          updatedAt: show.updatedAt,
-          service: ShowPayloadHelper.asStringValue(mergedPayload['service']),
-          isArchived: show.isArchived,
-          rawJson: jsonEncode(mergedPayload),
-        ),
-      );
-      if (stillHere) updatedCount++;
+      if (stored) updatedCount++;
     }
 
     return updatedCount;
@@ -192,28 +133,40 @@ class ShowMutationService {
       payloadUpdates: {'mediaType': mediaType.name, ...payloadUpdates},
     );
 
-    await database.storeLocalEdit(
-      show: LocalShow(
-        id: showId,
-        profileId: profileId,
-        title: ShowPayloadHelper.asStringValue(payload['title']) ?? title,
-        status: ShowPayloadHelper.asStringValue(payload['status']) ?? status,
-        updatedAt: now,
-        service: ShowPayloadHelper.asStringValue(payload['service']),
-        rawJson: jsonEncode(payload),
-      ),
-      operations: [
-        LocalSyncQueueItem(
-          operationId: operationId,
+    await database.transaction(() async {
+      await database.storeLocalEdit(
+        show: LocalShow(
+          id: showId,
           profileId: profileId,
-          entityType: 'show',
-          entityId: showId,
-          action: 'create',
-          payloadJson: jsonEncode(payload),
-          createdAt: now,
+          title: ShowPayloadHelper.asStringValue(payload['title']) ?? title,
+          status: ShowPayloadHelper.asStringValue(payload['status']) ?? status,
+          updatedAt: now,
+          service: ShowPayloadHelper.asStringValue(payload['service']),
+          rawJson: jsonEncode(payload),
         ),
-      ],
-    );
+        operations: [
+          LocalSyncQueueItem(
+            operationId: operationId,
+            profileId: profileId,
+            entityType: 'show',
+            entityId: showId,
+            action: 'create',
+            payloadJson: jsonEncode(payload),
+            createdAt: now,
+          ),
+        ],
+      );
+      if (tmdbBundle != null) {
+        await storeFetchedDetails(
+          database,
+          mediaType: mediaType,
+          tmdbId: tmdbBundle.tmdbId,
+          details: tmdbBundle.rawDetails,
+          posterUrl: tmdbBundle.posterUrl,
+          addedShowId: showId,
+        );
+      }
+    });
     return showId;
   }
 

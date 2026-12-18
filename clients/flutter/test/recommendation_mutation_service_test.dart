@@ -22,7 +22,9 @@ void main() {
     database = await initializeTestDatabase();
   });
 
-  // Each test uses its own profile, so rows from other tests do not mix in.
+  // Every test uses the same title, whose details all profiles share.
+  setUp(() => database.resetAllData());
+
   Future<(RecommendationMutationService, LocalRecommendation)> seed({
     String? notes = 'Watch it with subtitles',
     Map<String, Object?>? tmdbData,
@@ -85,7 +87,8 @@ void main() {
       )).single;
       final payload = payloadOf(stored);
       expect(stored.id, show.id);
-      expect(stored.title, 'The White Lotus');
+      // TMDB's name and poster are the title's, for every row that uses it.
+      expect(stored.title, 'The White Lotus (TMDB name)');
       // The source picked for this profile, not where the recommender
       // watches it.
       expect(stored.service, 'Max');
@@ -94,10 +97,9 @@ void main() {
       expect(payload['currentSeason'], 1);
       expect(payload['currentEpisode'], 0);
       expect(payload['tmdbId'], 111803);
-      // The server keeps the recommendation's poster over TMDB's.
       expect(
         payload['posterUrl'],
-        'https://image.tmdb.org/t/p/w500/rec-poster.jpg',
+        'https://image.tmdb.org/t/p/w500/tmdb-poster.jpg',
       );
       expect(payload['totalSeasons'], 3);
       expect(payload['totalEpisodes'], 22);

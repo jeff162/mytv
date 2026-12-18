@@ -4,13 +4,30 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../config/client_config.dart';
 import '../shows/show_payload_helper.dart';
+import '../shows/title_identity.dart';
 import 'database_location.dart';
 import 'local_models.dart';
+import 'title_details.dart';
 
+// Titles: what TMDB says about a show or movie is kept once, in `titles`, and
+// shared by every profile's shows and recommendations with that media type
+// and TMDB id (ADR-027), as `server/titles.ts` does on the server.
+//
+// - Callers see whole rows. Storing a show or recommendation takes the
+//   title's fields (`titleFields`) out of its payload, and reading one puts
+//   them back, so a payload looks the same as one from the server.
+// - Details that come inside a row (a pulled or edited show, a backup) fill
+//   in what the title lacks and replace nothing
+//   ([LocalDatabase.offerTitleDetails]). `shows/fetched_titles.dart` is what
+//   replaces them.
+// - A title no row uses is removed by triggers, so no path that deletes a
+//   row has to remember.
+// - A row without a TMDB id has no title row, only its own `title`.
 class LocalDatabase {
   LocalDatabase._();
 
@@ -25,7 +42,7 @@ class LocalDatabase {
   /// `_createSchema` the same change. When the API protocol goes up
   /// (`shared/protocol.json`), the step that goes with it converts the
   /// device's rows and its queued changes to the new shapes.
-  static const int schemaVersion = 20;
+  static const int schemaVersion = 21;
   static const String _fileName = 'mytv_flutter_local.db';
   Database? _db;
   Future<void>? _initializing;
@@ -65,6 +82,7 @@ class LocalDatabase {
         }
         // Each version after the baseline adds one step here:
         // if (oldVersion < N) { ... }
+        if (oldVersion < 21) await _moveDetailsToTitles(db);
       },
     );
   }
@@ -78,6 +96,11 @@ class LocalDatabase {
     }
   }
 
+  /// What a new install gets, to compare an upgraded database with.
+  @visibleForTesting
+  static Future<void> createSchemaForTest(Database db) =>
+      instance._createSchema(db);
+
   Future<void> _createSchema(Database db) async {
     await db.execute('''
       CREATE TABLE IF NOT EXISTS shows (
@@ -88,7 +111,9 @@ class LocalDatabase {
         status TEXT NOT NULL,
         isArchived INTEGER NOT NULL DEFAULT 0,
         updatedAt INTEGER NOT NULL,
-        rawJson TEXT
+        rawJson TEXT,
+        mediaType $_mediaTypeColumn,
+        tmdbId INTEGER
       )
     ''');
     await db.execute(
@@ -125,7 +150,9 @@ class LocalDatabase {
         notes TEXT,
         service TEXT,
         updatedAt INTEGER NOT NULL,
-        rawJson TEXT
+        rawJson TEXT,
+        mediaType $_mediaTypeColumn,
+        tmdbId INTEGER
       )
     ''');
     await db.execute(
@@ -171,6 +198,7 @@ class LocalDatabase {
     await _createSentRecommendations(db);
     await _createRecommenders(db);
     await _createEpisodeMarks(db);
+    await _createTitles(db);
 
     await db.execute('''
       CREATE TABLE IF NOT EXISTS app_settings (
@@ -227,9 +255,9 @@ class LocalDatabase {
   /// rows, deleting a friend clears the link and keeps the name, and
   /// renaming a friend, or storing them again by id, renames their rows.
   /// Every device and the server
-  /// apply the same deletes and renames, so this needs no syncing. A
-  /// `REPLACE` does not fire them, so storing a pulled row again keeps its
-  /// recommenders.
+  /// apply the same deletes and renames, so this needs no syncing. Storing
+  /// a pulled row again updates or replaces it, which does not fire the
+  /// deletes, so it keeps its recommenders.
   Future<void> _createRecommenders(DatabaseExecutor db) async {
     await db.execute('''
       CREATE TABLE IF NOT EXISTS recommenders (
@@ -302,6 +330,114 @@ class LocalDatabase {
     ''');
   }
 
+  /// Version 21: the shared titles (see the comment at the top). The
+  /// triggers are the server's (`createTitleTriggers` in
+  /// database-migrations.ts).
+  Future<void> _createTitles(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS titles (
+        mediaType TEXT NOT NULL CHECK (mediaType IN ('tv', 'movie')),
+        tmdbId INTEGER NOT NULL,
+        title TEXT,
+        posterUrl TEXT,
+        nextEpisodeReleaseDate TEXT,
+        lastAiredDate TEXT,
+        totalSeasons INTEGER,
+        totalEpisodes INTEGER,
+        tmdbData TEXT,
+        watchRegion TEXT,
+        fetchedAt INTEGER,
+        PRIMARY KEY (mediaType, tmdbId)
+      )
+    ''');
+    String uses(String table) =>
+        'SELECT 1 FROM $table WHERE mediaType = OLD.mediaType AND tmdbId = OLD.tmdbId';
+    for (final table in _titledTables) {
+      await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_${table}_title ON $table (mediaType, tmdbId)',
+      );
+      for (final (name, event) in const [
+        ('deleted', 'DELETE'),
+        ('changed', 'UPDATE OF mediaType, tmdbId'),
+      ]) {
+        await db.execute('''
+          CREATE TRIGGER IF NOT EXISTS titles_${table}_$name AFTER $event ON $table
+          WHEN OLD.tmdbId IS NOT NULL BEGIN
+            DELETE FROM titles WHERE mediaType = OLD.mediaType AND tmdbId = OLD.tmdbId
+              AND NOT EXISTS (${uses('shows')})
+              AND NOT EXISTS (${uses('recommendations')});
+          END
+        ''');
+      }
+    }
+  }
+
+  /// Version 20 kept a copy of a title's details in each row's payload.
+  /// Works through one title at a time, so a large library is never held in
+  /// memory whole. `fetchedAt` is left empty: the age of a copy is unknown.
+  Future<void> _moveDetailsToTitles(Database db) async {
+    for (final table in _titledTables) {
+      await db.execute(
+        'ALTER TABLE $table ADD COLUMN mediaType $_mediaTypeColumn',
+      );
+      await db.execute('ALTER TABLE $table ADD COLUMN tmdbId INTEGER');
+    }
+    await _createTitles(db);
+
+    Future<Map<String, Object?>> payloadOf(String table, Object? id) async {
+      final rows = await db.query(
+        table,
+        columns: ['rawJson'],
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+      return ShowPayloadHelper.decodeObjectMap(
+        rows.single['rawJson'] as String?,
+      );
+    }
+
+    final users = <(String, int), List<(String, Object?)>>{};
+    for (final table in _titledTables) {
+      for (final row in await db.query(table, columns: ['id'])) {
+        final payload = await payloadOf(table, row['id']);
+        if (payload.isEmpty) continue;
+        final (:mediaType, :tmdbId) = _titleKeyOf(payload);
+        await db.update(
+          table,
+          {
+            'mediaType': mediaType.name,
+            'tmdbId': tmdbId,
+            if (tmdbId == null) 'rawJson': _ownPayload(payload, tmdbId),
+          },
+          where: 'id = ?',
+          whereArgs: [row['id']],
+        );
+        if (tmdbId != null) {
+          (users[(mediaType.name, tmdbId)] ??= []).add((table, row['id']));
+        }
+      }
+    }
+    for (final MapEntry(key: (mediaType, tmdbId), value: rows)
+        in users.entries) {
+      final payloads = [
+        for (final (table, id) in rows) await payloadOf(table, id),
+      ];
+      await db.insert('titles', {
+        ...mergedTitleColumns(payloads),
+        'mediaType': mediaType,
+        'tmdbId': tmdbId,
+      });
+      for (final (index, (table, id)) in rows.indexed) {
+        await db.update(
+          table,
+          {'rawJson': _ownPayload(payloads[index], tmdbId)},
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+      }
+    }
+  }
+
   Future<Database> _open() async {
     await initialize();
     return _db!;
@@ -336,29 +472,238 @@ class LocalDatabase {
     Future<T> Function(DatabaseExecutor txn) action,
   ) => transaction(() async => action(await _requireDb()));
 
-  Future<void> upsertShow(LocalShow show) async {
+  /// The tables whose rows use a title.
+  static const _titledTables = ['shows', 'recommendations'];
+
+  /// Which title a show's or recommendation's [payload] is about.
+  static ({MediaType mediaType, int? tmdbId}) _titleKeyOf(
+    Map<String, Object?> payload,
+  ) => (
+    mediaType: ShowPayloadHelper.mediaTypeOf(payload),
+    tmdbId:
+        ShowPayloadHelper.asIntValue(payload['tmdbId']) ??
+        ShowPayloadHelper.asIntValue(
+          parseTitleDetails(payload['tmdbData'])?['id'],
+        ),
+  );
+
+  /// [payload] as its row stores it: without its title's fields, or a show's
+  /// marks, which are rows of their own.
+  static String _ownPayload(Map<String, Object?> payload, int? tmdbId) =>
+      jsonEncode({
+        for (final MapEntry(:key, :value) in payload.entries)
+          if (key != 'marks' && !titleFields.contains(key)) key: value,
+        'tmdbId': ?tmdbId,
+      });
+
+  /// Stores a row of `shows` or `recommendations` whose `rawJson` is a whole
+  /// payload, and offers its title the details in it.
+  Future<void> _storeTitledRow(String table, Map<String, Object?> row) =>
+      _inTransaction((txn) async {
+        final payload = ShowPayloadHelper.decodeObjectMap(
+          row['rawJson'] as String?,
+        );
+        final (:mediaType, :tmdbId) = _titleKeyOf(payload);
+        final stored = {
+          ...row,
+          'mediaType': mediaType.name,
+          'tmdbId': tmdbId,
+          if (payload.isNotEmpty) 'rawJson': _ownPayload(payload, tmdbId),
+        };
+        // Not a REPLACE, which would leave behind the title of a row given
+        // another TMDB id: it fires no trigger.
+        final updated = await txn.update(
+          table,
+          stored,
+          where: 'id = ?',
+          whereArgs: [row['id']],
+        );
+        if (updated == 0) await txn.insert(table, stored);
+        if (tmdbId != null) {
+          await offerTitleDetails(mediaType, tmdbId, payload);
+        }
+      });
+
+  /// Rows of `shows` or `recommendations`, each with its title's fields back
+  /// in its payload and TMDB's name for it. [where] names its columns as
+  /// `shows.…`.
+  Future<List<Map<String, Object?>>> _readTitledRows(
+    String table, {
+    required String where,
+    required List<Object?> whereArgs,
+    String? orderBy,
+  }) async {
     final db = await _requireDb();
-    await db.insert(
-      'shows',
-      _showRow(show),
-      conflictAlgorithm: ConflictAlgorithm.replace,
+    final columns = ['title', ...titleFields];
+    final rows = await db.rawQuery('''
+      SELECT $table.*, ${columns.map((c) => 'titles.$c AS titles_$c').join(', ')}
+      FROM $table LEFT JOIN titles
+        ON titles.mediaType = $table.mediaType AND titles.tmdbId = $table.tmdbId
+      WHERE $where ${orderBy == null ? '' : 'ORDER BY $orderBy'}
+    ''', whereArgs);
+    return [
+      for (final row in rows)
+        {
+          for (final MapEntry(:key, :value) in row.entries)
+            if (!key.startsWith('titles_') &&
+                key != 'mediaType' &&
+                key != 'tmdbId')
+              key: value,
+          'title': row['titles_title'] ?? row['title'],
+          'rawJson': _wholePayload(row),
+        },
+    ];
+  }
+
+  String? _wholePayload(Map<String, Object?> row) {
+    final own = row['rawJson'] as String?;
+    if (own == null || row['tmdbId'] == null) return own;
+    final payload = jsonEncode({
+      ...ShowPayloadHelper.decodeObjectMap(own),
+      'title': ?row['titles_title'],
+      for (final field in titleFields)
+        if (field != 'tmdbData') field: ?row['titles_$field'],
+    });
+    // The details are JSON text already, and far larger than the rest, so
+    // they go in as they are: lists are read whole, and decoding and encoding
+    // every title's would slow each one. The payload holds at least its
+    // TMDB id, so the comma always follows something.
+    final details = row['titles_tmdbData'] as String?;
+    return details == null
+        ? payload
+        : '${payload.substring(0, payload.length - 1)},"tmdbData":$details}';
+  }
+
+  /// The stored title, its row created if a show or recommendation uses it
+  /// and it has none. Null when nothing uses it.
+  Future<LocalTitle?> usedTitle(MediaType mediaType, int tmdbId) =>
+      _inTransaction((txn) async {
+        final key = [mediaType.name, tmdbId];
+        Future<Map<String, Object?>?> read() async => (await txn.query(
+          'titles',
+          columns: ['mediaType', 'tmdbId', 'tmdbData', 'fetchedAt'],
+          where: 'mediaType = ? AND tmdbId = ?',
+          whereArgs: key,
+        )).firstOrNull;
+        var row = await read();
+        if (row == null) {
+          const used = 'WHERE mediaType = ? AND tmdbId = ?';
+          await txn.rawInsert(
+            '''
+            INSERT INTO titles (mediaType, tmdbId) SELECT ?, ?
+            WHERE EXISTS (SELECT 1 FROM shows $used)
+               OR EXISTS (SELECT 1 FROM recommendations $used)
+            ''',
+            [...key, ...key, ...key],
+          );
+          row = await read();
+        }
+        return row == null ? null : LocalTitle.fromRow(row);
+      });
+
+  /// Takes the details that came inside a show's or recommendation's
+  /// [payload], once its row is stored. They do not say when they were
+  /// fetched, so a title that has details keeps them, taking only the
+  /// episodes of seasons it has none for; otherwise it takes what is offered.
+  Future<void> offerTitleDetails(
+    MediaType mediaType,
+    int tmdbId,
+    Map<String, Object?> payload,
+  ) => transaction(() async {
+    final stored = await usedTitle(mediaType, tmdbId);
+    if (stored == null) return;
+    final offered = payload['tmdbData'];
+    if (offered != null && offered == stored.tmdbDataText) return;
+    final details = parseTitleDetails(offered);
+    if (details != null && areAnotherTitles(details, tmdbId)) return;
+
+    final storedDetails = stored.details;
+    if (storedDetails != null) {
+      final filled = jsonEncode(withEpisodesFrom(storedDetails, details));
+      if (details != null && filled != stored.tmdbDataText) {
+        await updateTitle(mediaType, tmdbId, {'tmdbData': filled});
+      }
+      return;
+    }
+    await updateTitle(mediaType, tmdbId, {
+      for (final MapEntry(:key, :value) in titleColumnsFromPayload(
+        payload,
+        details,
+      ).entries)
+        key: ?value,
+      if (details != null)
+        'tmdbData': offered is String ? offered : jsonEncode(details),
+    });
+  });
+
+  /// Writes [columns] of a title.
+  Future<void> updateTitle(
+    MediaType mediaType,
+    int tmdbId,
+    Map<String, Object?> columns,
+  ) async {
+    if (columns.isEmpty) return;
+    final db = await _requireDb();
+    await db.update(
+      'titles',
+      columns,
+      where: 'mediaType = ? AND tmdbId = ?',
+      whereArgs: [mediaType.name, tmdbId],
     );
   }
 
-  /// Writes [show] over the stored row with its id and profile, and adds
-  /// nothing when there is none. Returns whether a row was written. For
-  /// work that read the show a while ago, such as a TMDB refresh, which
-  /// must not bring back a show deleted meanwhile.
-  Future<bool> updateShowIfPresent(LocalShow show) async {
+  /// Every profile's show of one movie, with when it became available there.
+  Future<List<({String id, String profileId, int? availableSince})>>
+  getMovieAvailability(int tmdbId) async {
     final db = await _requireDb();
-    final updated = await db.update(
+    final rows = await db.query(
       'shows',
-      _showRow(show),
-      where: 'id = ? AND profileId = ?',
-      whereArgs: [show.id, show.profileId],
+      columns: ['id', 'profileId', 'rawJson'],
+      where: "mediaType = 'movie' AND tmdbId = ?",
+      whereArgs: [tmdbId],
     );
-    return updated > 0;
+    return [
+      for (final row in rows)
+        (
+          id: row['id'] as String,
+          profileId: row['profileId'] as String,
+          availableSince: ShowPayloadHelper.asIntValue(
+            ShowPayloadHelper.decodeObjectMap(
+              row['rawJson'] as String?,
+            )['availableSince'],
+          ),
+        ),
+    ];
   }
+
+  /// Sets when a movie became available and changes nothing else,
+  /// `updatedAt` included, because it is worked out rather than edited.
+  Future<void> setAvailableSince(String showId, int? availableSince) =>
+      _inTransaction((txn) async {
+        final rows = await txn.query(
+          'shows',
+          columns: ['rawJson'],
+          where: 'id = ?',
+          whereArgs: [showId],
+        );
+        if (rows.isEmpty) return;
+        await txn.update(
+          'shows',
+          {
+            'rawJson': jsonEncode({
+              ...ShowPayloadHelper.decodeObjectMap(
+                rows.single['rawJson'] as String?,
+              ),
+              'availableSince': availableSince,
+            }),
+          },
+          where: 'id = ?',
+          whereArgs: [showId],
+        );
+      });
+
+  Future<void> upsertShow(LocalShow show) =>
+      _storeTitledRow('shows', _showRow(show));
 
   Map<String, Object?> _showRow(LocalShow show) => {
     'id': show.id,
@@ -368,7 +713,7 @@ class LocalDatabase {
     'status': show.status,
     'isArchived': show.isArchived ? 1 : 0,
     'updatedAt': show.updatedAt,
-    'rawJson': _withoutMarks(show.rawJson),
+    'rawJson': show.rawJson,
   };
 
   Future<void> upsertSource(LocalSource source) async {
@@ -397,14 +742,8 @@ class LocalDatabase {
     'rawJson': source.rawJson,
   };
 
-  Future<void> upsertRecommendation(LocalRecommendation recommendation) async {
-    final db = await _requireDb();
-    await db.insert(
-      'recommendations',
-      _recommendationRow(recommendation),
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
-  }
+  Future<void> upsertRecommendation(LocalRecommendation recommendation) =>
+      _storeTitledRow('recommendations', _recommendationRow(recommendation));
 
   Map<String, Object?> _recommendationRow(LocalRecommendation recommendation) =>
       {
@@ -416,40 +755,6 @@ class LocalDatabase {
         'updatedAt': recommendation.updatedAt,
         'rawJson': recommendation.rawJson,
       };
-
-  /// Stores TMDB details in a recommendation's data and changes nothing
-  /// else, `updatedAt` included, because they are cache data rather than a
-  /// user edit. Returns false when the recommendation is gone.
-  Future<bool> storeRecommendationTmdbData({
-    required String id,
-    required Map<String, Object?> tmdbData,
-  }) async {
-    return _inTransaction((txn) async {
-      final rows = await txn.query(
-        'recommendations',
-        columns: ['rawJson'],
-        where: 'id = ?',
-        whereArgs: [id],
-        limit: 1,
-      );
-      if (rows.isEmpty) return false;
-      final rawJson = rows.first['rawJson'] as String?;
-      final decoded = rawJson == null || rawJson.isEmpty
-          ? null
-          : jsonDecode(rawJson);
-      final payload = <String, Object?>{
-        if (decoded is Map) ...decoded.cast<String, Object?>(),
-        'tmdbData': tmdbData,
-      };
-      await txn.update(
-        'recommendations',
-        {'rawJson': jsonEncode(payload)},
-        where: 'id = ?',
-        whereArgs: [id],
-      );
-      return true;
-    });
-  }
 
   Future<void> upsertContact(LocalContact contact) async {
     final db = await _requireDb();
@@ -484,20 +789,20 @@ class LocalDatabase {
     required Map<String, String> settings,
   }) async {
     await _inTransaction((txn) async {
+      for (final show in shows) {
+        await upsertShow(show);
+      }
+      for (final recommendation in recommendations) {
+        await upsertRecommendation(recommendation);
+      }
       final batch = txn.batch();
       void replace(String table, Map<String, Object?> row) => batch.insert(
         table,
         row,
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
-      for (final show in shows) {
-        replace('shows', _showRow(show));
-      }
       for (final source in sources) {
         replace('sources', _sourceRow(source));
-      }
-      for (final recommendation in recommendations) {
-        replace('recommendations', _recommendationRow(recommendation));
       }
       for (final contact in contacts) {
         replace('contacts', _contactRow(contact));
@@ -712,13 +1017,6 @@ class LocalDatabase {
     );
   }
 
-  String? _withoutMarks(String? rawJson) {
-    if (rawJson == null || !rawJson.contains('"marks"')) return rawJson;
-    final payload = ShowPayloadHelper.decodeObjectMap(rawJson);
-    if (!payload.containsKey('marks')) return rawJson;
-    return jsonEncode({...payload}..remove('marks'));
-  }
-
   Future<void> deleteEntity({required String table, required String id}) async {
     final db = await _requireDb();
     await db.delete(table, where: 'id = ?', whereArgs: [id]);
@@ -728,6 +1026,14 @@ class LocalDatabase {
     required String table,
     required String id,
   }) async {
+    if (_titledTables.contains(table)) {
+      final rows = await _readTitledRows(
+        table,
+        where: '$table.id = ?',
+        whereArgs: [id],
+      );
+      return rows.firstOrNull;
+    }
     final db = await _requireDb();
     final rows = await db.query(
       table,
@@ -735,8 +1041,7 @@ class LocalDatabase {
       whereArgs: [id],
       limit: 1,
     );
-    if (rows.isEmpty) return null;
-    return rows.first;
+    return rows.firstOrNull;
   }
 
   Future<void> enqueueOperation(LocalSyncQueueItem item) async {
@@ -1155,12 +1460,11 @@ class LocalDatabase {
   }
 
   Future<List<LocalShow>> getShows({required String profileId}) async {
-    final db = await _requireDb();
-    final rows = await db.query(
+    final rows = await _readTitledRows(
       'shows',
-      where: 'profileId = ?',
+      where: 'shows.profileId = ?',
       whereArgs: [profileId],
-      orderBy: 'updatedAt DESC',
+      orderBy: 'shows.updatedAt DESC',
     );
     final marks = <String, List<LocalEpisodeMark>>{};
     for (final mark in await getEpisodeMarks(profileId: profileId)) {
@@ -1176,12 +1480,10 @@ class LocalDatabase {
     required String profileId,
     required String id,
   }) async {
-    final db = await _requireDb();
-    final rows = await db.query(
+    final rows = await _readTitledRows(
       'shows',
-      where: 'profileId = ? AND id = ?',
+      where: 'shows.profileId = ? AND shows.id = ?',
       whereArgs: [profileId, id],
-      limit: 1,
     );
     if (rows.isEmpty) return null;
     return _withMarks(
@@ -1219,12 +1521,10 @@ class LocalDatabase {
     required String profileId,
     required String id,
   }) async {
-    final db = await _requireDb();
-    final rows = await db.query(
+    final rows = await _readTitledRows(
       'recommendations',
-      where: 'profileId = ? AND id = ?',
+      where: 'recommendations.profileId = ? AND recommendations.id = ?',
       whereArgs: [profileId, id],
-      limit: 1,
     );
     return rows.isEmpty ? null : LocalRecommendation.fromRow(rows.single);
   }
@@ -1232,12 +1532,11 @@ class LocalDatabase {
   Future<List<LocalRecommendation>> getRecommendations({
     required String profileId,
   }) async {
-    final db = await _requireDb();
-    final rows = await db.query(
+    final rows = await _readTitledRows(
       'recommendations',
-      where: 'profileId = ?',
+      where: 'recommendations.profileId = ?',
       whereArgs: [profileId],
-      orderBy: 'updatedAt DESC',
+      orderBy: 'recommendations.updatedAt DESC',
     );
     return rows.map(LocalRecommendation.fromRow).toList();
   }

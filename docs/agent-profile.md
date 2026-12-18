@@ -120,6 +120,9 @@ entries apply once a test has earned its place (`collaboration-notes.md` → *Te
   the full suite for something shared (a migration, sync, show rules). A docs-only edit needs no suite.
 - Investigate a failed run before re-running it, because a green re-run destroys the state that
   explained the failure.
+- Flutter's `session_bootstrap_test.dart` can fail on a busy machine until
+  [its timing is fixed](backlog/misc.md#flutter-session-bootstrap-tests-fail-on-a-busy-machine), so run the
+  Flutter suite with nothing heavy beside it.
 - Redirect a long test or build run to a file in the session scratchpad and read the file, rather than
   piping into `tail` or `grep`, because the pipe discards the evidence an unexpected failure produces.
 - To verify a change, run the tests that cover it. Where no test can judge the result, hand it to the

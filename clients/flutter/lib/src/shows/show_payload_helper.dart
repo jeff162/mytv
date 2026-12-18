@@ -1026,18 +1026,13 @@ class ShowPayloadHelper {
 
   /// Show fields a sync update can change, as the server's sync applier
   /// accepts them (`normalizeShowUpdatePayload` in
-  /// `server/services/syncApplier.ts`).
+  /// `server/services/syncApplier.ts`). Its title's details (`titleFields`)
+  /// are not edits of the show.
   static const syncedShowFields = [
     'title',
     'service',
     'tmdbId',
     'status',
-    'posterUrl',
-    'nextEpisodeReleaseDate',
-    'lastAiredDate',
-    'totalSeasons',
-    'totalEpisodes',
-    'tmdbData',
     'isArchived',
     'lastAcknowledgedEpisode',
     'rating',
@@ -1105,30 +1100,18 @@ class ShowPayloadHelper {
 
   /// Whether [a] and [b] are the same value of a show's [field]. Server rows
   /// and device edits spell some values differently: flags as 0/1 or a
-  /// bool, TMDB data as JSON text or a map, a rating as 3 or 3.0.
+  /// bool, a rating as 3 or 3.0.
   static bool sameShowValue(String field, Object? a, Object? b) {
     if (field == 'isArchived' ||
         field == 'suggestToOthers' ||
         field == 'watchingSpecials') {
       return (asBoolValue(a) ?? false) == (asBoolValue(b) ?? false);
     }
-    if (field == 'tmdbData') return _jsonText(a) == _jsonText(b);
     if (a is num && b is num) return a == b;
     if (a is Map || a is List || b is Map || b is List) {
       return jsonEncode(a) == jsonEncode(b);
     }
     return a == b;
-  }
-
-  static String? _jsonText(Object? value) {
-    if (value is String) {
-      try {
-        return jsonEncode(jsonDecode(value));
-      } on FormatException {
-        return value;
-      }
-    }
-    return value == null ? null : jsonEncode(value);
   }
 
   static Map<String, Object?> buildShowPayload({

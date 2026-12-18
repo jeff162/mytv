@@ -520,8 +520,8 @@ talking to.
 
 ## ADR-027: What TMDB says about a title is kept once, apart from each profile's row
 
-**Status:** Accepted. Built on the server; devices follow
-([shared titles](backlog/shared-titles.md)).
+**Status:** Accepted. Built on the server and in Flutter's database; syncing titles
+on their own follows ([shared titles](backlog/shared-titles.md)).
 
 A show or movie's TMDB details are one `titles` row, keyed by media type and
 TMDB id. A profile's show or recommendation holds only what is that profile's

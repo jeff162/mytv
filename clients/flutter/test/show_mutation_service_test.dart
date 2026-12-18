@@ -680,6 +680,7 @@ void main() {
             'status': 'watching',
             'progressVersion': 4,
             'lastWatchedAt': 900,
+            'tmdbId': 1,
             'tmdbData': {
               'seasons': [
                 {
@@ -891,6 +892,9 @@ void main() {
     });
 
     group('TMDB refresh', () {
+      // The tests use the same titles, whose details all profiles share.
+      setUp(() => database.resetAllData());
+
       // Three shows, TMDB ids 1 to 3; [respond] answers TMDB by id.
       Future<(ShowMutationService, String, List<String>)> seed(
         http.Response Function(int tmdbId) respond,

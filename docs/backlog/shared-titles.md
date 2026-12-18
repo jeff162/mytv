@@ -7,17 +7,15 @@ much simpler on top of it.
 ## Why
 
 The server keeps each title once (ADR-027, and
-[TMDB data is stored, not looked up](../architecture.md#tmdb-data-is-stored-not-looked-up)). In Flutter,
-`shows` and `recommendations` each still carry a full copy of the details, per profile, and sync still sends
-them inside each show. So:
+[TMDB data is stored, not looked up](../architecture.md#tmdb-data-is-stored-not-looked-up)), and so does each
+Flutter device, but sync still sends the details inside each show. So:
 
-- A title in several profiles is stored once for each on a device, and fetched from TMDB once for each, by
-  the server too.
+- A title in several profiles is still fetched from TMDB once for each, by the server and by a device.
 - Every sync sends the details of every show (`GET /api/sync/snapshot`), changed or not. They are nearly
   all of what a sync transfers.
-- The server's details replace a device's on every sync, even when older
-  (`LocalSyncService.seedFromServerSnapshot`), so a device that refreshed from TMDB loses the result at its
-  next sync.
+- Nothing says how old the server's copy is, so a device takes it only for a title it has not fetched
+  itself (`storeServerDetails`). One that fetched a title and then loses its TMDB key keeps that copy, even
+  when the server's is newer.
 
 ## The split
 
@@ -65,7 +63,8 @@ device each have a `titles` table.
 
 1. **Server.** Built: `server/titles.ts`, `server/services/fetchedTitles.ts` and migration 50. API and sync
    shapes stayed the same, so there was no protocol bump.
-2. **Flutter.** The same in the device's database, splitting each pulled row as it is stored.
+2. **Flutter.** Built: `local_database.dart` (version 21), `local/title_details.dart` and
+   `shows/fetched_titles.dart`. Each row is split as it is stored and joined as it is read.
 3. **Sync titles on their own, and refresh by age.** The snapshot stops carrying details inside shows; a
    device gets the titles newer than its own and sends the ones it holds newer. This changes payloads, so it
    bumps the [API protocol](../architecture.md#api-protocol) and the server and apps update together. The
@@ -73,15 +72,23 @@ device each have a `titles` table.
 
 ## To get right
 
-- **Filling the table.** Copies of one title differ, and none records when it was fetched. Merge their
-  episode dates by the rule above and leave `fetchedAt` empty, so the title counts as out of date.
+- **Titles with no fetch time.** Both upgrades left `fetchedAt` empty, since no copy recorded when it was
+  fetched, so such a title counts as out of date.
 - **Details arriving inside shows (stages 1 and 2).** Until stage 3, devices still send `tmdbData` in show
-  creates and edits, with no fetch time. Take it when the title has no details yet, and otherwise keep the
-  stored copy, since nothing says which is newer. The server also takes the episodes of a season the stored
+  creates, with no fetch time. Take it when the title has no details yet, and otherwise keep the
+  stored copy, since nothing says which is newer. Both also take the episodes of a season the stored
   copy has none for, because a show added from a recommendation's title would otherwise wait for a refresh
   to know what has aired.
 - **Queued changes at the bump (stage 3).** Edits queued on a device or in the web's offline queue may hold
   the moved fields, so each side needs its conversion step.
+- **Stopgaps to replace (stage 3).** Two pieces of Flutter code exist only because the server's copy does not
+  say how old it is: `storeServerDetails` (`shows/fetched_titles.dart`), which takes that copy only for a title
+  the device has not fetched itself, and `_withOwnAvailability` (`local_sync_service.dart`), which keeps a
+  movie's `availableSince` beside details the device fetched. Comparing `fetchedAt` takes their place.
+- **Details from a backup merged on a device (stage 3).** They go into the device's `titles` but are no longer
+  sent to the server for a show already in the library, because details left the show's edits. They have no
+  fetch time either, so check that sending the titles a device holds newer does not leave them out where the
+  server has no details.
 - **`availableSince` is per profile.** New details for a movie have to recompute it for every profile that
   has it, from that profile's sources (`availableSinceAfterRefresh`), whether they came from TMDB or a sync.
 - **Posters without a title row.** Both clients set a poster only from a picked TMDB title, so a row without
@@ -92,7 +99,6 @@ device each have a `titles` table.
 - **What a device sends is checked.** An upload changes a title for the whole household, so validate the id
   and shape, and treat a `fetchedAt` in the future as now, so a device with a wrong clock cannot block later
   updates.
-- **The moved columns leave the edit lists**: Flutter's `syncedShowFields`, as they did the server's.
 
 When each stage is built, update _TMDB data is stored, not looked up_ in
 [architecture.md](../architecture.md#tmdb-data-is-stored-not-looked-up).

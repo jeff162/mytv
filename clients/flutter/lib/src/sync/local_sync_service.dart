@@ -10,6 +10,7 @@ import '../local/local_database.dart';
 import '../local/local_models.dart';
 import '../recommendations/recommender_rows.dart';
 import '../shows/episode_marks.dart';
+import '../shows/fetched_titles.dart';
 import '../session/session_bootstrap.dart';
 import '../shows/title_identity.dart';
 import 'profile_upload_queue.dart';
@@ -410,7 +411,6 @@ class LocalSyncService {
           remote,
           updatedAt,
           authoritative: true,
-          takeTmdbData: true,
         );
       case 'contacts':
         await _applyContact(
@@ -483,39 +483,39 @@ class LocalSyncService {
       }
     }
 
-    return database.storeJoinedProfile(
-      shows: [
-        for (final (id, row) in withIds(snapshot.shows))
-          _showFromPayload(
-            id,
-            _normalizeShowPayload(row),
-            _rowTimestamp(row),
-            null,
-          ),
-      ],
-      sources: [
-        for (final (id, row) in withIds(snapshot.sources))
-          _localSourceFromRow(id, row, _rowTimestamp(row), null),
-      ],
-      recommendations: [
-        for (final (id, row) in withIds(snapshot.recommendations))
-          _recommendationFromPayload(id, row, _rowTimestamp(row), null),
-      ],
-      contacts: [
-        for (final (id, row) in withIds(snapshot.contacts))
-          _contactFromPayload(id, row, _rowTimestamp(row), null),
-      ],
-      received: [for (final row in snapshot.received) ?_receivedFromRow(row)],
-      sent: [for (final row in snapshot.sent) ?_sentFromRow(row)],
-      recommenders: [
-        for (final row in snapshot.recommenders) ?_recommenderFromRow(row),
-      ],
-      episodeMarks: [
-        for (final row in snapshot.episodeMarks)
-          ?LocalEpisodeMark.read(row, profileId: profileId),
-      ],
-      settings: settings,
-    );
+    return database.transaction(() async {
+      await database.storeJoinedProfile(
+        shows: [
+          for (final (id, row) in withIds(snapshot.shows))
+            _showFromPayload(id, row, _rowTimestamp(row), null),
+        ],
+        sources: [
+          for (final (id, row) in withIds(snapshot.sources))
+            _localSourceFromRow(id, row, _rowTimestamp(row), null),
+        ],
+        recommendations: [
+          for (final (id, row) in withIds(snapshot.recommendations))
+            _recommendationFromPayload(id, row, _rowTimestamp(row), null),
+        ],
+        contacts: [
+          for (final (id, row) in withIds(snapshot.contacts))
+            _contactFromPayload(id, row, _rowTimestamp(row), null),
+        ],
+        received: [for (final row in snapshot.received) ?_receivedFromRow(row)],
+        sent: [for (final row in snapshot.sent) ?_sentFromRow(row)],
+        recommenders: [
+          for (final row in snapshot.recommenders) ?_recommenderFromRow(row),
+        ],
+        episodeMarks: [
+          for (final row in snapshot.episodeMarks)
+            ?LocalEpisodeMark.read(row, profileId: profileId),
+        ],
+        settings: settings,
+      );
+      for (final row in [...snapshot.shows, ...snapshot.recommendations]) {
+        await storeServerDetails(database, row);
+      }
+    });
   }
 
   /// The queued changes to send: not those held for the user.
@@ -909,6 +909,7 @@ class LocalSyncService {
         _rowTimestamp(row),
         authoritative: !hasPendingLocalChange,
       );
+      await storeServerDetails(database, row);
       seededShows++;
     }
     final prunedShows = authoritative
@@ -942,10 +943,8 @@ class LocalSyncService {
         row,
         _rowTimestamp(row),
         authoritative: authoritative && !hasPendingLocalChange,
-        // TMDB details are refreshable cache data, so the server's copy
-        // replaces the device's, as for shows.
-        takeTmdbData: !hasPendingLocalChange,
       );
+      await storeServerDetails(database, row);
       seededRecommendations++;
     }
     final prunedRecommendations = authoritative
@@ -1290,10 +1289,8 @@ class LocalSyncService {
     int createdAt, {
     bool authoritative = false,
   }) async {
-    final normalizedPayload = _normalizeShowPayload(payload);
     final existing = await database.getEntityRow(table: 'shows', id: id);
-    final incomingUpdatedAt =
-        _asInt(normalizedPayload['updatedAt']) ?? createdAt;
+    final incomingUpdatedAt = _asInt(payload['updatedAt']) ?? createdAt;
     if (!authoritative &&
         !_shouldApplyIncomingChange(
           existing: existing,
@@ -1302,56 +1299,68 @@ class LocalSyncService {
       return;
     }
     await database.upsertShow(
-      _showFromPayload(id, normalizedPayload, incomingUpdatedAt, existing),
+      _showFromPayload(
+        id,
+        await _withOwnAvailability(payload, existing),
+        incomingUpdatedAt,
+        existing,
+      ),
     );
+  }
+
+  /// [payload] with the time this device found the movie available, where
+  /// the server has none. Details this device fetched stay when the server's
+  /// are older (`storeServerDetails`), so what they showed stays too: the
+  /// next refresh would find the movie available already and not mark it NEW.
+  Future<Map<String, Object?>> _withOwnAvailability(
+    Map<String, Object?> payload,
+    Map<String, Object?>? existing,
+  ) async {
+    final tmdbId = _asInt(payload['tmdbId']);
+    if (existing == null ||
+        tmdbId == null ||
+        payload['availableSince'] != null ||
+        readMediaType(payload['mediaType']) != MediaType.movie) {
+      return payload;
+    }
+    final availableSince = _asInt(
+      _decodePayload(existing['rawJson'] as String?)?['availableSince'],
+    );
+    if (availableSince == null) return payload;
+    final title = await database.usedTitle(MediaType.movie, tmdbId);
+    return title?.fetchedAt == null
+        ? payload
+        : {...payload, 'availableSince': availableSince};
   }
 
   LocalShow _showFromPayload(
     String id,
-    Map<String, Object?> normalizedPayload,
+    Map<String, Object?> payload,
     int incomingUpdatedAt,
     Map<String, Object?>? existing,
   ) {
     return LocalShow(
       id: id,
       profileId:
-          _asString(normalizedPayload['profileId']) ??
+          _asString(payload['profileId']) ??
           _asString(existing?['profileId']) ??
           profileId,
       title:
-          _asString(normalizedPayload['title']) ??
+          _asString(payload['title']) ??
           _asString(existing?['title']) ??
           'Unknown',
       status:
-          _asString(normalizedPayload['status']) ??
+          _asString(payload['status']) ??
           _asString(existing?['status']) ??
           'watching',
-      service:
-          _asString(normalizedPayload['service']) ??
-          _asString(existing?['service']),
+      service: _asString(payload['service']) ?? _asString(existing?['service']),
       isArchived:
-          _asBool(normalizedPayload['isArchived']) ??
+          _asBool(payload['isArchived']) ??
           _asBool(existing?['isArchived']) ??
           false,
       updatedAt: incomingUpdatedAt,
-      rawJson: jsonEncode(normalizedPayload),
+      rawJson: jsonEncode(payload),
     );
-  }
-
-  Map<String, Object?> _normalizeShowPayload(Map<String, Object?> payload) {
-    final normalized = <String, Object?>{...payload};
-    final tmdbData = normalized['tmdbData'];
-    if (tmdbData is String && tmdbData.trim().isNotEmpty) {
-      try {
-        final decoded = jsonDecode(tmdbData);
-        if (decoded is Map<String, dynamic>) {
-          normalized['tmdbData'] = decoded.cast<String, Object?>();
-        }
-      } catch (_) {
-        // Leave malformed legacy payloads as-is; show metadata is optional.
-      }
-    }
-    return normalized;
   }
 
   Future<List<LocalSource>> _fetchCanonicalSources() async {
@@ -1514,32 +1523,22 @@ class LocalSyncService {
     );
   }
 
-  /// [takeTmdbData] stores the incoming TMDB details even when the rest of
-  /// the row is not newer. Incoming rows without details keep the device's.
   Future<void> _applyRecommendation(
     String id,
     Map<String, Object?> payload,
     int createdAt, {
     bool authoritative = false,
-    bool takeTmdbData = false,
   }) async {
     final existing = await database.getEntityRow(
       table: 'recommendations',
       id: id,
     );
     final incomingUpdatedAt = _asInt(payload['updatedAt']) ?? createdAt;
-    final incomingTmdbData = recommendationTmdbData(payload);
     if (!authoritative &&
         !_shouldApplyIncomingChange(
           existing: existing,
           incomingUpdatedAt: incomingUpdatedAt,
         )) {
-      if (takeTmdbData && existing != null && incomingTmdbData != null) {
-        await database.storeRecommendationTmdbData(
-          id: id,
-          tmdbData: incomingTmdbData,
-        );
-      }
       return;
     }
     await database.upsertRecommendation(
@@ -1547,22 +1546,12 @@ class LocalSyncService {
     );
   }
 
-  /// Incoming rows without TMDB details keep the device's.
   LocalRecommendation _recommendationFromPayload(
     String id,
     Map<String, Object?> payload,
     int incomingUpdatedAt,
     Map<String, Object?>? existing,
   ) {
-    final incomingTmdbData = recommendationTmdbData(payload);
-    final localTmdbData = existing == null
-        ? null
-        : LocalRecommendation.fromRow(existing).tmdbData;
-    if (incomingTmdbData != null) {
-      payload = {...payload, 'tmdbData': incomingTmdbData};
-    } else if (localTmdbData != null) {
-      payload = {...payload, 'tmdbData': localTmdbData};
-    }
     return LocalRecommendation(
       id: id,
       profileId:

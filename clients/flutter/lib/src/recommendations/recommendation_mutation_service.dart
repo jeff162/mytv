@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 
 import '../local/local_database.dart';
 import '../local/local_models.dart';
+import '../shows/fetched_titles.dart';
 import '../shows/show_payload_helper.dart';
 import '../shows/show_status.dart';
 import '../shows/title_identity.dart';
@@ -233,6 +234,16 @@ class RecommendationMutationService {
         ),
       ],
     );
+    if (tmdbBundle != null) {
+      await storeFetchedDetails(
+        database,
+        mediaType: mediaType,
+        tmdbId: tmdbBundle.tmdbId,
+        details: tmdbBundle.rawDetails,
+        posterUrl: tmdbBundle.posterUrl,
+        addedShowId: showId,
+      );
+    }
     // After the show's create, so the server has the show when its rows
     // arrive, and before the delete, which takes the recommendation's.
     await _recommenders.copy(
@@ -288,11 +299,9 @@ class RecommendationMutationService {
       (contactId: row.contactId, name: row.name),
   ];
 
-  /// Fetches and stores one recommendation's TMDB details, without changing
-  /// its `updatedAt` or queuing a sync: they are cache data, and every
-  /// device and the server keep their own. Returns false when there is
-  /// nothing to fetch or the recommendation is gone; throws when TMDB
-  /// cannot answer.
+  /// Fetches and stores one recommendation's TMDB details, for every row
+  /// with its title ([storeFetchedDetails]). Returns false when there is
+  /// nothing to fetch or the title is gone; throws when TMDB cannot answer.
   Future<bool> fillTmdbDetails(
     LocalRecommendation recommendation,
     TmdbDetailsFetcher fetchDetails,
@@ -300,13 +309,12 @@ class RecommendationMutationService {
     final raw = ShowPayloadHelper.decodeObjectMap(recommendation.rawJson);
     final tmdbId = ShowPayloadHelper.asIntValue(raw['tmdbId']);
     if (tmdbId == null) return false;
-    final details = await fetchDetails(
-      ShowPayloadHelper.mediaTypeOf(raw),
-      tmdbId,
-    );
-    return database.storeRecommendationTmdbData(
-      id: recommendation.id,
-      tmdbData: details,
+    final mediaType = ShowPayloadHelper.mediaTypeOf(raw);
+    return storeFetchedDetails(
+      database,
+      mediaType: mediaType,
+      tmdbId: tmdbId,
+      details: await fetchDetails(mediaType, tmdbId),
     );
   }
 
