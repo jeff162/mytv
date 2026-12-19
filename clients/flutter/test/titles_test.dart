@@ -3,21 +3,24 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mytv_flutter/src/local/local_database.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
+import 'package:mytv_flutter/src/local/title_freshness.dart';
 import 'package:mytv_flutter/src/shows/fetched_titles.dart';
 import 'package:mytv_flutter/src/shows/show_mutation_service.dart';
 import 'package:mytv_flutter/src/shows/show_payload_helper.dart';
 import 'package:mytv_flutter/src/shows/title_identity.dart';
+import 'package:mytv_flutter/src/sync/sync_types.dart';
 import 'package:mytv_flutter/src/tmdb/tmdb_models.dart';
 import 'package:mytv_flutter/src/tmdb/tmdb_service.dart';
 
 import 'support/test_database.dart';
 
 // What every profile on the device shares about a title. The cases are the
-// server's (`server/tests/titles.test.ts`), with the snapshot's, which only a
-// device has.
+// server's (`server/tests/titles.test.ts`), with the server's copy, which only
+// a device takes.
 void main() {
   const tv = 100;
   const film = 200;
+  const keyless = TitleHolder(watchRegion: 'US', asksTmdb: false);
   late LocalDatabase database;
 
   setUpAll(() async {
@@ -181,27 +184,69 @@ void main() {
   test('another title\'s details are not stored', () async {
     final wrong = {'id': tv + 1, 'name': 'Wrong'};
     await store(row('a1', 'a', tmdbData: wrong));
-    await storeServerDetails(database, row('a1', 'a', tmdbData: wrong));
+    await storeServerTitle(
+      database,
+      ServerTitle(
+        mediaType: MediaType.tv,
+        tmdbId: tv,
+        details: wrong,
+        fetchedAt: 5000,
+      ),
+      device: keyless,
+      profileId: 'a',
+    );
     expect((await show('a1', 'a')).title, 'Typed');
     expect((await title())!.details, isNull);
   });
 
-  test('the server\'s details replace those the device did not fetch, and '
-      'never those it did', () async {
+  test('the server\'s copy replaces an older one, and is dated as it was '
+      'there', () async {
     await store(row('a1', 'a', tmdbData: details('First')));
-    // As the server's snapshot sends them, as text.
-    Future<void> sync(String name) async {
-      final sent = row('a1', 'a', tmdbData: jsonEncode(details(name)));
-      await store(sent);
-      await storeServerDetails(database, sent);
-    }
+    Future<void> take(String name, int fetchedAt) => storeServerTitle(
+      database,
+      ServerTitle(
+        mediaType: MediaType.tv,
+        tmdbId: tv,
+        details: details(name),
+        fetchedAt: fetchedAt,
+      ),
+      device: keyless,
+      profileId: 'a',
+    );
 
-    await sync('Second');
+    await take('Second', 2000);
+    await take('Older', 1000);
     expect((await show('a1', 'a')).title, 'Second');
+    expect((await title())!.fetchedAt, 2000);
+  });
 
-    await fetched(details('Fetched here'));
-    await sync('Older');
-    expect((await show('a1', 'a')).title, 'Fetched here');
+  test('the server\'s copy marks a movie new for the device\'s other '
+      'profiles, and leaves the synced one to the server', () async {
+    for (final profileId in ['a', 'b']) {
+      await addSource(profileId, 'Netflix');
+      await store(
+        row(
+          profileId,
+          profileId,
+          mediaType: MediaType.movie,
+          tmdbId: film,
+          tmdbData: streamingOn('Max'),
+        ),
+      );
+    }
+    await storeServerTitle(
+      database,
+      ServerTitle(
+        mediaType: MediaType.movie,
+        tmdbId: film,
+        details: streamingOn('Netflix'),
+        fetchedAt: 2000,
+      ),
+      device: keyless,
+      profileId: 'a',
+    );
+    expect((await payload('a', 'a'))['availableSince'], isNull);
+    expect((await payload('b', 'b'))['availableSince'], isNotNull);
   });
 
   test('a title goes with its last row, and an answer that comes after does '

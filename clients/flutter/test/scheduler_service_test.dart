@@ -16,42 +16,21 @@ void main() {
     () async {
       final scheduler = SchedulerService(database: database);
       final lastRun = DateTime(2026, 11, 2, 8);
-      // A device that stored the TMDB refresh when it ran every 6 hours.
       await scheduler.saveTasks([
         ScheduledTask(
-          id: 'tmdb-refresh:a',
+          id: 'sync',
           interval: const Duration(hours: 6),
           lastRunAt: lastRun,
         ),
       ]);
 
       await scheduler.ensureStandardTasks();
-      await scheduler.checkDueAndReturn(profileId: 'a');
 
       final tasks = await scheduler.loadTasks();
-      final refresh = tasks.singleWhere((t) => t.id == 'tmdb-refresh:a');
-      expect(refresh.interval, const Duration(hours: 24));
-      expect(refresh.lastRunAt, lastRun);
+      final sync = tasks.singleWhere((t) => t.id == 'sync');
+      expect(sync.interval, const Duration(minutes: 30));
+      expect(sync.lastRunAt, lastRun);
       expect(tasks.map((t) => t.id), containsAll(['sync', 'date-rollover']));
     },
   );
-
-  test('each profile has its own TMDB refresh, due once a day', () async {
-    final scheduler = SchedulerService(database: database);
-    await scheduler.saveTasks([]);
-    // Stored before the refresh was kept per profile.
-    await scheduler.ensureTask('tmdb-refresh', const Duration(hours: 24));
-    Future<List<String>> due(String? profileId) async => [
-      for (final task in await scheduler.checkDueAndReturn(
-        profileId: profileId,
-      ))
-        if (task.kind == SchedulerService.tmdbRefreshKind) task.id,
-    ];
-
-    expect(await due(null), isEmpty);
-    expect(await due('a'), ['tmdb-refresh:a']);
-    await scheduler.markTaskComplete('tmdb-refresh:a');
-    expect(await due('a'), isEmpty);
-    expect(await due('b'), ['tmdb-refresh:b']);
-  });
 }

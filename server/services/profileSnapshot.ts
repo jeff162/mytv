@@ -5,43 +5,29 @@
 
 // A profile's current rows, as the web app's list routes and a device's
 // sync snapshot (`GET /api/sync/snapshot`) return them. One reader for
-// both, so a device that joins gets exactly what the routes it reads on
-// every sync return.
+// both, so a device gets what the web shows; only the titles' details are
+// left out of a snapshot, since they sync on their own (titleSync.ts).
 
 import { db } from "../db";
 import type { RecommendationRow, ShowRow, SourceRow } from "../db/types";
 import { getSourceScopeId } from "../sourceScope";
-import { RECOMMENDATION_SELECT, SHOW_SELECT } from "../titles";
+import { RECOMMENDATION_SELECT, SHOW_SELECT, withoutTitleFields } from "../titles";
 import { recommendationPayload } from "./recommendationDetails";
 
-export function listShows(profileId: string | undefined): unknown[] {
+export function listShows(profileId: string | undefined): ShowRow[] {
   return db
     .prepare(`${SHOW_SELECT} WHERE shows.profileId = ? ORDER BY shows.updatedAt DESC`)
-    .all(profileId);
+    .all(profileId) as ShowRow[];
 }
 
-/**
- * A show row as a sync operation and a push's answer carry it: its flags as
- * booleans and its TMDB details parsed.
- */
+/** A show row as a sync operation carries it: its flags as booleans. */
 export function showSyncPayload(row: ShowRow): Record<string, unknown> {
   return {
-    ...row,
+    ...withoutTitleFields(row),
     isArchived: row.isArchived === 1,
     suggestToOthers: row.suggestToOthers === 1,
     watchingSpecials: row.watchingSpecials === 1,
-    tmdbData: parseJsonText(row.tmdbData),
   };
-}
-
-// Details that do not parse are passed on as the text they are.
-function parseJsonText(value: string | null): unknown {
-  if (!value) return null;
-  try {
-    return JSON.parse(value);
-  } catch {
-    return value;
-  }
 }
 
 /** The profile's sources: the household list while the profile uses it. */

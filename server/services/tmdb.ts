@@ -5,9 +5,9 @@
 
 // Thin wrapper over the TMDB REST API, and the only code that calls
 // `api.themoviedb.org`. It returns `null` rather than throwing on a
-// non-OK response, so each caller chooses between skipping the row
-// (`/api/shows/refresh` iterates many) and answering with the error
-// (`/api/search` returns one).
+// non-OK response, for a caller that answers one request with the error
+// (`/api/search`). A refresh of many titles passes `stopWhenFailing`, which
+// throws when TMDB would refuse the rest as well.
 //
 // `tmdbApiKey()` is exposed so route handlers can quickly check
 // whether TMDB is configured without re-reading `process.env`
@@ -44,20 +44,55 @@ export function tmdbPosterProxyUrl(
 // holds the key. `pathAndQuery` is the address after TMDB_BASE, without the
 // key. Null when no key is set, or on any failure.
 async function fetchTmdb<T = any>(pathAndQuery: string): Promise<T | null> {
-  const key = tmdbApiKey();
-  if (!key) return null;
-  const separator = pathAndQuery.includes("?") ? "&" : "?";
   try {
-    const res = await fetch(
-      `${TMDB_BASE}${pathAndQuery}${separator}api_key=${encodeURIComponent(key)}`,
-    );
-    if (!res.ok) return null;
-    return (await res.json()) as T;
+    return await requestTmdb<T>(pathAndQuery);
   } catch (e) {
-    console.error(`TMDB fetch failed for ${pathAndQuery}:`, e);
+    if (!(e instanceof TmdbFailure && e.status != null)) {
+      console.error(`TMDB fetch failed for ${pathAndQuery}:`, e);
+    }
     return null;
   }
 }
+
+/** TMDB did not answer a request; [status] is its HTTP status when it refused. */
+export class TmdbFailure extends Error {
+  constructor(
+    message: string,
+    readonly status?: number,
+  ) {
+    super(message);
+    this.name = "TmdbFailure";
+  }
+}
+
+async function requestTmdb<T = any>(pathAndQuery: string): Promise<T | null> {
+  const key = tmdbApiKey();
+  if (!key) return null;
+  const separator = pathAndQuery.includes("?") ? "&" : "?";
+  const res = await fetch(
+    `${TMDB_BASE}${pathAndQuery}${separator}api_key=${encodeURIComponent(key)}`,
+  );
+  if (!res.ok) throw new TmdbFailure(`TMDB answered ${res.status}`, res.status);
+  return (await res.json()) as T;
+}
+
+// For a refresh of many titles. Null when TMDB answered about this one
+// title, as with an id it no longer knows, so the refresh goes on to the
+// next. A rate limit, a refused key, TMDB failing or no connection would
+// fail every title the same way, so it throws. Flutter's
+// `TmdbServiceException.affectsOnlyThisTitle` has the same rule.
+async function stopWhenFailing<T = any>(pathAndQuery: string): Promise<T | null> {
+  try {
+    return await requestTmdb<T>(pathAndQuery);
+  } catch (e) {
+    const status = e instanceof TmdbFailure ? e.status : undefined;
+    if (status != null && status !== 401 && status !== 429 && status < 500) return null;
+    if (e instanceof TmdbFailure) throw e;
+    throw new TmdbFailure(`TMDB could not be reached: ${e instanceof Error ? e.message : e}`);
+  }
+}
+
+type TmdbRequest = typeof fetchTmdb;
 
 // Just the `/tv/:id` response, one request, without providers or the
 // per-season episode dates `fetchShowDetailsWithProviders` adds. Enough
@@ -68,17 +103,18 @@ export async function fetchBasicShowDetails(tmdbId: number): Promise<any | null>
 
 async function enrichShowDetailsWithEpisodeDates(
   details: any | null,
-  currentSeason?: number | null,
+  currentSeasons: number[],
+  request: TmdbRequest,
 ): Promise<any | null> {
   if (!details || !Array.isArray(details.seasons)) return details;
 
-  const seasonNumbers = episodeDateSeasonTargets(details, currentSeason);
+  const seasonNumbers = episodeDateSeasonTargets(details, currentSeasons);
   if (seasonNumbers.length === 0) return details;
 
   const seasonDetails = await Promise.all(
     seasonNumbers.map(async (seasonNumber) => ({
       seasonNumber,
-      details: await fetchSeasonDetails(details.id, seasonNumber),
+      details: await fetchSeasonDetails(details.id, seasonNumber, request),
     })),
   );
   const episodesBySeason = new Map<number, any[]>();
@@ -107,15 +143,21 @@ async function enrichShowDetailsWithEpisodeDates(
   };
 }
 
-function episodeDateSeasonTargets(details: any, currentSeason?: number | null): number[] {
+// The seasons a show's details carry episode dates for: the one each viewer is
+// on and the next, then those airing around now. [currentSeasons] are the
+// viewers', each profile that has the show being one.
+function episodeDateSeasonTargets(details: any, currentSeasons: number[]): number[] {
   const targets = new Set<number>();
   const add = (value: unknown) => {
     const number = typeof value === "number" ? value : Number(value);
     if (Number.isFinite(number) && number > 0) targets.add(number);
   };
 
-  add(currentSeason);
-  if (currentSeason != null) add(currentSeason + 1);
+  for (const season of currentSeasons) {
+    add(season);
+    add(season + 1);
+  }
+  const most = 2 * Math.max(currentSeasons.length, 1) + 2;
   add(details.last_episode_to_air?.season_number);
   add(details.next_episode_to_air?.season_number);
 
@@ -140,7 +182,20 @@ function episodeDateSeasonTargets(details: any, currentSeason?: number | null): 
   // newest, needs all their dates (src/lib/utils.ts). One more request, which
   // takes no regular season's place.
   const hasSpecials = seasons.some((season: any) => season.season_number === 0);
-  return [...[...targets].slice(0, 4), ...(hasSpecials ? [0] : [])];
+  return [...[...targets].slice(0, most), ...(hasSpecials ? [0] : [])];
+}
+
+/**
+ * Whether stored [details] list a season they would be fetched with the
+ * episodes of and lack them, as when they were fetched for a recommendation,
+ * or before a viewer reached that season.
+ */
+export function lacksEpisodeDates(details: any, currentSeasons: number[]): boolean {
+  if (!Array.isArray(details?.seasons)) return false;
+  const wanted = new Set(episodeDateSeasonTargets(details, currentSeasons));
+  return details.seasons.some(
+    (season: any) => wanted.has(season?.season_number) && !Array.isArray(season.episodes),
+  );
 }
 
 function pickFirstProvider(providers: any[] | undefined): string | null {
@@ -177,15 +232,14 @@ export function getSuggestedService(
 export async function fetchShowDetailsWithProviders(
   tmdbId: number | string,
   region = tmdbWatchRegion(),
-  currentSeason?: number | null,
+  currentSeasons: number[] = [],
+  request: TmdbRequest = fetchTmdb,
 ): Promise<any | null> {
   // Providers come appended to the details: one request, not two.
-  const response = await fetchTmdb(
-    `/tv/${tmdbId}?language=en-US&append_to_response=watch/providers`,
-  );
+  const response = await request(`/tv/${tmdbId}?language=en-US&append_to_response=watch/providers`);
   if (!response) return null;
   const { "watch/providers": watchProviders, ...details } = response;
-  const enrichedDetails = await enrichShowDetailsWithEpisodeDates(details, currentSeason);
+  const enrichedDetails = await enrichShowDetailsWithEpisodeDates(details, currentSeasons, request);
 
   const regionalProviders = watchProviders?.results?.[region] ?? null;
   const service = getSuggestedService(enrichedDetails, watchProviders, region);
@@ -198,8 +252,12 @@ export async function fetchShowDetailsWithProviders(
   };
 }
 
-export async function fetchSeasonDetails(tmdbId: number, season: number): Promise<any | null> {
-  return fetchTmdb(`/tv/${tmdbId}/season/${season}?language=en-US`);
+export async function fetchSeasonDetails(
+  tmdbId: number,
+  season: number,
+  request: TmdbRequest = fetchTmdb,
+): Promise<any | null> {
+  return request(`/tv/${tmdbId}/season/${season}?language=en-US`);
 }
 
 // TV and movies in one list, as TMDB ranks them. `/search/multi` also
@@ -246,8 +304,9 @@ export function readSearchSuggestions(payload: any): TmdbSearchSuggestion[] {
 export async function fetchMovieDetailsWithProviders(
   tmdbId: number | string,
   region = tmdbWatchRegion(),
+  request: TmdbRequest = fetchTmdb,
 ): Promise<any | null> {
-  const response = await fetchTmdb(
+  const response = await request(
     `/movie/${tmdbId}?language=en-US&append_to_response=release_dates,watch/providers`,
   );
   return response ? movieDetailsAsStored(response, region) : null;
@@ -286,11 +345,26 @@ function withRegionalReleaseDates(details: any, region: string): any {
 export function fetchTitleDetailsWithProviders(
   mediaType: MediaType,
   tmdbId: number | string,
-  currentSeason?: number | null,
 ): Promise<any | null> {
   return mediaType === "movie"
     ? fetchMovieDetailsWithProviders(tmdbId)
-    : fetchShowDetailsWithProviders(tmdbId, undefined, currentSeason);
+    : fetchShowDetailsWithProviders(tmdbId);
+}
+
+/**
+ * A title's details for a refresh, which stops when this throws
+ * (`stopWhenFailing`). Null when TMDB does not know the title.
+ * [currentSeasons] are its viewers' positions, or null when it is only
+ * recommended, whose cards show no episodes.
+ */
+export function fetchTitleForRefresh(
+  mediaType: MediaType,
+  tmdbId: number,
+  currentSeasons: number[] | null,
+): Promise<any | null> {
+  return mediaType === "movie" || currentSeasons === null
+    ? fetchRecommendationDetails(mediaType, tmdbId, undefined, stopWhenFailing)
+    : fetchShowDetailsWithProviders(tmdbId, undefined, currentSeasons, stopWhenFailing);
 }
 
 // A title's details in one request, as a recommendation stores them: a
@@ -302,11 +376,10 @@ export async function fetchRecommendationDetails(
   mediaType: MediaType,
   tmdbId: number | string,
   region = tmdbWatchRegion(),
+  request: TmdbRequest = fetchTmdb,
 ): Promise<any | null> {
-  if (mediaType === "movie") return fetchMovieDetailsWithProviders(tmdbId, region);
-  const response = await fetchTmdb(
-    `/tv/${tmdbId}?language=en-US&append_to_response=watch/providers`,
-  );
+  if (mediaType === "movie") return fetchMovieDetailsWithProviders(tmdbId, region, request);
+  const response = await request(`/tv/${tmdbId}?language=en-US&append_to_response=watch/providers`);
   if (!response) return null;
   const { "watch/providers": watchProviders, ...details } = response;
   return {

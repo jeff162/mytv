@@ -37,7 +37,7 @@ export const BASELINE_SCHEMA_VERSION = 47;
  * bump the version in `shared/protocol.json` (see `src/lib/protocol.ts`)
  * and convert the sync log here along with the rows.
  */
-export const LATEST_SCHEMA_VERSION = 50;
+export const LATEST_SCHEMA_VERSION = 51;
 
 /**
  * Instants are stored as INTEGER UTC epoch milliseconds (see
@@ -624,6 +624,19 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
           AND field IN (${[...columns, "tmdbData"].map((field) => `'${field}'`).join(", ")})
       `);
       createTitleTriggers(db);
+    },
+
+    // Titles sync on their own (ADR-027), so the sync log stops carrying
+    // their details. They were most of its size.
+    51: (db) => {
+      db.exec(`
+        UPDATE sync_operations
+        SET payload = json_remove(
+          payload, '$.posterUrl', '$.nextEpisodeReleaseDate', '$.lastAiredDate',
+          '$.totalSeasons', '$.totalEpisodes', '$.tmdbData'
+        )
+        WHERE entityType IN ('show', 'recommendation') AND json_valid(payload)
+      `);
     },
   };
 

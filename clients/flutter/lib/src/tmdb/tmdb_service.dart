@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Jeffrey Orlin
 
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:http/http.dart' as http;
 
@@ -74,7 +75,9 @@ class TmdbService {
     return value;
   }
 
-  Future<String> _watchRegion() async {
+  /// The country whose streaming services and release dates this device asks
+  /// TMDB for.
+  Future<String> watchRegion() async {
     final persisted = (await _database.getSetting(
       'tmdb.watchRegion',
     ))?.trim().toUpperCase();
@@ -167,7 +170,7 @@ class TmdbService {
     if (mediaType == MediaType.movie) {
       return (await fetchMovieBundle(tmdbId)).rawDetails;
     }
-    final region = await _watchRegion();
+    final region = await watchRegion();
     final details = await _getJson(
       '/tv/$tmdbId',
       queryParameters: {
@@ -187,13 +190,35 @@ class TmdbService {
   }
 
   /// A title's details with its providers, as a show stores them.
-  Future<TmdbShowBundle> fetchTitleBundle(
-    MediaType mediaType,
-    int tmdbId, {
-    int? currentSeason,
-  }) => mediaType == MediaType.movie
+  Future<TmdbShowBundle> fetchTitleBundle(MediaType mediaType, int tmdbId) =>
+      mediaType == MediaType.movie
       ? fetchMovieBundle(tmdbId)
-      : fetchShowBundle(tmdbId, currentSeason: currentSeason);
+      : fetchShowBundle(tmdbId);
+
+  /// A title's details for a refresh of many. [currentSeasons] are its
+  /// viewers' positions, or null when it is only recommended, whose cards
+  /// show no episodes. A season TMDB is too busy for fails the title, so it
+  /// is not stored as fetched without its dates.
+  Future<TmdbShowBundle> fetchTitleForRefresh(
+    MediaType mediaType,
+    int tmdbId,
+    List<int>? currentSeasons,
+  ) async {
+    if (mediaType == MediaType.movie) return fetchMovieBundle(tmdbId);
+    if (currentSeasons != null) {
+      return fetchShowBundle(
+        tmdbId,
+        currentSeasons: currentSeasons,
+        stopWhenFailing: true,
+      );
+    }
+    final details = await fetchTitleDetails(mediaType, tmdbId);
+    return TmdbShowBundle(
+      tmdbId: tmdbId,
+      rawDetails: details,
+      posterUrl: posterUrlForPath(details['poster_path']?.toString()),
+    );
+  }
 
   /// A movie's details and providers in one request, stored as
   /// [movieDetailsAsStored] shapes them.
@@ -210,7 +235,7 @@ class TmdbService {
     final posterPath = response['poster_path']?.toString();
     return TmdbShowBundle(
       tmdbId: tmdbId,
-      rawDetails: movieDetailsAsStored(response, await _watchRegion()),
+      rawDetails: movieDetailsAsStored(response, await watchRegion()),
       posterUrl: posterUrlForPath(posterPath),
     );
   }
@@ -260,12 +285,16 @@ class TmdbService {
     };
   }
 
+  /// [currentSeasons] are its viewers' positions, each profile that has the
+  /// show being one. A season that cannot be read is left without its dates,
+  /// unless [stopWhenFailing] and TMDB would fail every title the same way.
   Future<TmdbShowBundle> fetchShowBundle(
     int tmdbId, {
-    int? currentSeason,
+    List<int> currentSeasons = const [],
+    bool stopWhenFailing = false,
   }) async {
     final apiKey = await _requireApiKey();
-    final watchRegion = await _watchRegion();
+    final region = await watchRegion();
     // Providers come appended to the details: one request, not two.
     final details = await _getJson(
       '/tv/$tmdbId',
@@ -279,22 +308,19 @@ class TmdbService {
     final providers = providersValue is Map<String, dynamic>
         ? providersValue
         : <String, dynamic>{};
-    final suggestedService = _getSuggestedService(
-      details,
-      providers,
-      watchRegion,
-    );
+    final suggestedService = _getSuggestedService(details, providers, region);
     final posterPath = details['poster_path']?.toString();
 
     final rawDetails = await _withEpisodeDates(
       Map<String, Object?>.from(details),
-      currentSeason: currentSeason,
+      currentSeasons,
+      stopWhenFailing: stopWhenFailing,
     );
     rawDetails['service'] = suggestedService;
-    rawDetails['watch_region'] = watchRegion;
+    rawDetails['watch_region'] = region;
     rawDetails['watch_providers'] = _extractRegionalProviders(
       providers,
-      watchRegion,
+      region,
     );
 
     return TmdbShowBundle(
@@ -330,8 +356,9 @@ class TmdbService {
   }
 
   Future<Map<String, Object?>> _withEpisodeDates(
-    Map<String, Object?> details, {
-    int? currentSeason,
+    Map<String, Object?> details,
+    List<int> currentSeasons, {
+    required bool stopWhenFailing,
   }) async {
     final tmdbId = (details['id'] as num?)?.toInt();
     final seasonsValue = details['seasons'];
@@ -339,7 +366,7 @@ class TmdbService {
       return details;
     }
 
-    final targets = _episodeDateSeasonTargets(details, currentSeason);
+    final targets = _episodeDateSeasonTargets(details, currentSeasons);
     if (targets.isEmpty) return details;
 
     final episodesBySeason = <int, List<Map<String, Object?>>>{};
@@ -349,8 +376,12 @@ class TmdbService {
           tmdbId,
           seasonNumber,
         );
-      } catch (_) {
+      } catch (error) {
         // Missing season details should not prevent the show itself from saving.
+        if (stopWhenFailing &&
+            !TmdbServiceException.affectsOnlyThisTitle(error)) {
+          rethrow;
+        }
       }
     }
 
@@ -366,9 +397,29 @@ class TmdbService {
     return details;
   }
 
-  List<int> _episodeDateSeasonTargets(
+  /// Whether stored [details] list a season they would be fetched with the
+  /// episodes of and lack them, as when they were fetched for a
+  /// recommendation, or before a viewer reached that season.
+  static bool lacksEpisodeDates(
+    Map<String, Object?>? details,
+    List<int> currentSeasons,
+  ) {
+    final seasons = details?['seasons'];
+    if (details == null || seasons is! List<dynamic>) return false;
+    final wanted = _episodeDateSeasonTargets(details, currentSeasons);
+    return seasons.whereType<Map<dynamic, dynamic>>().any(
+      (season) =>
+          wanted.contains((season['season_number'] as num?)?.toInt()) &&
+          season['episodes'] is! List<dynamic>,
+    );
+  }
+
+  /// The seasons a show's details carry episode dates for, as the server's
+  /// `episodeDateSeasonTargets` picks them: the one each viewer is on and the
+  /// next, then those airing around now.
+  static List<int> _episodeDateSeasonTargets(
     Map<String, Object?> details,
-    int? currentSeason,
+    List<int> currentSeasons,
   ) {
     final targets = <int>{};
     void add(Object? value) {
@@ -376,8 +427,11 @@ class TmdbService {
       if (number != null && number > 0) targets.add(number);
     }
 
-    add(currentSeason);
-    if (currentSeason != null) add(currentSeason + 1);
+    for (final season in currentSeasons) {
+      add(season);
+      add(season + 1);
+    }
+    final most = 2 * math.max<int>(currentSeasons.length, 1) + 2;
     add((details['last_episode_to_air'] as Map?)?['season_number']);
     add((details['next_episode_to_air'] as Map?)?['season_number']);
 
@@ -428,7 +482,7 @@ class TmdbService {
         seasonsValue.whereType<Map>().any(
           (season) => ((season['season_number']) as num?)?.toInt() == 0,
         );
-    return [...targets.take(4), if (hasSpecials) 0];
+    return [...targets.take(most), if (hasSpecials) 0];
   }
 
   String? posterUrlForPath(String? posterPath, {String size = 'w500'}) {

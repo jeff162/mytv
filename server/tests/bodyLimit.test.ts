@@ -38,7 +38,12 @@ test("only backup import and bulk sync take bodies over 1 MB", async () => {
     const { port } = server.address() as import("node:net").AddressInfo;
     const baseUrl = `http://127.0.0.1:${port}`;
     const twoMegabytes = 2 * 1024 * 1024;
-    for (const route of ["/api/import", "/api/sync/push", "/api/sync/profiles"]) {
+    for (const route of [
+      "/api/import",
+      "/api/sync/push",
+      "/api/sync/profiles",
+      "/api/sync/titles",
+    ]) {
       assert.equal(await statusFor(baseUrl, "POST", route, twoMegabytes), 409, route);
     }
     for (const [method, route] of [

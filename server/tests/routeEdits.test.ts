@@ -39,6 +39,12 @@ test.beforeEach(() => {
   delete process.env.MYTV_SYNC_DEVICE_ACTIVE_DAYS;
 });
 
+/** Refreshes as opening the app a day later does. */
+function refreshAgedTitles(baseUrl: string): Promise<Response> {
+  db.prepare("UPDATE titles SET fetchedAt = fetchedAt - 24 * 60 * 60 * 1000").run();
+  return fetch(`${baseUrl}/api/shows/refresh`, { method: "POST" });
+}
+
 test("web show updates are recorded for device sync pulls", async () => {
   const { server, baseUrl } = await startApp([showsRoutes, syncRoutes]);
   try {
@@ -86,7 +92,7 @@ test("web show updates are recorded for device sync pulls", async () => {
     assert.equal(payload.currentEpisode, 8);
     assert.equal(payload.status, "completed");
     assert.equal(payload.isArchived, true);
-    assert.deepEqual(payload.tmdbData, { id: 108545, name: "3 Body Problem" });
+    assert.ok(!("tmdbData" in payload), "titles sync on their own");
 
     const pullResponse = await fetch(`${baseUrl}/api/sync/pull?deviceId=phone-1&since=0`);
     assert.equal(pullResponse.status, 200);
@@ -2271,14 +2277,14 @@ test("accepting a TV recommendation stores its providers, and a refresh takes TM
 
     name = "Slow Horses (Renamed)";
     const updatedAt = stored().updatedAt;
-    const refreshed = await fetch(`${baseUrl}/api/shows/refresh`, { method: "POST" });
+    const refreshed = await refreshAgedTitles(baseUrl);
     assert.equal(refreshed.status, 200);
     assert.equal(stored().title, "Slow Horses (Renamed)");
     assert.equal(stored().updatedAt, updatedAt, "cache data must not win last-write-wins");
 
     // A blank TMDB name keeps the title.
     name = "  ";
-    await fetch(`${baseUrl}/api/shows/refresh`, { method: "POST" });
+    await refreshAgedTitles(baseUrl);
     assert.equal(stored().title, "Slow Horses (Renamed)");
   } finally {
     globalThis.fetch = realFetch;
@@ -2333,16 +2339,16 @@ test("a refresh records when a movie becomes available on a source, and clears i
     );
 
     const before = Date.now();
-    assert.equal((await fetch(`${baseUrl}/api/shows/refresh`, { method: "POST" })).status, 200);
+    assert.equal((await refreshAgedTitles(baseUrl)).status, 200);
     const since = stored("movie-arriving");
     assert.ok(since != null && since >= before, "a movie that just arrived is marked new");
     assert.equal(stored("movie-already-there"), null, "one already available is not");
 
-    assert.equal((await fetch(`${baseUrl}/api/shows/refresh`, { method: "POST" })).status, 200);
+    assert.equal((await refreshAgedTitles(baseUrl)).status, 200);
     assert.equal(stored("movie-arriving"), since, "staying available keeps the date");
 
     providers = { rent: [{ provider_name: "Apple TV" }] };
-    assert.equal((await fetch(`${baseUrl}/api/shows/refresh`, { method: "POST" })).status, 200);
+    assert.equal((await refreshAgedTitles(baseUrl)).status, 200);
     assert.equal(stored("movie-arriving"), null, "leaving available clears it");
   } finally {
     globalThis.fetch = realFetch;
@@ -2399,11 +2405,8 @@ test("recommendation TMDB details are stored and refreshed without touching upda
     assert.equal(list[0].tmdbData?.number_of_seasons, 2, "served parsed, like show tmdbData");
 
     voteAverage = 9.1;
-    const refreshed = await fetch(`${baseUrl}/api/shows/refresh`, { method: "POST" });
-    assert.equal(
-      ((await refreshed.json()) as { updatedRecommendations: number }).updatedRecommendations,
-      1,
-    );
+    const refreshed = await refreshAgedTitles(baseUrl);
+    assert.equal(((await refreshed.json()) as { updatedCount: number }).updatedCount, 1);
     assert.equal(JSON.parse(stored().tmdbData!).vote_average, 9.1);
     assert.equal(stored().updatedAt, 1000);
 
@@ -2416,7 +2419,7 @@ test("recommendation TMDB details are stored and refreshed without touching upda
     const logged = db.prepare("SELECT COUNT(*) AS count FROM sync_operations").get() as {
       count: number;
     };
-    assert.equal(logged.count, 0, "devices refresh their own copy");
+    assert.equal(logged.count, 0, "devices get it when they sync titles");
   } finally {
     globalThis.fetch = realFetch;
     if (previousKey === undefined) delete process.env.TMDB_API_KEY;

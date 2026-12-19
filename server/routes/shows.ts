@@ -9,9 +9,8 @@ import { db } from "../db";
 import { authMiddleware, type AuthedRequest } from "../auth";
 import { buildUpdateClause, SHOW_UPDATABLE_COLUMNS, sqlExpression } from "../updateClause";
 import { cleanupCachedImage } from "../imageCache";
-import { refreshRecommendationDetails } from "../services/recommendationDetails";
-import { storeFetchedDetails } from "../services/fetchedTitles";
-import { fetchTitleDetailsWithProviders, tmdbApiKey } from "../services/tmdb";
+import { refreshTitles } from "../services/titleRefresh";
+import { TmdbFailure, tmdbApiKey } from "../services/tmdb";
 import { recordServerSyncOperation } from "../services/syncLog";
 import {
   hasMarkedShow,
@@ -27,7 +26,7 @@ import {
   recordFieldEdits,
   requestEditTime,
 } from "../services/fieldEdits";
-import type { ShowRow, StoredShowRow } from "../db/types";
+import type { ShowRow } from "../db/types";
 import { specialsWatched, type EpisodeMark } from "../../src/lib/episodeMarks";
 import { findInvalidTimestampField } from "../timestamps";
 import { insertShow } from "../rowInserts";
@@ -46,45 +45,20 @@ import { readMediaType } from "../../src/lib/titleIdentity";
 
 const router = apiRouter();
 
-// Re-fetch TMDB metadata for every show, movie and recommendation in the
-// active profile. What is stored, and for whom, is in
-// services/fetchedTitles.ts. The show's service is left alone: it is the
+// Fetches the profile's titles that are out of date from TMDB, or with
+// `all`, as Settings' Refresh sends, every one not just fetched
+// (services/titleRefresh.ts). A show's service is left alone: it is the
 // user's choice, and TMDB's top provider may not be one of their sources.
-// Iterates serially — TMDB rate-limits aggressively, and serial requests keep
-// us under their per-second cap without bookkeeping.
 router.post("/api/shows/refresh", authMiddleware, async (req: AuthedRequest, res) => {
   if (!tmdbApiKey()) return res.status(400).json({ error: "TMDB API Key not configured" });
-
-  const shows = db
-    .prepare(
-      "SELECT mediaType, tmdbId, title, currentSeason FROM shows WHERE profileId = ? AND tmdbId IS NOT NULL",
-    )
-    .all(req.profileId) as Pick<
-    StoredShowRow,
-    "mediaType" | "tmdbId" | "title" | "currentSeason"
-  >[];
-
-  let updatedCount = 0;
-  for (const show of shows) {
-    if (show.tmdbId == null) continue; // SQL filter already handles this; the guard narrows TS.
-    try {
-      const details = await fetchTitleDetailsWithProviders(
-        show.mediaType,
-        show.tmdbId,
-        show.currentSeason,
-      );
-      if (!details) continue;
-      storeFetchedDetails(show.mediaType, show.tmdbId, details);
-      updatedCount++;
-    } catch (e) {
-      console.error(`Failed to refresh show ${show.title}:`, e);
-    }
+  try {
+    const updatedCount = await refreshTitles(req.profileId!, { all: req.body?.all === true });
+    res.json({ success: true, updatedCount });
+  } catch (e) {
+    if (!(e instanceof TmdbFailure)) throw e;
+    console.warn(`[tmdb] Refresh stopped: ${e.message}`);
+    res.status(502).json({ error: "TMDB isn't answering. Try again later." });
   }
-
-  // Recommendations keep TMDB details too, for their cards' details line.
-  const updatedRecommendations = await refreshRecommendationDetails(req.profileId!);
-
-  res.json({ success: true, updatedCount, updatedRecommendations });
 });
 
 router.get("/api/shows", authMiddleware, (req: AuthedRequest, res) => {
@@ -92,7 +66,7 @@ router.get("/api/shows", authMiddleware, (req: AuthedRequest, res) => {
   for (const mark of listEpisodeMarks(req.profileId)) {
     marks.set(mark.showId, [...(marks.get(mark.showId) ?? []), mark]);
   }
-  const shows = listShows(req.profileId) as ShowRow[];
+  const shows = listShows(req.profileId);
   res.json(
     shows.map((show) => (marks.has(show.id) ? { ...show, marks: marks.get(show.id) } : show)),
   );

@@ -15,8 +15,6 @@ class TaskErrorPolicy {
     switch (taskKind) {
       case 'sync':
         return const Duration(minutes: 5);
-      case 'tmdb-refresh':
-        return const Duration(minutes: 15);
       default:
         return const Duration(minutes: 5);
     }

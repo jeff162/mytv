@@ -14,12 +14,9 @@ import type { RecommendationRow, ShowRow } from "../db/types";
 import { recordServerSyncOperation } from "../services/syncLog";
 import { recommendersOf, recordRecommender } from "../services/recommenders";
 import { listRecommendations, showSyncPayload } from "../services/profileSnapshot";
-import {
-  fillRecommendationDetails,
-  recommendationPayload,
-} from "../services/recommendationDetails";
+import { fillRecommendationDetails } from "../services/recommendationDetails";
 import { insertRecommendation, insertShow } from "../rowInserts";
-import { RECOMMENDATION_SELECT, SHOW_SELECT } from "../titles";
+import { RECOMMENDATION_SELECT, SHOW_SELECT, withoutTitleFields } from "../titles";
 import { readMediaType } from "../../src/lib/titleIdentity";
 
 const router = apiRouter();
@@ -68,7 +65,7 @@ router.post("/api/recommendations", authMiddleware, (req: AuthedRequest, res) =>
       entityType: "recommendation",
       entityId: id,
       action: "create",
-      payload: recommendationSyncPayload(row),
+      payload: withoutTitleFields(row),
       createdAt: row.updatedAt,
       requestMethod: req.method,
       requestUrl: req.originalUrl,
@@ -220,8 +217,4 @@ function selectRecommendationForSync(id: string, profileId: string): Recommendat
       )
       .get(id, profileId) as RecommendationRow | undefined) ?? null
   );
-}
-
-function recommendationSyncPayload(row: RecommendationRow): Record<string, unknown> {
-  return recommendationPayload(row);
 }

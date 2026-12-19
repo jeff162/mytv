@@ -13,12 +13,11 @@
 import crypto from "crypto";
 import { db } from "../db";
 import type { RecommendationRow, ShowRow } from "../db/types";
-import { recommendationPayload } from "./recommendationDetails";
 import { recordRecommender } from "./recommenders";
 import type { ShareBundleData } from "./share";
 import { recordServerSyncOperation } from "./syncLog";
 import { insertRecommendation } from "../rowInserts";
-import { RECOMMENDATION_SELECT } from "../titles";
+import { RECOMMENDATION_SELECT, withoutTitleFields } from "../titles";
 import { readPosterUrl } from "../../src/lib/posterUrl";
 import { readMediaType, type MediaType } from "../../src/lib/titleIdentity";
 
@@ -205,7 +204,7 @@ export function importIncomingShows(input: ImportIncomingShowsInput): number {
     });
     const row = db.prepare(`${RECOMMENDATION_SELECT} WHERE recommendations.id = ?`).get(recId) as
       RecommendationRow | undefined;
-    if (row) logCreate("recommendation", recId, recommendationPayload(row));
+    if (row) logCreate("recommendation", recId, withoutTitleFields(row));
     // After the recommendation's own create, so a device pulls the parent
     // first.
     recordSender("recommendation", recId);

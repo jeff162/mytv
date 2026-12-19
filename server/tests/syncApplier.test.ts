@@ -23,7 +23,7 @@ test.beforeEach(() => {
   );
 });
 
-test("applies show updates with JSON and boolean payload values", () => {
+test("applies show updates with boolean payload values", () => {
   insertShowRow({
     id: "show-1",
     profileId: "profile-1",
@@ -49,11 +49,6 @@ test("applies show updates with JSON and boolean payload values", () => {
         id: "show-1",
         profileId: "profile-1",
         title: "Updated title",
-        tmdbData: {
-          id: 101,
-          name: "Updated title",
-          seasons: [{ season_number: 1, episode_count: 8 }],
-        },
         isArchived: true,
         updatedAt: 1782043200000,
       },
@@ -72,12 +67,6 @@ test("applies show updates with JSON and boolean payload values", () => {
   assert.equal(row?.title, "Updated title");
   assert.equal(row?.isArchived, 1);
   assert.equal(row?.updatedAt, 1782043200000);
-  assert.equal(typeof row?.tmdbData, "string");
-  assert.deepEqual(JSON.parse(row?.tmdbData as string), {
-    id: 101,
-    name: "Updated title",
-    seasons: [{ season_number: 1, episode_count: 8 }],
-  });
 });
 
 test("skips stale show progress version updates that do not move ahead", () => {
@@ -672,7 +661,6 @@ test("applies newer recommendation updates with editable fields", () => {
     service: "Original service",
     mediaType: "tv",
     tmdbId: 101,
-    posterUrl: "/poster-old.jpg",
     createdAt: 1782036000000,
     updatedAt: 1782036000000,
   });
@@ -694,7 +682,6 @@ test("applies newer recommendation updates with editable fields", () => {
         notes: "Updated notes",
         service: "Updated service",
         tmdbId: 202,
-        posterUrl: "/poster-new.jpg",
         updatedAt: 1782043200000,
       },
       createdAt: 1782043200000,
@@ -716,7 +703,6 @@ test("applies newer recommendation updates with editable fields", () => {
   assert.equal(row?.notes, "Updated notes");
   assert.equal(row?.service, "Updated service");
   assert.equal(row?.tmdbId, 202);
-  assert.equal(row?.posterUrl, "/poster-new.jpg");
   assert.equal(row?.updatedAt, 1782043200000);
 });
 
@@ -813,7 +799,6 @@ test("recommendation sync operations round-trip create, update, and delete", () 
         notes: "Created notes",
         service: "Created service",
         tmdbId: 303,
-        posterUrl: "/poster-created.jpg",
         updatedAt: 1782032400000,
       },
       createdAt: 1782032400000,
@@ -1057,41 +1042,6 @@ test("received creates apply once and other actions are refused", () => {
     ).count,
     1,
   );
-});
-
-test("a pushed recommendation create keeps its TMDB details", () => {
-  const result = applySyncOperation(
-    {
-      operationId: "op-rec-details",
-      profileId: "profile-1",
-      deviceId: "device-1",
-      entityType: "recommendation",
-      entityId: "rec-details",
-      action: "create",
-      payload: {
-        id: "rec-details",
-        profileId: "profile-1",
-        title: "Severance",
-        tmdbId: 95396,
-        tmdbData: { id: 95396, first_air_date: "2022-02-18", number_of_seasons: 2 },
-        updatedAt: 1782032400000,
-      },
-      createdAt: 1782032400000,
-    },
-    { profileId: "profile-1" },
-  );
-
-  assert.equal(result.status, "applied");
-  const row = db
-    .prepare(`${RECOMMENDATION_SELECT} WHERE recommendations.id = 'rec-details'`)
-    .get() as {
-    tmdbData: string | null;
-  };
-  assert.deepEqual(JSON.parse(row.tmdbData!), {
-    id: 95396,
-    first_air_date: "2022-02-18",
-    number_of_seasons: 2,
-  });
 });
 
 // Devices send only the fields an edit changed (a rating, a contact's

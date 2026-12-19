@@ -49,6 +49,13 @@ class _FakeServer {
     }
     requests.add(request);
     switch (route) {
+      case 'GET /api/sync/titles':
+        return json({
+          'success': true,
+          'watchRegion': 'US',
+          'asksTmdb': false,
+          'titles': const [],
+        });
       case 'GET /api/sync/snapshot':
         if (failSnapshot) return json({'error': 'boom'}, 500);
         return json({
@@ -324,7 +331,7 @@ void main() {
         ],
         ['op-a', 'op-b', 'op-c'],
       );
-      expect(server.requests.single.headers['x-profile-id'], 'jo');
+      expect(server.requests.first.headers['x-profile-id'], 'jo');
 
       expect(
         await SessionBootstrapService.isDeviceOnlyProfile(database, 'jo'),

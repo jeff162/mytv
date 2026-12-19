@@ -66,6 +66,13 @@ class _FakeServer {
           'hasMore': false,
           'operations': operations,
         });
+      case '/api/sync/titles':
+        return json({
+          'success': true,
+          'watchRegion': 'US',
+          'asksTmdb': false,
+          'titles': const [],
+        });
       case '/api/sync/snapshot':
         return json({
           'success': true,

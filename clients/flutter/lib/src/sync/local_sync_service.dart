@@ -10,7 +10,6 @@ import '../local/local_database.dart';
 import '../local/local_models.dart';
 import '../recommendations/recommender_rows.dart';
 import '../shows/episode_marks.dart';
-import '../shows/fetched_titles.dart';
 import '../session/session_bootstrap.dart';
 import '../shows/title_identity.dart';
 import 'profile_upload_queue.dart';
@@ -467,12 +466,14 @@ class LocalSyncService {
   }
 
   /// Stores [snapshot] as this device's copy of a profile it is joining,
-  /// with [settings] (its cursor and generations), in one transaction.
+  /// with [settings] (its cursor and generations) and its titles
+  /// ([storeTitles]), in one transaction.
   /// The profile has nothing on this device yet, so every row is taken
   /// as the server has it.
   Future<void> storeJoinedSnapshot(
     ProfileSnapshot snapshot, {
     required Map<String, String> settings,
+    Future<void> Function()? storeTitles,
   }) {
     Iterable<(String, Map<String, Object?>)> withIds(
       List<Map<String, Object?>> rows,
@@ -512,9 +513,7 @@ class LocalSyncService {
         ],
         settings: settings,
       );
-      for (final row in [...snapshot.shows, ...snapshot.recommendations]) {
-        await storeServerDetails(database, row);
-      }
+      await storeTitles?.call();
     });
   }
 
@@ -874,8 +873,10 @@ class LocalSyncService {
 
   /// Brings this device's copy in line with [snapshot], the server's
   /// current rows (read now when not given). Rows with a change still
-  /// queued here keep this device's version.
+  /// queued here keep this device's version. [ownTitles] are the titles this
+  /// device keeps its own copy of (`TitleSync.ownTitles`).
   Future<ProfileSnapshotSeedResult> seedFromServerSnapshot({
+    Set<String>? ownTitles,
     bool authoritative = false,
     ProfileSnapshot? snapshot,
   }) async {
@@ -908,8 +909,8 @@ class LocalSyncService {
         row,
         _rowTimestamp(row),
         authoritative: !hasPendingLocalChange,
+        ownTitles: ownTitles,
       );
-      await storeServerDetails(database, row);
       seededShows++;
     }
     final prunedShows = authoritative
@@ -944,7 +945,6 @@ class LocalSyncService {
         _rowTimestamp(row),
         authoritative: authoritative && !hasPendingLocalChange,
       );
-      await storeServerDetails(database, row);
       seededRecommendations++;
     }
     final prunedRecommendations = authoritative
@@ -1288,6 +1288,7 @@ class LocalSyncService {
     Map<String, Object?> payload,
     int createdAt, {
     bool authoritative = false,
+    Set<String>? ownTitles,
   }) async {
     final existing = await database.getEntityRow(table: 'shows', id: id);
     final incomingUpdatedAt = _asInt(payload['updatedAt']) ?? createdAt;
@@ -1301,7 +1302,7 @@ class LocalSyncService {
     await database.upsertShow(
       _showFromPayload(
         id,
-        await _withOwnAvailability(payload, existing),
+        _withOwnAvailability(payload, existing, ownTitles),
         incomingUpdatedAt,
         existing,
       ),
@@ -1309,26 +1310,28 @@ class LocalSyncService {
   }
 
   /// [payload] with the time this device found the movie available, where
-  /// the server has none. Details this device fetched stay when the server's
-  /// are older (`storeServerDetails`), so what they showed stays too: the
-  /// next refresh would find the movie available already and not mark it NEW.
-  Future<Map<String, Object?>> _withOwnAvailability(
+  /// the server has none because its copy of the title is not the one kept
+  /// here ([ownTitles]): the next refresh would find the movie available
+  /// already and not mark it NEW. Without [ownTitles], in a pull, it is kept
+  /// until the snapshot that ends the sync settles it.
+  Map<String, Object?> _withOwnAvailability(
     Map<String, Object?> payload,
     Map<String, Object?>? existing,
-  ) async {
-    final tmdbId = _asInt(payload['tmdbId']);
+    Set<String>? ownTitles,
+  ) {
+    final mediaType = readMediaType(payload['mediaType']);
+    final titleKey = tmdbTitleKey(MediaType.movie, _asInt(payload['tmdbId']));
     if (existing == null ||
-        tmdbId == null ||
+        titleKey == null ||
+        mediaType != MediaType.movie ||
         payload['availableSince'] != null ||
-        readMediaType(payload['mediaType']) != MediaType.movie) {
+        !(ownTitles?.contains(titleKey) ?? true)) {
       return payload;
     }
     final availableSince = _asInt(
       _decodePayload(existing['rawJson'] as String?)?['availableSince'],
     );
-    if (availableSince == null) return payload;
-    final title = await database.usedTitle(MediaType.movie, tmdbId);
-    return title?.fetchedAt == null
+    return availableSince == null
         ? payload
         : {...payload, 'availableSince': availableSince};
   }

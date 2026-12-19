@@ -27,6 +27,7 @@ class SessionBootstrapService {
     this.discoveryService = const ServerDiscoveryService(),
     ServerConnectionService? serverConnectionService,
     http.Client? httpClient,
+    this.startupNetworkBudget = const Duration(milliseconds: 750),
   }) : serverConnectionService =
            serverConnectionService ??
            ServerConnectionService(
@@ -38,6 +39,11 @@ class SessionBootstrapService {
   final LocalDatabase database;
   final ServerDiscoveryService discoveryService;
   final ServerConnectionService serverConnectionService;
+
+  /// How long startup waits for the server before it falls back to this
+  /// device's stored data. Tests about what the server answers set one no
+  /// busy machine reaches.
+  final Duration startupNetworkBudget;
   static const _uuid = Uuid();
   static const String _localProfilesKey = 'session.localProfilesJson';
   static const String _serverProfilesKey = 'session.serverProfilesJson';
@@ -53,7 +59,6 @@ class SessionBootstrapService {
   static const String serverResolvedBaseUrlKey =
       ServerConnectionService.serverResolvedBaseUrlKey;
   static const String _deviceIdKey = 'device.id';
-  static const Duration _startupNetworkBudget = Duration(milliseconds: 750);
   static const Duration explicitConnectBudget = Duration(seconds: 8);
   static const Duration _requestTimeout = Duration(seconds: 5);
   static const Duration _rediscoveryBudget = Duration(seconds: 2);
@@ -66,7 +71,7 @@ class SessionBootstrapService {
     try {
       return await _bootstrapFromServer(
         clientConfig: startupConfig,
-      ).timeout(_startupNetworkBudget);
+      ).timeout(startupNetworkBudget);
     } on Object catch (error) {
       final rediscovered = await _bootstrapFromRediscoveredServer(
         clientConfig: clientConfig,
@@ -116,7 +121,7 @@ class SessionBootstrapService {
         );
         final result = await _bootstrapFromServer(
           clientConfig: connectConfig,
-        ).timeout(_startupNetworkBudget);
+        ).timeout(startupNetworkBudget);
         await serverConnectionService.saveStableConfig(stableConfig);
         await serverConnectionService.rememberResolvedBaseUrl(
           server.resolvedBaseUrl,

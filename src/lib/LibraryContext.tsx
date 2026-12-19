@@ -29,14 +29,8 @@ import React, {
 } from "react";
 import { useToast } from "./ToastContext";
 import { useAuth } from "./AuthContext";
-import { createDailyRefresh } from "./dailyRefresh";
 import { api, saveOfflineCopy } from "./api";
-import {
-  getWatchedChoice,
-  getWatchedProgressUpdate,
-  getWatchedRecord,
-  todayCalendarDate,
-} from "./utils";
+import { getWatchedChoice, getWatchedProgressUpdate, getWatchedRecord } from "./utils";
 import {
   applyChoices,
   changedMarks,
@@ -63,10 +57,11 @@ interface LibraryContextType {
   // Manual refetch from the server. Rarely needed — the context
   // listens for `mytv-force-refresh-data` already.
   refetch: () => Promise<void>;
-  // TMDB metadata resync (calls /api/shows/refresh) followed by a
-  // refetch, whenever asked. Used by Settings' Refresh.
+  // Has the server fetch every title from TMDB again, except those it
+  // has just fetched, then refetches. Used by Settings' Refresh.
   refresh: () => Promise<void>;
-  // The same, only when the profile has not had today's (dailyRefresh.ts).
+  // The same for the titles that are out of date, which the server judges
+  // (server/services/titleRefresh.ts). Usually there are none.
   refreshIfDue: () => Promise<void>;
 
   // --- Show mutators ---
@@ -108,14 +103,6 @@ interface LibraryContextType {
 }
 
 const LibraryContext = createContext<LibraryContextType | undefined>(undefined);
-
-// Outside the provider, so a refresh still running is joined after a remount.
-const dailyRefresh = createDailyRefresh({
-  read: (key) => localStorage.getItem(key),
-  write: (key, day) => localStorage.setItem(key, day),
-  today: () => todayCalendarDate(),
-  elapsed: () => performance.now(),
-});
 
 export function LibraryProvider({ children }: { children: React.ReactNode }) {
   const { activeProfile } = useAuth();
@@ -216,7 +203,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       // optimistic local state matches what the server will eventually
       // return. Without this, the WatchNow "Available" sort uses a
       // stale `lastWatchedAt` until the next refetch, and the order
-      // visibly shifts when the daily refresh / queue flush reconciles
+      // visibly shifts when the next refresh / queue flush reconciles
       // the real timestamp. An explicit `lastWatchedAt` in `updates`
       // (e.g., the undo snapshot, or `startWatchingNewRelease`) wins.
       const enriched: ShowUpdate = { ...updates };
@@ -541,19 +528,17 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     [refetch, changeSources, queueSourceSave],
   );
 
-  // A refresh the server was too slow to answer is queued rather than
-  // failed (api.ts) and counts as done: the queue sends it again.
   const profileId = activeProfile?.id;
-  const refreshNow = useCallback(async () => {
-    await api.refreshShows();
-    await refetch();
-  }, [refetch]);
   const refresh = useCallback(async () => {
-    if (profileId) await dailyRefresh.run(profileId, refreshNow);
-  }, [profileId, refreshNow]);
+    if (!profileId) return;
+    await api.refreshShows({ all: true });
+    await refetch();
+  }, [profileId, refetch]);
   const refreshIfDue = useCallback(async () => {
-    if (profileId) await dailyRefresh.runIfDue(profileId, refreshNow);
-  }, [profileId, refreshNow]);
+    if (!profileId) return;
+    const { updatedCount } = await api.refreshShows();
+    if (updatedCount > 0) await refetch();
+  }, [profileId, refetch]);
 
   const value = useMemo<LibraryContextType>(
     () => ({

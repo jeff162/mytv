@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:http/http.dart' as http;
 
+import '../local/local_models.dart';
 import '../recommendations/share_bundle.dart';
 import '../server/server_connection_service.dart';
 import '../session/session_models.dart';
@@ -277,13 +278,49 @@ class SyncClient {
     return PullSyncResponse.fromJson(payload);
   }
 
-  Future<int> refreshShowsMetadata() async {
-    final response = await _httpClient.post(
-      _uri('/api/shows/refresh'),
+  /// The titles the profile has on the server, each with the age of its
+  /// details there.
+  Future<ServerTitleIndex> fetchTitleIndex() async {
+    final response = await _httpClient.get(
+      _uri('/api/sync/titles'),
       headers: await _headers(),
     );
-    final payload = _expectSuccess(response);
-    return payload['updatedCount'] as int? ?? 0;
+    final index = ServerTitleIndex.fromJson(_expectSuccess(response));
+    if (index == null) {
+      throw SyncClientException(
+        'The server did not return its titles',
+        response.statusCode,
+      );
+    }
+    return index;
+  }
+
+  /// Sends the titles in [send], and returns those in [want].
+  Future<TitleExchange> exchangeTitles({
+    List<LocalTitle> send = const [],
+    List<TitleId> want = const [],
+  }) async {
+    final response = await _httpClient.post(
+      _uri('/api/sync/titles'),
+      headers: await _headers(),
+      body: jsonEncode({
+        'send': [
+          for (final title in send)
+            {
+              'mediaType': title.mediaType.name,
+              'tmdbId': title.tmdbId,
+              'fetchedAt': title.fetchedAt,
+              'posterUrl': title.posterUrl,
+              'tmdbData': title.details,
+            },
+        ],
+        'want': [
+          for (final id in want)
+            {'mediaType': id.mediaType.name, 'tmdbId': id.tmdbId},
+        ],
+      }),
+    );
+    return readTitleExchange(_expectSuccess(response));
   }
 
   /// Sends shows to household members. The send carries [shows] as they

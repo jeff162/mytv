@@ -14,6 +14,10 @@ import 'package:mytv_flutter/src/sync/sync_reset_store.dart';
 
 import 'support/test_database.dart';
 
+/// For tests about what the server answers: with the app's own budget, a busy
+/// machine misses it and startup falls back to the device's stored data.
+const _untilAnswered = Duration(minutes: 5);
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -46,6 +50,7 @@ void main() {
 
     test('server bootstrap reads friendly server name from config', () async {
       final service = SessionBootstrapService(
+        startupNetworkBudget: _untilAnswered,
         database: database,
         httpClient: MockClient((request) async {
           switch (request.url.path) {
@@ -91,6 +96,7 @@ void main() {
         ),
       );
       final service = SessionBootstrapService(
+        startupNetworkBudget: _untilAnswered,
         database: database,
         httpClient: MockClient((request) async {
           switch (request.url.path) {
@@ -162,6 +168,7 @@ void main() {
       'offline fallback keeps the selected server profile after reload',
       () async {
         final onlineService = SessionBootstrapService(
+          startupNetworkBudget: _untilAnswered,
           database: database,
           httpClient: MockClient((request) async {
             switch (request.url.path) {
@@ -334,6 +341,7 @@ void main() {
 
       SessionBootstrapService serverAnswering(String instanceId) {
         return SessionBootstrapService(
+          startupNetworkBudget: _untilAnswered,
           database: database,
           discoveryService: const _NoServersDiscoveryService(),
           httpClient: MockClient((request) async {

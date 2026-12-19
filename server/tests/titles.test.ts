@@ -12,7 +12,6 @@ process.env.DB_NAME = path.join(tempDir, "test.db");
 const { db } = await import("../db");
 const { insertRecommendation, insertShow, insertSource } = await import("../rowInserts");
 const { storeFetchedDetails } = await import("../services/fetchedTitles");
-const { applySyncOperation } = await import("../services/syncApplier");
 const { RECOMMENDATION_SELECT, SHOW_SELECT } = await import("../titles");
 
 const TV = 100;
@@ -51,22 +50,6 @@ function addShow(id: string, profileId: string, tmdbData?: unknown) {
     updatedAt: 1000,
     tmdbData: tmdbData ? JSON.stringify(tmdbData) : null,
   });
-}
-
-function pushShow(action: string, payload: Record<string, unknown>) {
-  return applySyncOperation(
-    {
-      operationId: `op-${action}`,
-      profileId: "a",
-      deviceId: "device-1",
-      entityType: "show",
-      entityId: "a1",
-      action,
-      payload: { id: "a1", ...payload },
-      createdAt: 2000,
-    },
-    { profileId: "a" },
-  );
 }
 
 test("details fetched for one profile reach every row of the title, and are no edit of it", () => {
@@ -111,23 +94,6 @@ test("another title's details are not stored", () => {
   addShow("a1", "a", { id: TV + 1, name: "Wrong" });
   assert.equal(readShow("a1").title, "Typed");
   assert.equal(readShow("a1").tmdbData, null);
-});
-
-test("a device's details neither replace newer ones nor count as a lost edit", () => {
-  addShow("a1", "a", details("Stored"));
-  const sent = { title: "Stored", mediaType: "tv", tmdbId: TV, tmdbData: details("Sent") };
-
-  const update = pushShow("update", { rating: 3, tmdbData: details("Sent"), updatedAt: 2000 });
-  assert.equal(update.status, "applied");
-  assert.deepEqual(update.lostFields, []);
-  assert.deepEqual((update.canonicalPayload as any).tmdbData, details("Stored"));
-
-  // A create for a show the profile has, made before the server's copy changed.
-  const create = pushShow("create", { ...sent, rating: 3, updatedAt: 500 });
-  assert.deepEqual(create.lostFields, []);
-
-  assert.equal(pushShow("update", { tmdbData: details("Sent") }).status, "applied");
-  assert.equal(readShow("a1").tmdbData.name, "Stored");
 });
 
 test("a title goes with its last row, and an answer that comes after does not bring it back", () => {

@@ -56,7 +56,7 @@ void main() {
       secureSettings: _KeyedSettings(database),
     );
 
-    final bundle = await service.fetchShowBundle(7, currentSeason: 1);
+    final bundle = await service.fetchShowBundle(7, currentSeasons: [1]);
 
     expect(requests..sort(), [
       '/3/tv/7',
@@ -111,7 +111,7 @@ void main() {
         secureSettings: _KeyedSettings(database),
       );
 
-      final bundle = await service.fetchShowBundle(7, currentSeason: 1);
+      final bundle = await service.fetchShowBundle(7, currentSeasons: [1]);
 
       expect(requests..sort(), [
         for (final number in [0, 1, 2, 5, 6]) '/3/tv/7/season/$number',

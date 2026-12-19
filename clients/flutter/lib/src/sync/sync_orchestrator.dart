@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import '../local/local_database.dart';
+import '../local/title_freshness.dart';
 import '../server/server_connection_service.dart';
 import '../session/session_bootstrap.dart';
 import '../session/session_models.dart';
@@ -15,6 +16,7 @@ import 'sync_client.dart';
 import 'sync_collisions.dart';
 import 'sync_reset_store.dart';
 import 'sync_types.dart';
+import 'title_sync.dart';
 
 class SyncOrchestrator {
   SyncOrchestrator({
@@ -26,6 +28,7 @@ class SyncOrchestrator {
     this.onChangesRefused,
     this.onProfileJoinedServer,
     this.onProfileJoinRefused,
+    this.titleHolderProvider = _keylessHolder,
     ServerConnectionService? serverConnectionService,
     // For tests: the default connection sends through it.
     http.Client? httpClient,
@@ -37,6 +40,13 @@ class SyncOrchestrator {
   final Future<String> Function() deviceIdProvider;
   final Future<String?> Function() profileIdProvider;
   final ServerConnectionService serverConnectionService;
+
+  /// This device's watch region and whether it has a TMDB key, which decide
+  /// the copies of titles it takes from the server.
+  final Future<TitleHolder> Function() titleHolderProvider;
+
+  static Future<TitleHolder> _keylessHolder() async =>
+      const TitleHolder(watchRegion: 'US', asksTmdb: false);
 
   /// Called when the server turns out not to have the active profile, after
   /// it has been made device-only again (see [_keepOnDeviceOnly]).
@@ -285,7 +295,8 @@ class SyncOrchestrator {
   /// Pulls the server's changes to one log, the profile's or the household
   /// source list's ([household]), compares this device's queued changes
   /// with the server's rows, sends those that do not collide, and
-  /// refreshes from the server's rows. Collisions no rule settles are held
+  /// refreshes from the server's rows. The profile's titles are exchanged
+  /// around that refresh (see `title_sync.dart`). Collisions no rule settles are held
   /// for the user (see `sync_collisions.dart`). First it compares the sync
   /// generation this device last synced the log against with the server's:
   /// a difference means the server's data was restored or wiped since (see
@@ -371,9 +382,17 @@ class SyncOrchestrator {
       syncService.cursor = pull.cursor;
     }
 
+    final titles = household
+        ? null
+        : await _titleSync(syncClient, profileId: profileId);
+    // Rows read before the server worked out which movies the titles sent
+    // make available are stale too.
+    if (await titles?.sendNewer() ?? false) snapshot = null;
+
     final seedResult = await syncService.seedFromServerSnapshot(
       authoritative: pull.snapshotRequired,
       snapshot: snapshot,
+      ownTitles: await titles?.ownTitles(),
     );
     await database.setSetting(
       key: cursorKey,
@@ -385,6 +404,7 @@ class SyncOrchestrator {
     } else {
       await _resetStore.setProfileGeneration(logId, generation);
     }
+    await titles?.takeNewer();
     return seedResult;
   }
 
@@ -425,7 +445,12 @@ class SyncOrchestrator {
       reason: 'replaced by the server copy after a reset',
     );
     final pullResult = await syncService.pullAndApply(since: cursorInt);
-    await syncService.seedFromServerSnapshot(authoritative: true);
+    final titles = await _titleSync(syncClient, profileId: profileId);
+    await titles.sendNewer();
+    await syncService.seedFromServerSnapshot(
+      authoritative: true,
+      ownTitles: await titles.ownTitles(),
+    );
     await database.setSetting(
       key: cursorKey,
       value: pullResult.cursor.toString(),
@@ -433,6 +458,7 @@ class SyncOrchestrator {
     await syncService.acknowledgePulledCursor(cursor: pullResult.cursor);
     await _resetStore.setProfileGeneration(profileId, server.profile);
     await _resetStore.setKeptOnDevice(profileId, false);
+    await titles.takeNewer();
   }
 
   /// Replace for the active profile on the server: syncs first, so changes
@@ -584,7 +610,7 @@ class SyncOrchestrator {
   }
 
   /// Joins a profile on the server: reads its rows, cursor and generations
-  /// together and stores them in one transaction, so the device holds the
+  /// together, then its titles, and stores them in one transaction, so the device holds the
   /// whole profile and knows where it stands, or nothing changed and the
   /// caller says joining did not work. It does not make the profile
   /// active; the caller does that once this returns.
@@ -597,6 +623,8 @@ class SyncOrchestrator {
       profileId: profileId,
       cursor: snapshot.cursor,
     );
+    final titles = await _titleSync(syncClient, profileId: profileId);
+    final downloaded = await titles.downloadNewer();
     // The profile's own source list comes with it; the household list, if
     // it uses that, comes with its first sync.
     await syncService.storeJoinedSnapshot(
@@ -606,6 +634,7 @@ class SyncOrchestrator {
         await _resetStore.profileGenerationKey(profileId):
             '${snapshot.generations.profile}',
       },
+      storeTitles: () => titles.store(downloaded),
     );
     // Acknowledging the cursor registers this device. The profile is
     // joined whether or not this lands: the next sync acknowledges again,
@@ -645,7 +674,24 @@ class SyncOrchestrator {
       database,
       AppProfile.fromJson(response.profile),
     );
+    // The profile is on the server whether or not this lands: the next sync
+    // sends its titles again.
+    try {
+      await (await _titleSync(syncClient, profileId: profile.id)).sendNewer();
+    } on Exception catch (error) {
+      debugPrint('Could not send the titles of ${profile.id}: $error');
+    }
   }
+
+  Future<TitleSync> _titleSync(
+    SyncClient syncClient, {
+    required String profileId,
+  }) async => TitleSync(
+    database: database,
+    syncClient: syncClient,
+    profileId: profileId,
+    device: await titleHolderProvider(),
+  );
 
   /// The server has no profile with this id, usually because it was
   /// deleted there. Rather than retry forever, or delete the data here (a

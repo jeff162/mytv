@@ -108,7 +108,7 @@ frontend, but it should not be required for the installed app to open or manage 
    config persistence with defaults, session bootstrap against `/api/config` + `/api/profiles` with
    active-profile persistence (`lib/src/session/session_bootstrap.dart`), persisted per-device sync identity
    (`lib/src/device/device_identity_service.dart`), lightweight on-focus scheduler for
-   sync/date-rollover/TMDB-refresh (`lib/src/scheduler/scheduler_service.dart`), TMDB metadata refresh on the
+   sync/date-rollover (`lib/src/scheduler/scheduler_service.dart`), TMDB metadata refresh on the
    device with its own key plus local show rehydration, initial timestamp-based last-write-wins
    handling for recommendations/contacts, per-concern show progress conflict handling, per-concern source
    conflict handling for details/availability/relationships, authoritative snapshot pruning for

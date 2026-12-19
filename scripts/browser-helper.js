@@ -231,8 +231,6 @@ export async function withApp(
     );
     await page.addInitScript((id) => {
       localStorage.setItem("mytv_profile_id", id);
-      // Keeps the daily refresh from running mid-script.
-      localStorage.setItem(`mytv_last_refresh_${id}`, new Date().toLocaleDateString("en-CA"));
     }, profileId);
     await page.goto(url);
     const heading = page.locator("h3");

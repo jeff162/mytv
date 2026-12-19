@@ -59,54 +59,6 @@ class ShowMutationService {
     return result;
   }
 
-  Future<int> refreshTmdbMetadataForActiveProfile() async {
-    if (!await tmdbService.isConfigured()) {
-      return 0;
-    }
-
-    final activeProfileId = await profileIdProvider() ?? 'flutter-demo-profile';
-    final shows = await database.getShows(profileId: activeProfileId);
-    var updatedCount = 0;
-
-    for (final listed in shows) {
-      final tmdbId = ShowPayloadHelper.extractTmdbIdFromShow(listed);
-      if (tmdbId == null) continue;
-
-      final TmdbShowBundle bundle;
-      try {
-        bundle = await tmdbService.fetchTitleBundle(
-          ShowPayloadHelper.extractMediaTypeFromShow(listed),
-          tmdbId,
-          currentSeason:
-              ShowPayloadHelper.asIntValue(
-                ShowPayloadHelper.decodeObjectMap(
-                  listed.rawJson,
-                )['currentSeason'],
-              ) ??
-              1,
-        );
-      } catch (error) {
-        // One title TMDB can't answer for keeps its stored details, and the
-        // rest still refresh. Anything else stops the refresh.
-        if (TmdbServiceException.affectsOnlyThisTitle(error)) continue;
-        rethrow;
-      }
-      // Only the title's details are written, so an edit of the show made
-      // while TMDB answered is kept, and a show deleted meanwhile, or its
-      // profile removed from this device, stays gone.
-      final stored = await storeFetchedDetails(
-        database,
-        mediaType: ShowPayloadHelper.extractMediaTypeFromShow(listed),
-        tmdbId: tmdbId,
-        details: bundle.rawDetails,
-        posterUrl: bundle.posterUrl,
-      );
-      if (stored) updatedCount++;
-    }
-
-    return updatedCount;
-  }
-
   /// Adds a show and returns its id.
   Future<String> createShow({
     required String title,

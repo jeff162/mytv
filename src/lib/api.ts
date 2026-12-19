@@ -612,8 +612,13 @@ export const api = {
       { onlineOnly: true },
     );
   },
-  async refreshShows(): Promise<{ success: true; updatedCount: number }> {
-    return fetchWithAuth("/api/shows/refresh", { method: "POST" });
+  // Slow when many titles are out of date, or while another refresh runs.
+  async refreshShows({ all = false } = {}): Promise<{ success: true; updatedCount: number }> {
+    return fetchWithAuth(
+      "/api/shows/refresh",
+      { method: "POST", body: JSON.stringify({ all }) },
+      { onlineOnly: true, timeoutMs: SLOW_REQUEST_TIMEOUT_MS },
+    );
   },
   async getSeasonDetails(
     tmdbId: number | string,

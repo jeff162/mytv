@@ -1,0 +1,127 @@
+{
+  "now": 1000000000,
+  "newerCopy": [
+    {
+      "name": "the later fetch wins",
+      "offered": { "fetchedAt": 200 },
+      "held": { "fetchedAt": 100 },
+      "takes": true
+    },
+    {
+      "name": "an earlier fetch does not",
+      "offered": { "fetchedAt": 100 },
+      "held": { "fetchedAt": 200 },
+      "takes": false
+    },
+    {
+      "name": "the same fetch is not taken again",
+      "offered": { "fetchedAt": 100 },
+      "held": { "fetchedAt": 100 },
+      "takes": false
+    },
+    {
+      "name": "a known age beats an unknown one",
+      "offered": { "fetchedAt": 100 },
+      "held": { "fetchedAt": null },
+      "takes": true
+    },
+    {
+      "name": "an unknown age replaces nothing",
+      "offered": { "fetchedAt": null },
+      "held": { "fetchedAt": null },
+      "takes": false
+    },
+    {
+      "name": "details of unknown age fill a title that has none",
+      "offered": { "fetchedAt": null },
+      "held": { "hasDetails": false },
+      "takes": true
+    },
+    { "name": "a title not held at all is taken", "offered": {}, "held": null, "takes": true },
+    {
+      "name": "a poster alone fills a title with nothing",
+      "offered": { "hasDetails": false, "hasPoster": true },
+      "held": { "hasDetails": false },
+      "takes": true
+    },
+    {
+      "name": "a poster alone replaces no details",
+      "offered": { "hasDetails": false, "hasPoster": true },
+      "held": { "fetchedAt": null },
+      "takes": false
+    },
+    {
+      "name": "nothing is not worth taking",
+      "offered": { "hasDetails": false },
+      "held": null,
+      "takes": false
+    },
+    {
+      "name": "another region's copy does not replace one's own",
+      "offered": { "fetchedAt": 200, "watchRegion": "CA" },
+      "held": { "fetchedAt": 100 },
+      "takes": false
+    },
+    {
+      "name": "another region's copy is better than none",
+      "offered": { "fetchedAt": 200, "watchRegion": "CA" },
+      "held": null,
+      "takes": true
+    },
+    {
+      "name": "one's own region replaces another's, whatever its age",
+      "offered": { "fetchedAt": 100 },
+      "held": { "fetchedAt": 200, "watchRegion": "CA" },
+      "takes": true
+    },
+    {
+      "name": "without a key, the newest is taken from any region",
+      "asksTmdb": false,
+      "offered": { "fetchedAt": 200, "watchRegion": "CA" },
+      "held": { "fetchedAt": 100 },
+      "takes": true
+    },
+    {
+      "name": "without a key, an older copy is not taken for its region",
+      "asksTmdb": false,
+      "offered": { "fetchedAt": 100 },
+      "held": { "fetchedAt": 200, "watchRegion": "CA" },
+      "takes": false
+    }
+  ],
+  "outOfDate": [
+    { "name": "nineteen hours old", "title": { "ageHours": 19 }, "due": false, "dueForAll": true },
+    { "name": "twenty hours old", "title": { "ageHours": 20 }, "due": true, "dueForAll": true },
+    {
+      "name": "just fetched",
+      "title": { "ageHours": 0.05 },
+      "due": false,
+      "dueForAll": false
+    },
+    {
+      "name": "six minutes old",
+      "title": { "ageHours": 0.1 },
+      "due": false,
+      "dueForAll": true
+    },
+    { "name": "of unknown age", "title": {}, "due": true, "dueForAll": true },
+    {
+      "name": "without details",
+      "title": { "ageHours": 1, "hasDetails": false },
+      "due": true,
+      "dueForAll": true
+    },
+    {
+      "name": "for another region",
+      "title": { "ageHours": 0, "watchRegion": "CA" },
+      "due": true,
+      "dueForAll": true
+    },
+    {
+      "name": "dated far ahead by a wrong clock",
+      "title": { "ageHours": -48 },
+      "due": true,
+      "dueForAll": true
+    }
+  ]
+}

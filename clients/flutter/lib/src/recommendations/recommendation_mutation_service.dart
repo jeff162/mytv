@@ -13,7 +13,6 @@ import '../shows/show_status.dart';
 import '../shows/title_identity.dart';
 import '../sources/source_helper.dart';
 import '../tmdb/tmdb_models.dart';
-import '../tmdb/tmdb_service.dart';
 import 'recommender_rows.dart';
 
 class RecommendationMutationService {
@@ -316,25 +315,5 @@ class RecommendationMutationService {
       tmdbId: tmdbId,
       details: await fetchDetails(mediaType, tmdbId),
     );
-  }
-
-  /// Refreshes the stored TMDB details of every recommendation in the active
-  /// profile, one at a time to stay under TMDB's rate limit. One that fails
-  /// keeps the details it had. Returns how many were updated.
-  Future<int> refreshTmdbDetails(TmdbDetailsFetcher fetchDetails) async {
-    final profileId = await profileIdProvider() ?? 'flutter-demo-profile';
-    var updated = 0;
-    for (final recommendation in await database.getRecommendations(
-      profileId: profileId,
-    )) {
-      try {
-        if (await fillTmdbDetails(recommendation, fetchDetails)) updated++;
-      } catch (error) {
-        // Unknown to TMDB: try again next refresh. Anything else (offline,
-        // a rate limit) would fail the rest too, so the refresh stops.
-        if (!TmdbServiceException.affectsOnlyThisTitle(error)) rethrow;
-      }
-    }
-    return updated;
   }
 }

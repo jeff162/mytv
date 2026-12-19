@@ -211,7 +211,7 @@ native sync registration. Start a new Flutter installation.
 
 **Expected:** Current shows, sources, recommendations, and contacts appear
 from canonical server endpoints even if no useful retained operations exist
-for them. The newly seeded client then begins incremental sync at the current
+for them, with their posters and TMDB details. The newly seeded client then begins incremental sync at the current
 server cursor.
 
 ### 10. A device that missed purged changes refreshes safely

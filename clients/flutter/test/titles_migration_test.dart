@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mytv_flutter/src/local/local_database.dart';
+import 'package:mytv_flutter/src/scheduler/scheduler_service.dart';
 import 'package:mytv_flutter/src/shows/show_payload_helper.dart';
 import 'package:mytv_flutter/src/shows/title_identity.dart';
 import 'package:path/path.dart' as p;
@@ -74,6 +75,51 @@ void main() {
               state TEXT NOT NULL, tmdbEpisodeId INTEGER, updatedAt INTEGER NOT NULL
             )
           ''');
+          await db.execute('''
+            CREATE TABLE sync_queue (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              operationId TEXT NOT NULL UNIQUE, profileId TEXT NOT NULL,
+              entityType TEXT NOT NULL, entityId TEXT, action TEXT NOT NULL,
+              payloadJson TEXT, createdAt INTEGER NOT NULL, appliedAt INTEGER,
+              collisionJson TEXT
+            )
+          ''');
+          await db.execute('''
+            CREATE TABLE app_settings (
+              key TEXT PRIMARY KEY, value TEXT NOT NULL,
+              updatedAt INTEGER NOT NULL
+            )
+          ''');
+          for (final (entityType, payload) in [
+            (
+              'show',
+              {
+                'rating': 3,
+                'totalSeasons': 2,
+                'tmdbData': details('x', seasonsWithEpisodes: []),
+              },
+            ),
+            ('recommendation', {'title': 'Rec', 'posterUrl': 'poster'}),
+            ('source', {'name': 'Netflix'}),
+            ('show', null),
+          ]) {
+            await db.insert('sync_queue', {
+              'operationId': '$entityType ${payload == null}',
+              'profileId': 'a',
+              'entityType': entityType,
+              'action': 'update',
+              'payloadJson': payload == null ? null : jsonEncode(payload),
+              'createdAt': 1,
+            });
+          }
+          await db.insert('app_settings', {
+            'key': 'scheduler.taskQueue',
+            'value': jsonEncode([
+              for (final id in ['sync', 'tmdb-refresh', 'tmdb-refresh:a'])
+                {'id': id, 'intervalMinutes': 30},
+            ]),
+            'updatedAt': 1,
+          });
           Future<void> add(
             String table,
             String id,
@@ -155,6 +201,32 @@ void main() {
         expect(row['rawJson'], isNot(contains('tmdbData')));
       }
     }
+  });
+
+  test('queued changes lose the details, and the refresh tasks go', () async {
+    expect(
+      {
+        for (final row in await raw.query('sync_queue'))
+          row['operationId']: jsonDecode(
+            row['payloadJson'] as String? ?? 'null',
+          ),
+      },
+      {
+        'show false': {'rating': 3},
+        'recommendation false': {'title': 'Rec'},
+        'source false': {'name': 'Netflix'},
+        'show true': null,
+      },
+    );
+    expect(
+      [
+        for (final task in await SchedulerService(
+          database: database,
+        ).loadTasks())
+          task.id,
+      ],
+      ['sync'],
+    );
   });
 
   test('an upgraded database has the objects a new one has', () async {

@@ -13,6 +13,7 @@ import '../shows/title_identity.dart';
 import 'database_location.dart';
 import 'local_models.dart';
 import 'title_details.dart';
+import 'title_freshness.dart';
 
 // Titles: what TMDB says about a show or movie is kept once, in `titles`, and
 // shared by every profile's shows and recommendations with that media type
@@ -21,10 +22,11 @@ import 'title_details.dart';
 // - Callers see whole rows. Storing a show or recommendation takes the
 //   title's fields (`titleFields`) out of its payload, and reading one puts
 //   them back, so a payload looks the same as one from the server.
-// - Details that come inside a row (a pulled or edited show, a backup) fill
-//   in what the title lacks and replace nothing
-//   ([LocalDatabase.offerTitleDetails]). `shows/fetched_titles.dart` is what
-//   replaces them.
+// - Details that come inside a row (an added show, a backup) fill in what
+//   the title lacks and replace nothing ([LocalDatabase.offerTitleDetails]).
+//   `shows/fetched_titles.dart` is what replaces them.
+// - The sync queue keeps a row's changes without them
+//   ([withoutTitleFields]); titles sync on their own (`sync/title_sync.dart`).
 // - A title no row uses is removed by triggers, so no path that deletes a
 //   row has to remember.
 // - A row without a TMDB id has no title row, only its own `title`.
@@ -42,7 +44,7 @@ class LocalDatabase {
   /// `_createSchema` the same change. When the API protocol goes up
   /// (`shared/protocol.json`), the step that goes with it converts the
   /// device's rows and its queued changes to the new shapes.
-  static const int schemaVersion = 21;
+  static const int schemaVersion = 22;
   static const String _fileName = 'mytv_flutter_local.db';
   Database? _db;
   Future<void>? _initializing;
@@ -83,6 +85,7 @@ class LocalDatabase {
         // Each version after the baseline adds one step here:
         // if (oldVersion < N) { ... }
         if (oldVersion < 21) await _moveDetailsToTitles(db);
+        if (oldVersion < 22) await _takeDetailsOutOfQueue(db);
       },
     );
   }
@@ -438,6 +441,66 @@ class LocalDatabase {
     }
   }
 
+  /// Version 21 queued a show's or recommendation's changes with its title's
+  /// details, and kept a daily refresh task for each profile, where a title
+  /// is now refreshed by its own age.
+  Future<void> _takeDetailsOutOfQueue(Database db) async {
+    final queued = await db.query(
+      'sync_queue',
+      columns: ['operationId'],
+      where: "entityType IN ('show', 'recommendation')",
+    );
+    for (final row in queued) {
+      final id = [row['operationId']];
+      final payload =
+          (await db.query(
+                'sync_queue',
+                columns: ['payloadJson'],
+                where: 'operationId = ?',
+                whereArgs: id,
+              )).single['payloadJson']
+              as String?;
+      final stripped = withoutTitleFields(payload);
+      if (stripped == payload) continue;
+      await db.update(
+        'sync_queue',
+        {'payloadJson': stripped},
+        where: 'operationId = ?',
+        whereArgs: id,
+      );
+    }
+
+    const tasksKey = [_taskQueueKey];
+    final stored = await db.query(
+      'app_settings',
+      where: 'key = ?',
+      whereArgs: tasksKey,
+    );
+    if (stored.isEmpty) return;
+    final List<Object?> tasks;
+    try {
+      tasks = jsonDecode(stored.single['value'] as String) as List<Object?>;
+    } on Object {
+      // Unreadable, which the scheduler reads as no tasks.
+      return;
+    }
+    await db.update(
+      'app_settings',
+      {
+        'value': jsonEncode([
+          for (final task in tasks)
+            if (task is! Map || !'${task['id']}'.startsWith('tmdb-refresh'))
+              task,
+        ]),
+      },
+      where: 'key = ?',
+      whereArgs: tasksKey,
+    );
+  }
+
+  /// Where `SchedulerService` keeps its tasks.
+  static const _taskQueueKey = 'scheduler.taskQueue';
+
   Future<Database> _open() async {
     await initialize();
     return _db!;
@@ -581,7 +644,14 @@ class LocalDatabase {
         final key = [mediaType.name, tmdbId];
         Future<Map<String, Object?>?> read() async => (await txn.query(
           'titles',
-          columns: ['mediaType', 'tmdbId', 'tmdbData', 'fetchedAt'],
+          columns: [
+            'mediaType',
+            'tmdbId',
+            'posterUrl',
+            'tmdbData',
+            'watchRegion',
+            'fetchedAt',
+          ],
           where: 'mediaType = ? AND tmdbId = ?',
           whereArgs: key,
         )).firstOrNull;
@@ -600,6 +670,80 @@ class LocalDatabase {
         }
         return row == null ? null : LocalTitle.fromRow(row);
       });
+
+  /// Every title on this device, or [only] one, by its [tmdbTitleKey] and
+  /// without its details.
+  Future<Map<String, TitleCopy>> getTitleCopies({
+    ({MediaType mediaType, int tmdbId})? only,
+  }) async {
+    final db = await _requireDb();
+    final rows = await db.query(
+      'titles',
+      columns: [
+        'mediaType',
+        'tmdbId',
+        'watchRegion',
+        'fetchedAt',
+        'tmdbData IS NOT NULL AS hasDetails',
+        'posterUrl IS NOT NULL AS hasPoster',
+      ],
+      where: only == null ? null : 'mediaType = ? AND tmdbId = ?',
+      whereArgs: only == null ? null : [only.mediaType.name, only.tmdbId],
+    );
+    return {
+      for (final row in rows)
+        '${row['mediaType']}:${row['tmdbId']}': TitleCopy(
+          hasDetails: row['hasDetails'] == 1,
+          hasPoster: row['hasPoster'] == 1,
+          watchRegion: row['watchRegion'] as String?,
+          fetchedAt: row['fetchedAt'] as int?,
+        ),
+    };
+  }
+
+  /// The titles a profile's shows and recommendations use.
+  Future<List<({MediaType mediaType, int tmdbId})>> getProfileTitles({
+    required String profileId,
+  }) async {
+    final db = await _requireDb();
+    final rows = await db.rawQuery(
+      [
+        for (final table in _titledTables)
+          'SELECT mediaType, tmdbId FROM $table '
+              'WHERE profileId = ? AND tmdbId IS NOT NULL',
+      ].join(' UNION '),
+      [for (final _ in _titledTables) profileId],
+    );
+    return [
+      for (final row in rows)
+        (
+          mediaType: readMediaType(row['mediaType']) ?? MediaType.tv,
+          tmdbId: row['tmdbId'] as int,
+        ),
+    ];
+  }
+
+  /// The season each profile with the show is on, since the stored episode
+  /// dates serve them all. Null when the title is only recommended.
+  Future<List<int>?> getViewerSeasons(MediaType mediaType, int tmdbId) async {
+    final db = await _requireDb();
+    final rows = await db.query(
+      'shows',
+      columns: ['rawJson'],
+      where: 'mediaType = ? AND tmdbId = ?',
+      whereArgs: [mediaType.name, tmdbId],
+    );
+    if (rows.isEmpty) return null;
+    return {
+      for (final row in rows)
+        ShowPayloadHelper.asIntValue(
+              ShowPayloadHelper.decodeObjectMap(
+                row['rawJson'] as String?,
+              )['currentSeason'],
+            ) ??
+            1,
+    }.toList();
+  }
 
   /// Takes the details that came inside a show's or recommendation's
   /// [payload], once its row is stored. They do not say when they were
@@ -649,6 +793,17 @@ class LocalDatabase {
       columns,
       where: 'mediaType = ? AND tmdbId = ?',
       whereArgs: [mediaType.name, tmdbId],
+    );
+  }
+
+  /// Gives [title] another age, unless its details changed since it was read.
+  Future<void> redateTitle(LocalTitle title, {required int? fetchedAt}) async {
+    final db = await _requireDb();
+    await db.update(
+      'titles',
+      {'fetchedAt': fetchedAt},
+      where: 'mediaType = ? AND tmdbId = ? AND fetchedAt IS ?',
+      whereArgs: [title.mediaType.name, title.tmdbId, title.fetchedAt],
     );
   }
 
@@ -1059,10 +1214,14 @@ class LocalDatabase {
     'entityType': item.entityType,
     'entityId': item.entityId,
     'action': item.action,
-    'payloadJson': item.payloadJson,
+    'payloadJson': _titledEntityTypes.contains(item.entityType)
+        ? withoutTitleFields(item.payloadJson)
+        : item.payloadJson,
     'createdAt': item.createdAt,
     'appliedAt': item.appliedAt,
   };
+
+  static const _titledEntityTypes = {'show', 'recommendation'};
 
   /// The profile's queued changes, oldest first. [entityTypes] keeps only
   /// those types; [excludeEntityTypes] leaves those out; [excludeHeld]
@@ -1152,16 +1311,7 @@ class LocalDatabase {
           whereArgs: operationIds,
         );
       }
-      await txn.insert('sync_queue', {
-        'operationId': replacement.operationId,
-        'profileId': replacement.profileId,
-        'entityType': replacement.entityType,
-        'entityId': replacement.entityId,
-        'action': replacement.action,
-        'payloadJson': replacement.payloadJson,
-        'createdAt': replacement.createdAt,
-        'appliedAt': replacement.appliedAt,
-      });
+      await txn.insert('sync_queue', _queueRow(replacement));
     });
   }
 

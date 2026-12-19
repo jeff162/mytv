@@ -40,7 +40,7 @@ import { isRecommenderParentKind } from "../../src/lib/recommenders";
 import { friendProfileIdFor } from "../friendLink";
 import { readSourceType } from "../sourceType";
 import { insertRecommendation, insertShow, insertSource } from "../rowInserts";
-import { hasTitleField, offerEditedDetails, SHOW_SELECT } from "../titles";
+import { SHOW_SELECT } from "../titles";
 import { showSyncPayload } from "./profileSnapshot";
 import { clearSyncTombstone, isStaleAgainstTombstone, recordSyncTombstone } from "./syncTombstones";
 import {
@@ -103,9 +103,8 @@ export interface ApplySyncOperationResult {
 // - A row's updatedAt never goes back (applyNewerUpdate).
 // - Received, sent and recommender rows are only created, so a replayed
 //   create is ignored by id.
-// - A title's details (poster, dates, TMDB data) inside a show or
-//   recommendation are no edit of it: they are offered to the title every
-//   profile shares (server/titles.ts) and are never reported as lost.
+// - A title's details (poster, dates, TMDB data) are no edit of a show or
+//   recommendation, and sync on their own (services/titleSync.ts).
 // - canonicalPayload replaces the logged payload, so devices pull the row as
 //   the server resolved it.
 //
@@ -233,9 +232,7 @@ function applyShowOperation(
       changesProgress && baseVersions.progress != null ? VERSIONED_PROGRESS_FIELDS : undefined,
     );
     if (Object.keys(kept).length === 0) {
-      offerEditedDetails("shows", id, context.profileId, payload);
-      const onlyDetails = Object.keys(updates).length === 0 && hasTitleField(payload);
-      return (marks.length > 0 || onlyDetails) && existingShow
+      return marks.length > 0 && existingShow
         ? { status: "applied", canonicalPayload: showPayload(id, context.profileId) }
         : { status: "skipped", reason: "stale show update" };
     }
@@ -264,7 +261,6 @@ function applyShowOperation(
       Object.keys(kept).filter((field) => field !== "progressVersion"),
       incomingUpdatedAt,
     );
-    offerEditedDetails("shows", id, context.profileId, payload);
     return {
       status: "applied",
       canonicalPayload: showPayload(id, context.profileId),
@@ -299,12 +295,6 @@ function applyShowOperation(
         currentEpisode: nullableNumber(show.currentEpisode),
         progressVersion: nullableNumber(show.progressVersion),
         status: nullableString(show.status),
-        posterUrl: nullableString(show.posterUrl),
-        nextEpisodeReleaseDate: nullableString(show.nextEpisodeReleaseDate),
-        lastAiredDate: nullableString(show.lastAiredDate),
-        totalSeasons: nullableNumber(show.totalSeasons),
-        totalEpisodes: nullableNumber(show.totalEpisodes),
-        tmdbData: normalizeJsonText(show.tmdbData),
         isArchived: (booleanToSqliteInteger(show.isArchived) ?? nullableNumber(show.isArchived)) as
           ShowRow["isArchived"] | null,
         lastAcknowledgedEpisode: nullableString(show.lastAcknowledgedEpisode),
@@ -388,10 +378,6 @@ function applyShowCreateToExisting(
       incomingUpdatedAt,
     );
   }
-  offerEditedDetails("shows", id, context.profileId, {
-    ...payload,
-    mediaType: readMediaType(payload.mediaType),
-  });
   return {
     status: "applied",
     canonicalPayload: showPayload(id, context.profileId),
@@ -602,8 +588,6 @@ function applyRecommendationOperation(
         service: nullableString(payload.service),
         mediaType,
         tmdbId: nullableNumber(payload.tmdbId),
-        posterUrl: nullableString(payload.posterUrl),
-        tmdbData: normalizeJsonText(payload.tmdbData),
         createdAt: operation.createdAt,
         updatedAt: incomingUpdatedAt,
       },
@@ -629,11 +613,7 @@ function applyRecommendationOperation(
       RECOMMENDATION_UPDATABLE_COLUMNS,
     );
     if (Object.keys(updates).length === 0) {
-      if (!hasTitleField(payload)) {
-        return { status: "skipped", reason: "no supported recommendation updates" };
-      }
-      offerEditedDetails("recommendations", id, context.profileId, payload);
-      return { status: "applied" };
+      return { status: "skipped", reason: "no supported recommendation updates" };
     }
     const kept = newerFields(
       updates,
@@ -644,7 +624,6 @@ function applyRecommendationOperation(
     if (!built) return { status: "skipped", reason: "stale recommendation update" };
     applyNewerUpdate("recommendations", built, incomingUpdatedAt, id, context.profileId);
     recordFieldEdits(context.profileId, "recommendation", id, Object.keys(kept), incomingUpdatedAt);
-    offerEditedDetails("recommendations", id, context.profileId, payload);
     return { status: "applied", lostFields: lostFields(updates, kept) };
   }
 

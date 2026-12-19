@@ -219,6 +219,10 @@ const QUEUED_REQUEST_UPGRADES: Record<
     const { "x-account-id": _account, ...headers } = item.options.headers ?? {};
     return { ...item, options: { ...item.options, headers } };
   },
+  // Protocol 4 syncs titles on their own (ADR-027), which the web app's
+  // requests never did. A refresh is no longer queued: opening the app
+  // makes its own.
+  3: (item) => (item.url.split("?")[0] === "/api/shows/refresh" ? null : item),
 };
 
 // The protocol a queued request was written under, from the header it was

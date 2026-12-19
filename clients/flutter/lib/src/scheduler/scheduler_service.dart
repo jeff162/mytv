@@ -103,29 +103,6 @@ class SchedulerService {
     await saveTasks(tasks);
   }
 
-  static const tmdbRefreshKind = 'tmdb-refresh';
-
-  /// The TMDB refresh covers only the active profile, so each has its own
-  /// record: one profile's refresh does not stand in for another's.
-  static String tmdbRefreshTaskId(String profileId) =>
-      '$tmdbRefreshKind:$profileId';
-
-  /// Returns the tasks that need running now with [profileId] active. Does
-  /// not execute them; the caller is responsible for that.
-  Future<List<ScheduledTask>> checkDueAndReturn({String? profileId}) async {
-    String? refreshId;
-    if (profileId != null && profileId.isNotEmpty) {
-      refreshId = tmdbRefreshTaskId(profileId);
-      // TMDB details (air dates, seasons, ratings) change slowly, so once a
-      // day is enough.
-      await ensureTask(refreshId, const Duration(hours: 24));
-    }
-    final due = await getDueTasks();
-    return due
-        .where((t) => t.kind != tmdbRefreshKind || t.id == refreshId)
-        .toList();
-  }
-
   /// Ensure standard tasks exist with configured intervals
   Future<void> ensureStandardTasks() async {
     await ensureTask('sync', Duration(minutes: 30));

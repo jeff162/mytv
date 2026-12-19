@@ -9,7 +9,6 @@ import 'package:mytv_flutter/src/recommendations/recommender_rows.dart';
 import 'package:mytv_flutter/src/shows/show_payload_helper.dart';
 import 'package:mytv_flutter/src/shows/title_identity.dart';
 import 'package:mytv_flutter/src/tmdb/tmdb_models.dart';
-import 'package:mytv_flutter/src/tmdb/tmdb_service.dart';
 
 import 'support/test_database.dart';
 
@@ -264,13 +263,12 @@ void main() {
     );
   });
 
-  test('stored TMDB details are cache data: filling and refreshing them '
-      'leaves updatedAt and the sync queue alone', () async {
+  test('stored TMDB details are cache data: filling them leaves '
+      'updatedAt and the sync queue alone', () async {
     final (service, recommendation) = await seed();
-    var vote = 7.6;
     Future<Map<String, Object?>> fetch(MediaType mediaType, int tmdbId) async {
       expect((mediaType, tmdbId), (MediaType.tv, 111803));
-      return {'number_of_seasons': 3, 'vote_average': vote};
+      return {'number_of_seasons': 3, 'vote_average': 7.6};
     }
 
     expect(await service.fillTmdbDetails(recommendation, fetch), isTrue);
@@ -284,34 +282,6 @@ void main() {
     });
     expect((await stored()).updatedAt, recommendation.updatedAt);
 
-    vote = 8.1;
-    expect(await service.refreshTmdbDetails(fetch), 1);
-    expect((await stored()).tmdbData?['vote_average'], 8.1);
-
-    // When TMDB no longer knows the title, the refresh keeps what was
-    // stored and goes on.
-    expect(
-      await service.refreshTmdbDetails(
-        (_, _) async =>
-            throw TmdbServiceException('not found', statusCode: 404),
-      ),
-      0,
-    );
-    expect((await stored()).tmdbData?['vote_average'], 8.1);
-
-    // Offline or rate limited, every title would fail the same way, so
-    // the refresh stops and the scheduler tries again later.
-    for (final error in [
-      Exception('offline'),
-      TmdbServiceException('slow down', statusCode: 429),
-    ]) {
-      await expectLater(
-        service.refreshTmdbDetails((_, _) async => throw error),
-        throwsA(same(error)),
-      );
-    }
-    expect((await stored()).tmdbData?['vote_average'], 8.1);
-    expect((await stored()).updatedAt, recommendation.updatedAt);
     expect(
       await database.getQueuedOperations(profileId: recommendation.profileId),
       isEmpty,

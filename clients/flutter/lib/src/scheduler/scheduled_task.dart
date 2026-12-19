@@ -6,11 +6,8 @@ class ScheduledTask {
   ScheduledTask({required this.id, required this.interval, DateTime? lastRunAt})
     : lastRunAt = lastRunAt ?? DateTime.fromMillisecondsSinceEpoch(0);
 
-  /// Unique task identifier: the kind ('sync', 'date-rollover'), or
-  /// `kind:profileId` for one kept per profile ('tmdb-refresh').
+  /// Unique task identifier ('sync', 'date-rollover').
   final String id;
-
-  String get kind => id.split(':').first;
 
   /// Interval duration (e.g., Duration(hours: 24))
   final Duration interval;

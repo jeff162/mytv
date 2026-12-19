@@ -10,10 +10,12 @@
 // - Read a show or recommendation with SHOW_SELECT or RECOMMENDATION_SELECT,
 //   which join the two and give the row clients, sync and backups know.
 //   Selecting from the table alone misses the title's details.
-// - Details come from TMDB (services/fetchedTitles.ts), or inside a row
-//   someone sends (`offerTitleDetails`): a create, an edit or a backup. Those
-//   do not say when they were fetched, so they fill in what the title lacks
-//   and never replace what it has.
+// - Details come from TMDB, here or through a device
+//   (services/fetchedTitles.ts), or inside a row the web app or a backup
+//   sends (`offerTitleDetails`). Those do not say when they were fetched, so
+//   they fill in what the title lacks and never replace what it has. Sync
+//   carries a row without them (`withoutTitleFields`), and titles on their
+//   own (services/titleSync.ts).
 // - A title no row uses is removed by triggers (`createTitleTriggers` in
 //   database-migrations.ts), so no path that deletes a row has to remember.
 // - A row without a TMDB id has no title row, only its own `title`.
@@ -21,6 +23,7 @@
 import { db } from "./db";
 import type { StoredRecommendationRow, StoredShowRow, TitleRow } from "./db/types";
 import { parseTitleDetails, titleFieldsFromDetails, withEpisodesFrom } from "./titleDetails";
+import type { TitleCopy } from "./titleFreshness";
 import type { MediaType } from "../src/lib/titleIdentity";
 
 // Listed through the row types, so a column added to one has to be added here.
@@ -181,6 +184,49 @@ export function updateTitle(
   db.prepare(
     `UPDATE titles SET ${set.join(", ")} WHERE mediaType = @mediaType AND tmdbId = @tmdbId`,
   ).run({ ...fields, mediaType, tmdbId });
+}
+
+/** Gives a title a poster, when its details have not brought one. */
+export function updatePoster(mediaType: MediaType, tmdbId: number, posterUrl: string): void {
+  usedTitle(mediaType, tmdbId);
+  db.prepare("UPDATE titles SET posterUrl = ? WHERE mediaType = ? AND tmdbId = ?").run(
+    posterUrl,
+    mediaType,
+    tmdbId,
+  );
+}
+
+export type ListedTitle = TitleCopy & Pick<TitleRow, "mediaType" | "tmdbId">;
+
+/** Every title a profile's shows and recommendations use, without its details. */
+export function listProfileTitles(profileId: string): ListedTitle[] {
+  const rows = db
+    .prepare(
+      `SELECT used.mediaType, used.tmdbId, titles.watchRegion, titles.fetchedAt,
+              titles.tmdbData IS NOT NULL AS hasDetails, titles.posterUrl IS NOT NULL AS hasPoster
+       FROM (
+         SELECT mediaType, tmdbId FROM shows WHERE profileId = @profileId AND tmdbId IS NOT NULL
+         UNION
+         SELECT mediaType, tmdbId FROM recommendations WHERE profileId = @profileId AND tmdbId IS NOT NULL
+       ) used
+       LEFT JOIN titles ON titles.mediaType = used.mediaType AND titles.tmdbId = used.tmdbId
+       ORDER BY used.mediaType, used.tmdbId`,
+    )
+    .all({ profileId }) as Array<
+    Omit<ListedTitle, "hasDetails" | "hasPoster"> & { hasDetails: 0 | 1; hasPoster: 0 | 1 }
+  >;
+  return rows.map((row) => ({
+    ...row,
+    hasDetails: row.hasDetails === 1,
+    hasPoster: row.hasPoster === 1,
+  }));
+}
+
+/** [row] as sync carries it: its title's details travel apart from it. */
+export function withoutTitleFields(row: object): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(row).filter(([field]) => !(TITLE_FIELDS as readonly string[]).includes(field)),
+  );
 }
 
 /** The posters of a profile's titles, read before its rows are deleted. */

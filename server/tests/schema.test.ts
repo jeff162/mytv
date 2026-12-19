@@ -249,6 +249,48 @@ test("profiles' copies of a title's details become one row, merged", () => {
   assert.deepEqual(db.prepare("SELECT field FROM sync_field_edits").all(), [{ field: "rating" }]);
 });
 
+test("the sync log drops the title details its shows and recommendations carried", () => {
+  const db = baselineDatabase();
+  applyMigrations(db, 50);
+  const insert = db.prepare(
+    `INSERT INTO sync_operations (operationId, profileId, deviceId, entityType, entityId, action, payload, createdAt)
+     VALUES (@id, 'p', 'd', @entityType, @id, 'update', @payload, 1)`,
+  );
+  const details = {
+    posterUrl: "/p.jpg",
+    nextEpisodeReleaseDate: "2025-01-01",
+    lastAiredDate: "2024-12-25",
+    totalSeasons: 2,
+    totalEpisodes: 9,
+    tmdbData: { id: 1 },
+  };
+  const row = { title: "Dark", tmdbId: 1, rating: null };
+  for (const entityType of ["show", "recommendation", "incoming_show"]) {
+    insert.run({
+      id: entityType,
+      entityType,
+      payload: JSON.stringify({ ...row, ...details }),
+    });
+  }
+  insert.run({ id: "deleted", entityType: "show", payload: null });
+
+  applyMigrations(db);
+  const payloads = Object.fromEntries(
+    (
+      db.prepare("SELECT operationId, payload FROM sync_operations").all() as Array<{
+        operationId: string;
+        payload: string | null;
+      }>
+    ).map(({ operationId, payload }) => [operationId, JSON.parse(payload ?? "null")]),
+  );
+  assert.deepEqual(payloads, {
+    show: row,
+    recommendation: row,
+    incoming_show: { ...row, ...details },
+    deleted: null,
+  });
+});
+
 test("every timestamp column is an integer with no text default", () => {
   // Derived from the schema so a timestamp column added later is checked
   // without anyone remembering to list it here.

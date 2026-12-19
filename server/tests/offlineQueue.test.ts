@@ -467,6 +467,11 @@ test("a request queued before the account went stops naming it, and a settings c
   assert.equal(upgradeQueuedRequest({ ...queued("2"), url: "/api/account-settings" }), null);
 });
 
+test("a refresh queued before titles synced on their own is dropped", () => {
+  assert.equal(upgradeQueuedRequest({ ...queued("3"), url: "/api/shows/refresh" }), null);
+  assert.equal(queuedRequestProtocol(upgradeQueuedRequest(queued("3"))!), API_PROTOCOL_VERSION);
+});
+
 test("a step can drop a request the new protocol has no counterpart for", () => {
   assert.equal(upgradeQueuedRequest(queued("1"), { 1: () => null }, 2), null);
 });

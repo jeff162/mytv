@@ -62,7 +62,7 @@ test("a show's details with providers take one request, plus each season once", 
     });
   }) as typeof fetch;
   try {
-    const details = await fetchShowDetailsWithProviders(7, "US", 1);
+    const details = await fetchShowDetailsWithProviders(7, "US", [1]);
     assert.equal(details.seasons[1].episodes[0].air_date, "2024-01-01");
     assert.equal(details.seasons[1].episodes[0].id, 4567, "kept for episode marks");
     assert.deepEqual(seasonRequests.sort(), ["/3/tv/7/season/1", "/3/tv/7/season/2"]);
@@ -96,7 +96,7 @@ test("season 0's dates are fetched too, without taking a regular season's place"
     });
   }) as typeof fetch;
   try {
-    const details = await fetchShowDetailsWithProviders(7, "US", 1);
+    const details = await fetchShowDetailsWithProviders(7, "US", [1]);
     assert.deepEqual(
       seasonRequests.sort(),
       [0, 1, 2, 5, 6].map((n) => `/3/tv/7/season/${n}`),

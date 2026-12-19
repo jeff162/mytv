@@ -409,6 +409,49 @@ void main() {
       },
     );
 
+    test('a title\'s details reach a joining device, and those a device '
+        'fetches reach the web and every other profile', () async {
+      const tmdbId = 70001;
+      Map<String, Object?> details(int episodes) => {
+        'id': tmdbId,
+        'name': 'Severance',
+        'number_of_episodes': episodes,
+        'watch_region': 'US',
+        'seasons': [
+          {'season_number': 1, 'episode_count': episodes},
+        ],
+      };
+      final first = await web.createProfile('Titles one');
+      final second = await web.createProfile('Titles two');
+      for (final (profileId, extra) in [
+        (first, {'tmdbData': details(8)}),
+        (second, const <String, Object?>{}),
+      ]) {
+        await web.addShow(
+          profileId,
+          title: 'Severance',
+          status: ShowStatus.watching,
+          extra: {'tmdbId': tmdbId, ...extra},
+        );
+      }
+      final device = await Device.joined(database(), first);
+      expect((await device.titleDetails(tmdbId)).$1, details(8));
+
+      await device.fetched(details(9));
+      await device.sync();
+      final (_, fetchedAt) = await device.titleDetails(tmdbId);
+      for (final profileId in [first, second]) {
+        expect(await web.showDetails(profileId), {'Severance': details(9)});
+      }
+
+      await database().resetAllData();
+      final other = await Device.joined(database(), second);
+      expect(fetchedAt, isNotNull);
+      final taken = await other.titleDetails(tmdbId);
+      expect(taken.$1, details(9));
+      expect(taken.$2, fetchedAt);
+    });
+
     test(
       'edits to different fields of one show on each side both survive',
       () async {

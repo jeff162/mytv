@@ -22,6 +22,17 @@ const titleFields = [
   'tmdbData',
 ];
 
+/// A show's or recommendation's payload as the sync queue keeps it: titles
+/// sync on their own, so without the [titleFields].
+String? withoutTitleFields(String? payloadJson) {
+  final payload = ShowPayloadHelper.decodeObjectMap(payloadJson);
+  if (!titleFields.any(payload.containsKey)) return payloadJson;
+  return jsonEncode({
+    for (final MapEntry(:key, :value) in payload.entries)
+      if (!titleFields.contains(key)) key: value,
+  });
+}
+
 /// Details as an object, from JSON text or a payload; null when they are
 /// neither.
 TitleDetails? parseTitleDetails(Object? value) {

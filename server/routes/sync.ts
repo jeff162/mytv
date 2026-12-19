@@ -28,6 +28,8 @@ import {
   listShows,
   listSourceList,
 } from "../services/profileSnapshot";
+import { exchangeTitles, serverTitleHolder } from "../services/titleSync";
+import { listProfileTitles, withoutTitleFields } from "../titles";
 import { findInvalidTimestampField, isEpochMs } from "../timestamps";
 import { STALE_SOURCE_VERSION } from "../../src/lib/sourceVersions";
 
@@ -377,9 +379,9 @@ router.get("/api/sync/snapshot", authMiddleware, (req: AuthedRequest, res) => {
     return res.json({ success: true, ...household });
   }
   const snapshot = db.transaction(() => ({
-    shows: listShows(profileId),
+    shows: listShows(profileId).map(withoutTitleFields),
     sources: listSourceList(profileId),
-    recommendations: listRecommendations(profileId),
+    recommendations: listRecommendations(profileId).map(withoutTitleFields),
     contacts: listContacts(profileId),
     received: listReceived(profileId),
     sent: listSent(profileId),
@@ -389,6 +391,23 @@ router.get("/api/sync/snapshot", authMiddleware, (req: AuthedRequest, res) => {
     generations: getSyncGenerations(profileId),
   }))();
   return res.json({ success: true, ...snapshot });
+});
+
+// The titles behind those rows, which sync on their own
+// (server/services/titleSync.ts).
+router.get("/api/sync/titles", authMiddleware, (req: AuthedRequest, res) => {
+  return res.json({
+    success: true,
+    ...serverTitleHolder(),
+    titles: listProfileTitles(req.profileId!),
+  });
+});
+
+router.post("/api/sync/titles", authMiddleware, (req: AuthedRequest, res) => {
+  return res.json({
+    success: true,
+    ...exchangeTitles(req.profileId!, req.body?.send, req.body?.want),
+  });
 });
 
 // A device adds a profile it made, with everything it holds for it, in

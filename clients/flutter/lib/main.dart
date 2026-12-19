@@ -39,6 +39,7 @@ import 'src/home/watch_now_tab_content.dart';
 import 'src/legal/mytv_legal.dart';
 import 'src/local/local_database.dart';
 import 'src/local/local_models.dart';
+import 'src/local/title_freshness.dart';
 import 'src/recommendations/add_recommendation_form.dart';
 import 'src/recommendations/household_inbox.dart';
 import 'src/recommendations/share_import_service.dart';
@@ -68,6 +69,7 @@ import 'src/shows/update_progress_dialog.dart';
 import 'src/shows/show_mutation_service.dart';
 import 'src/shows/show_payload_helper.dart';
 import 'src/shows/title_identity.dart';
+import 'src/shows/title_refresh.dart';
 import 'src/sources/source_edit_sheet.dart';
 import 'src/sources/source_helper.dart';
 import 'src/sources/sources_page.dart';
@@ -171,6 +173,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   late final SyncOrchestrator _syncOrchestrator;
   late final OpportunisticSyncService _opportunisticSyncService;
   late final TmdbService _tmdbService;
+  late final TitleRefresh _titleRefresh;
   late final RecommendationDetailsFiller _recommendationDetails;
   late final HouseholdInbox _householdInbox;
   late final PageFilterStore _pageFilters;
@@ -181,7 +184,6 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   HomeSnapshotService? _homeSnapshotService;
   SessionBootstrapService? _bootstrapService;
   late Future<HomeSnapshot> _snapshotFuture;
-  final Map<String, Future<bool>> _tmdbRefreshes = {};
   bool _evaluateScheduledTasksAgain = false;
 
   /// Counts pulls to refresh: each starts a new visit for the held layouts.
@@ -301,12 +303,20 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         );
         _refreshSnapshot();
       },
+      titleHolderProvider: () async => TitleHolder(
+        watchRegion: await _tmdbService.watchRegion(),
+        asksTmdb: await _tmdbService.isConfigured(),
+      ),
       serverConnectionService: _serverConnectionService,
     );
     _opportunisticSyncService = OpportunisticSyncService(
       synchronize: _performSyncNow,
     );
     _tmdbService = TmdbService(secureSettings: _secureSettingsService);
+    _titleRefresh = TitleRefresh(
+      database: LocalDatabase.instance,
+      tmdbService: _tmdbService,
+    );
     _recommendationDetails = RecommendationDetailsFiller(
       fill: (recommendation) => _recommendationMutationService.fillTmdbDetails(
         recommendation,
@@ -449,32 +459,22 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
     _evaluatingScheduledTasks = true;
     try {
-      final dueTasks = await _schedulerService.checkDueAndReturn(
-        profileId: await _getStoredActiveProfileId(),
-      );
+      final dueTasks = await _schedulerService.getDueTasks();
       for (final task in dueTasks) {
         try {
-          switch (task.kind) {
+          switch (task.id) {
             case 'sync':
               await _handleSyncTask();
               break;
             case 'date-rollover':
               _handleDateRolloverTask();
               break;
-            case SchedulerService.tmdbRefreshKind:
-              // Without a key, or with another profile active by now, there
-              // was no refresh to record, so it stays due.
-              if (!await _tmdbService.isConfigured() ||
-                  !await _refreshTmdb(task.id)) {
-                continue;
-              }
-              break;
           }
           await _schedulerService.markTaskComplete(task.id);
         } catch (e) {
           // Reduce offline log noise by backing off retries for network failures.
           if (TaskErrorPolicy.isLikelyOfflineError(e)) {
-            final retryDelay = TaskErrorPolicy.retryDelayForTask(task.kind);
+            final retryDelay = TaskErrorPolicy.retryDelayForTask(task.id);
             await _schedulerService.deferTask(task.id, retryDelay: retryDelay);
             debugPrint(
               'Scheduled task ${task.id} deferred for ${retryDelay.inMinutes}m after network failure: $e',
@@ -484,17 +484,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
           // Log but don't crash if a task fails
           debugPrint('Scheduled task ${task.id} failed: $e');
-          // A failed TMDB refresh waits before trying again too. Left due,
-          // it would run again on every resume, repeating its requests to
-          // a TMDB that is refusing them (a rate limit, a bad key).
-          if (task.kind == SchedulerService.tmdbRefreshKind) {
-            await _schedulerService.deferTask(
-              task.id,
-              retryDelay: TaskErrorPolicy.retryDelayForTask(task.kind),
-            );
-          }
         }
       }
+      await _refreshTitlesOutOfDate();
     } finally {
       _evaluatingScheduledTasks = false;
       if (_evaluateScheduledTasksAgain) {
@@ -531,50 +523,40 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     _refreshSnapshot();
   }
 
-  /// Refreshes the active profile's TMDB details and records it under
-  /// [taskId], or returns false when that is not the active profile's task.
-  /// One runs at a time for a profile; a second request joins it.
-  Future<bool> _refreshTmdb(String taskId) {
-    return _tmdbRefreshes[taskId] ??= () async {
-      Future<bool> isActive() async {
-        final profileId = await _getStoredActiveProfileId();
-        return profileId != null &&
-            profileId.isNotEmpty &&
-            SchedulerService.tmdbRefreshTaskId(profileId) == taskId;
-      }
-
-      try {
-        if (!await isActive()) return false;
-        await _runTmdbRefresh(isActive);
-        return await isActive();
-      } finally {
-        unawaited(_tmdbRefreshes.remove(taskId));
-      }
-    }();
+  /// Brings the active profile's titles that are out of date up to date. A
+  /// failure is only logged: `TitleRefresh` waits before it is due again.
+  Future<void> _refreshTitlesOutOfDate() async {
+    final profileId = await _getStoredActiveProfileId();
+    if (profileId == null || profileId.isEmpty) return;
+    try {
+      if (!await _titleRefresh.isDue(profileId)) return;
+      await _refreshTitles(profileId);
+    } catch (error) {
+      debugPrint('Title refresh failed: $error');
+    }
   }
 
-  Future<void> _runTmdbRefresh(Future<bool> Function() isActive) async {
-    final updatedShows = await _showMutationService
-        .refreshTmdbMetadataForActiveProfile();
-    if (!await isActive()) return;
-    final updatedCount =
-        updatedShows +
-        (await _tmdbService.isConfigured()
-            ? await _recommendationMutationService.refreshTmdbDetails(
-                _tmdbService.fetchTitleDetails,
-              )
-            : 0);
-
-    if (updatedCount <= 0) {
-      return;
+  /// Fetches [profileId]'s titles from TMDB after a sync, so the ones the
+  /// server or another device has fetched are not asked for again, and
+  /// requests another sync to send what this device fetched.
+  Future<void> _refreshTitles(String profileId, {bool all = false}) async {
+    try {
+      await _opportunisticSyncService.runNow();
+    } catch (error) {
+      debugPrint('Sync before the title refresh failed: $error');
     }
-
-    _refreshSnapshot();
+    try {
+      if (await _titleRefresh.refresh(profileId, all: all) > 0) {
+        _requestOpportunisticSync();
+      }
+    } finally {
+      // Also for the titles stored before a failure.
+      _refreshSnapshot();
+    }
   }
 
   /// The Settings header's Refresh, as on the web: fetches the latest TMDB
-  /// details (air dates) for the library now, and counts as the day's
-  /// scheduled refresh.
+  /// details (air dates) for the library now.
   Future<void> _refreshShowDataNow() async {
     if (_refreshingShowData) return;
     // Without a key the refresh does nothing, so saying it worked would be
@@ -598,10 +580,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     try {
       final profileId = await _getStoredActiveProfileId();
       if (profileId != null && profileId.isNotEmpty) {
-        final taskId = SchedulerService.tmdbRefreshTaskId(profileId);
-        if (await _refreshTmdb(taskId)) {
-          await _schedulerService.markTaskComplete(taskId);
-        }
+        await _refreshTitles(profileId, all: true);
       }
       message = 'Watchlist updated with latest air dates!';
     } catch (e) {
@@ -874,8 +853,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   }
 
   /// A pull on Watch Now or Library: re-sorts at once, syncs, re-sorts with
-  /// what the sync brought, and runs whatever scheduled task is due, which is
-  /// the TMDB refresh at most once a day. That part is not waited for, since
+  /// what the sync brought, then runs whatever scheduled task is due and
+  /// refreshes titles that are out of date. That part is not waited for, since
   /// it can take long and updates the cards in place.
   Future<void> _pullToRefresh() async {
     setState(() => _visit++);

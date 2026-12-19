@@ -5,6 +5,7 @@ import 'dart:convert';
 
 import '../shows/title_identity.dart';
 import 'title_details.dart';
+import 'title_freshness.dart';
 
 class LocalShow {
   const LocalShow({
@@ -47,26 +48,40 @@ class LocalTitle {
   const LocalTitle({
     required this.mediaType,
     required this.tmdbId,
+    this.posterUrl,
     this.tmdbDataText,
+    this.watchRegion,
     this.fetchedAt,
   });
 
   final MediaType mediaType;
   final int tmdbId;
 
+  final String? posterUrl;
+
   /// The stored details as JSON text.
   final String? tmdbDataText;
+  final String? watchRegion;
 
-  /// When TMDB last answered this device, or null when the details came
-  /// from elsewhere and nothing says how old they are.
+  /// When TMDB gave the details, to this device or to the server, or null
+  /// when they came inside a row and nothing says how old they are.
   final int? fetchedAt;
 
   TitleDetails? get details => parseTitleDetails(tmdbDataText);
 
+  TitleCopy get copy => TitleCopy(
+    hasDetails: tmdbDataText != null,
+    hasPoster: posterUrl != null,
+    watchRegion: watchRegion,
+    fetchedAt: fetchedAt,
+  );
+
   factory LocalTitle.fromRow(Map<String, Object?> row) => LocalTitle(
     mediaType: _mediaType(row['mediaType']),
     tmdbId: row['tmdbId'] as int,
+    posterUrl: row['posterUrl'] as String?,
     tmdbDataText: row['tmdbData'] as String?,
+    watchRegion: row['watchRegion'] as String?,
     fetchedAt: _asInt(row['fetchedAt']),
   );
 }

@@ -10,8 +10,6 @@ import 'package:mytv_flutter/src/local/local_models.dart';
 import 'package:mytv_flutter/src/security/secure_settings_service.dart';
 import 'package:mytv_flutter/src/session/session_bootstrap.dart';
 import 'package:mytv_flutter/src/session/session_models.dart';
-import 'package:mytv_flutter/src/shows/fetched_titles.dart';
-import 'package:mytv_flutter/src/shows/title_identity.dart';
 import 'package:mytv_flutter/src/sync/local_sync_service.dart';
 import 'package:mytv_flutter/src/sync/sync_client.dart';
 import 'package:mytv_flutter/src/sync/sync_types.dart';
@@ -1523,127 +1521,42 @@ void main() {
       expect(stored.map((row) => row.name), ['Pat']);
     });
 
-    // TMDB details are cache data: the server's copy replaces one the device
-    // did not fetch itself even when the row is not newer, and a row without
-    // any keeps the device's.
-    test('the snapshot takes the server\'s recommendation details, and a '
-        'row without details keeps the device\'s', () async {
+    test('a snapshot row leaves the details of its title alone', () async {
       final suffix = '${DateTime.now().microsecondsSinceEpoch}-rec-details';
       final profileId = 'profile-$suffix';
-      Map<String, Object?> row(
-        String id, {
-        Object? tmdbData,
-        int updatedAt = 1000,
-      }) => {
-        'id': id,
+      final row = {
+        'id': 'kept-$suffix',
         'profileId': profileId,
-        'title': id,
-        'tmdbId': id.startsWith('kept') ? 9001 : 9002,
-        'tmdbData': tmdbData,
-        'updatedAt': updatedAt,
+        'title': 'Kept',
+        'tmdbId': 9001,
+        'updatedAt': 1000,
       };
-      for (final id in ['refreshed', 'kept']) {
-        await database.upsertRecommendation(
-          LocalRecommendation(
-            id: '$id-$suffix',
-            profileId: profileId,
-            title: id,
-            updatedAt: 1000,
-            rawJson: jsonEncode(row(id, tmdbData: {'vote_average': 7.0})),
-          ),
-        );
-      }
-
+      await database.upsertRecommendation(
+        LocalRecommendation(
+          id: 'kept-$suffix',
+          profileId: profileId,
+          title: 'Kept',
+          updatedAt: 1000,
+          rawJson: jsonEncode({
+            ...row,
+            'tmdbData': {'vote_average': 7.0},
+          }),
+        ),
+      );
       final service = LocalSyncService(
         database: database,
         cursor: 0,
         profileId: profileId,
         syncClient: _snapshotSyncClient(
           profileId: profileId,
-          recommendations: [
-            // Older than the device's row, as after a server refresh, which
-            // leaves updatedAt alone. Sent as an object, as for shows.
-            row(
-              'refreshed-$suffix',
-              tmdbData: {'vote_average': 8.5},
-              updatedAt: 500,
-            ),
-            row('kept-$suffix'),
-          ],
+          recommendations: [row],
         ),
       );
-      await service.seedFromServerSnapshot();
-
-      final stored = {
-        for (final r in await database.getRecommendations(profileId: profileId))
-          r.id: r,
-      };
-      expect(stored['refreshed-$suffix']!.tmdbData, {'vote_average': 8.5});
-      expect(stored['kept-$suffix']!.tmdbData, {'vote_average': 7.0});
-
-      // An authoritative seed replaces the row, and still keeps the details.
-      await service.seedFromServerSnapshot(authoritative: true);
-      final again = await database.getRecommendations(profileId: profileId);
-      expect(again.firstWhere((r) => r.id == 'kept-$suffix').tmdbData, {
-        'vote_average': 7.0,
-      });
-    });
-
-    test('a movie this device found available stays new when the server has '
-        'older details', () async {
-      final suffix = '${DateTime.now().microsecondsSinceEpoch}-movie';
-      final profileId = 'profile-$suffix';
-      const tmdbId = 9100;
-      Map<String, Object?> on(String provider) => {
-        'id': tmdbId,
-        'watch_providers': {
-          'flatrate': [
-            {'provider_name': provider},
-          ],
-        },
-      };
-      final row = {
-        'id': 'movie-$suffix',
-        'profileId': profileId,
-        'title': 'Film',
-        'status': 'watching',
-        'mediaType': 'movie',
-        'tmdbId': tmdbId,
-        'tmdbData': jsonEncode(on('Max')),
-        'availableSince': null,
-        'updatedAt': 1000,
-      };
-      await database.upsertSource(
-        LocalSource(
-          id: 'source-$suffix',
-          profileId: profileId,
-          name: 'Netflix',
-          type: 'streaming',
-          isActive: true,
-          updatedAt: 1000,
-        ),
-      );
-      final service = LocalSyncService(
-        database: database,
-        cursor: 0,
-        profileId: profileId,
-        syncClient: _snapshotSyncClient(profileId: profileId, shows: [row]),
-      );
-      await service.seedFromServerSnapshot();
-      await storeFetchedDetails(
-        database,
-        mediaType: MediaType.movie,
-        tmdbId: tmdbId,
-        details: on('Netflix'),
-      );
-
-      await service.seedFromServerSnapshot();
-
-      final stored = jsonDecode(
-        (await database.getShows(profileId: profileId)).single.rawJson!,
-      );
-      expect(stored['tmdbData'], on('Netflix'));
-      expect(stored['availableSince'], isNotNull);
+      for (final authoritative in [false, true]) {
+        await service.seedFromServerSnapshot(authoritative: authoritative);
+        final stored = await database.getRecommendations(profileId: profileId);
+        expect(stored.single.tmdbData, {'vote_average': 7.0});
+      }
     });
 
     group('pushing', () {

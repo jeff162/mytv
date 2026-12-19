@@ -156,16 +156,6 @@ blank notes would make the two mean the same thing everywhere.
 
 ## Server, web client and tooling
 
-### Flutter session bootstrap tests fail on a busy machine
-
-Tests in `clients/flutter/test/session_bootstrap_test.dart` that load from a server now and then fail with
-the server's answer missing (an empty server id, no profiles). Startup gives the server a real 750 ms
-(`_startupNetworkBudget` in `session_bootstrap.dart`), and when the machine is busy, as when the suite runs in
-parallel parts, the work misses it and the app falls back to its stored data. Setting the budget to zero
-gives the same failures. Resolve it so a real failure there is not taken for this one: let the tests set the
-budget, so that only a test about a slow server depends on it. Raising the number would only make the
-failure rarer.
-
 ### Remove the old fallback font copy from the Flutter web build
 
 `scripts/flutter-stamped.js` copies Roboto to `assets/fonts/fallback/Roboto-Regular.ttf`, where builds
@@ -253,8 +243,9 @@ The web app's server check (`checkServerPing` in `src/lib/api.ts`) gives up afte
 reports the server offline, so a server busy for a moment (a Raspberry Pi 3 answering a new device's
 first sync, say) flashes the offline banner on other devices until the next check 5 seconds later.
 Seen opening Settings, whose data section checks the server. Treat the server as offline after two
-missed checks, or when a request fails outright, so a slow answer alone does not. Related:
-[a slow TMDB refresh does the same](tmdb-usage.md).
+missed checks, or when a request fails outright, so a slow answer alone does not. A request
+that times out needs
+[the same rule](tmdb-usage.md#web-a-timeout-must-not-look-like-the-server-going-offline).
 
 ### Server test coverage gaps
 

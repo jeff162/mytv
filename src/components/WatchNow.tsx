@@ -103,7 +103,7 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
     toast.undo(`Marked watched: ${show.title}`, markWatched(show));
   };
 
-  // Once-per-day TMDB resync; whether it is due is LibraryContext's.
+  // Brings titles that are out of date up to date from TMDB.
   useEffect(() => {
     const checkAutoRefresh = async () => {
       try {

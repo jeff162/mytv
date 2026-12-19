@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // SPDX-FileCopyrightText: 2026 Jeffrey Orlin
 
+import '../local/title_details.dart';
+import '../local/title_freshness.dart';
+import '../shows/title_identity.dart';
+
 class SyncOperation {
   const SyncOperation({
     required this.operationId,
@@ -204,6 +208,117 @@ class ProfileSnapshot {
     );
   }
 }
+
+/// The server's titles for a profile, with the age of each copy there
+/// (`GET /api/sync/titles`).
+class ServerTitleIndex {
+  const ServerTitleIndex({required this.server, required this.titles});
+
+  final TitleHolder server;
+  final List<ServerTitleEntry> titles;
+
+  static ServerTitleIndex? fromJson(Map<String, Object?> json) {
+    final watchRegion = json['watchRegion'];
+    final titles = json['titles'];
+    if (watchRegion is! String || titles is! List<dynamic>) return null;
+    return ServerTitleIndex(
+      server: TitleHolder(
+        watchRegion: watchRegion,
+        asksTmdb: json['asksTmdb'] == true,
+      ),
+      titles: [for (final row in titles) ?ServerTitleEntry.fromJson(row)],
+    );
+  }
+}
+
+typedef TitleId = ({MediaType mediaType, int tmdbId});
+
+TitleId? _titleId(Object? json) {
+  if (json is! Map) return null;
+  final mediaType = json['mediaType'] == null
+      ? null
+      : readMediaType(json['mediaType']);
+  final tmdbId = json['tmdbId'];
+  return mediaType == null || tmdbId is! num
+      ? null
+      : (mediaType: mediaType, tmdbId: tmdbId.toInt());
+}
+
+class ServerTitleEntry {
+  const ServerTitleEntry(this.id, this.copy);
+
+  final TitleId id;
+  final TitleCopy copy;
+
+  static ServerTitleEntry? fromJson(Object? json) {
+    final id = _titleId(json);
+    if (id == null || json is! Map) return null;
+    return ServerTitleEntry(
+      id,
+      TitleCopy(
+        hasDetails: json['hasDetails'] == true,
+        hasPoster: json['hasPoster'] == true,
+        watchRegion: json['watchRegion'] as String?,
+        fetchedAt: (json['fetchedAt'] as num?)?.toInt(),
+      ),
+    );
+  }
+}
+
+/// A title as the server gives it.
+class ServerTitle {
+  const ServerTitle({
+    required this.mediaType,
+    required this.tmdbId,
+    this.posterUrl,
+    this.details,
+    this.fetchedAt,
+  });
+
+  final MediaType mediaType;
+  final int tmdbId;
+  final String? posterUrl;
+  final TitleDetails? details;
+  final int? fetchedAt;
+
+  TitleCopy get copy => TitleCopy(
+    hasDetails: details != null,
+    hasPoster: posterUrl != null,
+    watchRegion: details?['watch_region'] as String?,
+    fetchedAt: fetchedAt,
+  );
+
+  static ServerTitle? fromJson(Object? json) {
+    final id = _titleId(json);
+    if (id == null || json is! Map) return null;
+    return ServerTitle(
+      mediaType: id.mediaType,
+      tmdbId: id.tmdbId,
+      posterUrl: json['posterUrl'] as String?,
+      details: parseTitleDetails(json['tmdbData']),
+      fetchedAt: (json['fetchedAt'] as num?)?.toInt(),
+    );
+  }
+}
+
+/// What `POST /api/sync/titles` did: when each title the server took was
+/// fetched, as it stored it, and the titles asked for.
+typedef TitleExchange = ({
+  List<({TitleId id, int? fetchedAt})> stored,
+  List<ServerTitle> titles,
+});
+
+TitleExchange readTitleExchange(Map<String, Object?> json) => (
+  stored: [
+    for (final row in json['stored'] as List<dynamic>? ?? const [])
+      if (_titleId(row) case final id?)
+        (id: id, fetchedAt: ((row as Map)['fetchedAt'] as num?)?.toInt()),
+  ],
+  titles: [
+    for (final row in json['titles'] as List<dynamic>? ?? const [])
+      ?ServerTitle.fromJson(row),
+  ],
+);
 
 /// What a household send did (`POST /api/share/send-local`): who got a
 /// send and how many shows it carried, and who was skipped because they

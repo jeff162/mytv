@@ -520,8 +520,7 @@ talking to.
 
 ## ADR-027: What TMDB says about a title is kept once, apart from each profile's row
 
-**Status:** Accepted. Built on the server and in Flutter's database; syncing titles
-on their own follows ([shared titles](backlog/shared-titles.md)).
+**Status:** Accepted.
 
 A show or movie's TMDB details are one `titles` row, keyed by media type and
 TMDB id. A profile's show or recommendation holds only what is that profile's
@@ -538,6 +537,13 @@ copies old.
 - Seasons and episodes stay inside the stored details, because nothing queries
   across episodes.
 - Details are not edits. They log no operation, change no `updatedAt`, and are
-  never reported as losing to a newer edit.
+  never reported as losing to a newer edit. They sync on their own, and the
+  newest fetch wins (`fetchedAt`), because details inside every show were nearly
+  all of what a sync transferred and did not say how old they were.
+- `fetchedAt` is apart from `updatedAt`, which decides whose edit wins, so a
+  refresh that moved that would look like an edit.
+- The server does not refresh on a schedule of its own, because it would fetch
+  for profiles nobody opens. Two devices opened at once may both fetch a title,
+  which is harmless.
 - A movie's `availableSince` stays on the show, because it depends on the
   profile's sources.

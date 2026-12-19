@@ -136,6 +136,13 @@ class _FakeServer {
           'generations': _generations,
           'operations': const [],
         });
+      case '/api/sync/titles':
+        return json({
+          'success': true,
+          'watchRegion': 'US',
+          'asksTmdb': false,
+          'titles': const [],
+        });
       case '/api/sync/snapshot' when household:
         return json({
           'success': true,

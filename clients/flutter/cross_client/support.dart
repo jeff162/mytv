@@ -45,6 +45,7 @@ import 'package:mytv_flutter/src/local/local_models.dart';
 import 'package:mytv_flutter/src/recommendations/recommendation_mutation_service.dart';
 import 'package:mytv_flutter/src/server/server_connection_service.dart';
 import 'package:mytv_flutter/src/session/session_bootstrap.dart';
+import 'package:mytv_flutter/src/shows/fetched_titles.dart';
 import 'package:mytv_flutter/src/shows/show_mutation_service.dart';
 import 'package:mytv_flutter/src/shows/show_payload_helper.dart';
 import 'package:mytv_flutter/src/shows/title_identity.dart';
@@ -195,6 +196,20 @@ class Device {
         ),
     };
   }
+
+  /// The stored TMDB details of a title, and when TMDB gave them.
+  Future<(Map<String, Object?>?, int?)> titleDetails(int tmdbId) async {
+    final title = await database.usedTitle(MediaType.tv, tmdbId);
+    return (title?.details, title?.fetchedAt);
+  }
+
+  /// Stores [details] as TMDB's answer to this device.
+  Future<void> fetched(Map<String, Object?> details) => storeFetchedDetails(
+    database,
+    mediaType: MediaType.tv,
+    tmdbId: details['id']! as int,
+    details: details,
+  );
 
   /// When each show was last watched, by title. It is a time each client
   /// sets, so a test checks that the two agree rather than its value.
@@ -449,6 +464,17 @@ class WebClient {
           status: row['status'] as String,
           isArchived: row['isArchived'] == 1,
           service: row['service'] as String?,
+        ),
+    };
+  }
+
+  /// The TMDB details a show's page reads, by title.
+  Future<Map<String, Object?>> showDetails(String profileId) async {
+    final rows = await _send('GET', '/api/shows', profileId: profileId);
+    return {
+      for (final row in (rows as List).cast<Map<String, Object?>>())
+        row['title'] as String: jsonDecode(
+          row['tmdbData'] as String? ?? 'null',
         ),
     };
   }
