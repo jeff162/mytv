@@ -27,6 +27,7 @@ import {
 import messages from "../shared/messages.json";
 import protocol from "../shared/protocol.json";
 import { qrCodeSvg } from "../shared/qrCode";
+import { isTravelMode } from "../shared/travelMode";
 import type { HttpsInfo } from "../src/lib/types";
 
 const require = createRequire(import.meta.url);
@@ -833,12 +834,14 @@ async function startApp() {
       // whatever folder the app was started from instead of the data folder.
       await import("../server");
       serverStarted = true;
-      const mdnsUrl = `http://${getMdnsHost()}:${PORT}`;
+      // In travel mode the network name answers nothing, so the window gives the address that
+      // works.
+      const travelMode = isTravelMode();
       sendWindowState({
         heading: "MyTV running",
         dataFolder: userDataPath,
-        detailLabel: "Accessible from:",
-        detailUrl: mdnsUrl,
+        detailLabel: travelMode ? "This computer only (travel mode):" : "Accessible from:",
+        detailUrl: travelMode ? `http://localhost:${PORT}` : `http://${getMdnsHost()}:${PORT}`,
       });
     } catch (err: any) {
       console.error(err);

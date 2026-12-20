@@ -89,7 +89,7 @@ export const DESKTOP_SETTINGS: DesktopSetting[] = [
   {
     key: "MDNS_NAME",
     label: "Network name",
-    help: "The server is reachable on the home network at http://<name>.local:<port>",
+    help: "The server is reachable on the home network at http://<name>.local:<port>.",
     kind: "text",
     tab: "advanced",
     placeholder: "mytv",
@@ -115,11 +115,19 @@ export const DESKTOP_SETTINGS: DesktopSetting[] = [
   {
     key: "RUN_BUNDLED_CADDY",
     label: "Start Caddy Server",
-    help: "Serves MyTV over HTTPS . Disable if a server already exists.",
+    help: "Serves MyTV over HTTPS. Disable if a server already exists.",
     kind: "checkbox",
     tab: "advanced",
     live: false,
     defaultOn: true,
+  },
+  {
+    key: "MYTV_TRAVEL_MODE",
+    label: "Travel mode (disable network access)",
+    help: "MyTV does not listen for requests on the network. It is only accessible from a local browser.",
+    kind: "checkbox",
+    tab: "advanced",
+    live: false,
   },
 ];
 

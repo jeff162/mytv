@@ -18,6 +18,7 @@ import { readHttpsSettings, type CaddyLink } from "../caddy";
 import { flutterWebUrl } from "../caddyLink";
 import { readCaddyRoot, rememberCaddyRoot } from "../caddyRootChange";
 import { DATA_DIR } from "../db";
+import { isTravelMode } from "../../shared/travelMode";
 
 const router = apiRouter();
 
@@ -30,8 +31,10 @@ function link(): CaddyLink | null {
   }
 }
 
-// Null when a setting is malformed, which the log already reports where Caddy is started.
+// Null when a setting is malformed, which the log already reports where Caddy is started, and in
+// travel mode, where no other device can reach this server.
 async function flutterWebAddress(): Promise<string | null> {
+  if (isTravelMode()) return null;
   const address = link();
   if (!address) return null;
   try {

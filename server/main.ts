@@ -23,6 +23,7 @@ import { describeServerBuild } from "./buildInfo";
 import { buildApi } from "./api";
 import { allowedHostNames, refuseOtherHost } from "./hostCheck";
 import { repairDuplicates } from "./services/duplicateRepair";
+import { isTravelMode } from "../shared/travelMode";
 
 startCacheSweeps();
 
@@ -130,7 +131,8 @@ async function startServer() {
     app.get("/{*path}", (req, res) => res.sendFile("index.html", { root: distPath }));
   }
 
-  const server = app.listen(PORT, "0.0.0.0", (err?: Error) => {
+  const travelMode = isTravelMode();
+  const server = app.listen(PORT, travelMode ? "127.0.0.1" : "0.0.0.0", (err?: Error) => {
     // Express 5 calls this when the listen fails too, with the error, which
     // the "error" handler below reports. Everything here waits for the port:
     // a second start by mistake would otherwise overwrite the running
@@ -141,9 +143,15 @@ async function startServer() {
     console.log(`🚀 Server running on http://localhost:${PORT} (pidfile: ${PIDFILE_PATH})`);
     // Announced only once it answers, so a server that cannot take its port
     // never tells the network it is there.
-    startMdnsAdvertising(PORT);
+    if (travelMode) {
+      console.log(
+        "🧳 Travel mode: MyTV answers only on this computer, and is not announced or served over HTTPS.",
+      );
+    } else {
+      startMdnsAdvertising(PORT);
+    }
     startFlutterWebServer(hostCheck, api, rootPath);
-    void startBundledCaddy(DATA_DIR);
+    if (!travelMode) void startBundledCaddy(DATA_DIR);
     watchCaddyRoot();
   });
 
