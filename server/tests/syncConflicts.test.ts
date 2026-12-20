@@ -216,3 +216,53 @@ test("edits of a row whose create was refused are refused with it, not as edits 
     ids(operations).map((operationId) => ({ operationId, error: "duplicate source name" })),
   );
 });
+
+// RAISE(FAIL) leaves the row the trigger fired on in place, so only the
+// savepoint takes it out. A friend, because a show's insert has a savepoint of
+// its own.
+test("a change the database refuses fails alone, and leaves nothing behind", async (t) => {
+  db.exec(`
+    CREATE TEMP TRIGGER refuse_friend AFTER INSERT ON main.contacts WHEN NEW.id = 'bad'
+    BEGIN SELECT RAISE(FAIL, 'refused'); END;
+  `);
+  t.after(() => db.exec("DROP TRIGGER refuse_friend"));
+  const [before, bad, after] = ["before", "bad", "after"].map((id) =>
+    op("contact", id, "create", { name: id }),
+  );
+
+  const answer = await push([before, bad, after]);
+
+  assert.deepEqual(
+    answer.errors.map((error) => error.operationId),
+    [bad.operationId],
+  );
+  assert.equal(answer.applied, 2);
+  const friends = db.prepare("SELECT id FROM contacts ORDER BY id").pluck().all();
+  assert.deepEqual(friends, ["after", "before"]);
+  const logged = db.prepare("SELECT operationId FROM sync_operations ORDER BY sequence").pluck();
+  assert.deepEqual(logged.all(), ids([before, after]));
+});
+
+test("a database failure that is not the change's fault fails the push, so the device keeps it", async (t) => {
+  db.function("disk_full", () => {
+    throw Object.assign(new Error("database or disk is full"), { code: "SQLITE_FULL" });
+  });
+  db.exec(`
+    CREATE TEMP TRIGGER fill_disk AFTER INSERT ON main.shows WHEN NEW.id = 'late'
+    BEGIN SELECT disk_full(); END;
+  `);
+  t.after(() => db.exec("DROP TRIGGER fill_disk"));
+  const operations = ["early", "late"].map((id, index) =>
+    op("show", id, "create", { title: id, mediaType: "tv", tmdbId: index + 1, status: "watching" }),
+  );
+
+  const response = await fetch(`${baseUrl}/api/sync/push`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ deviceId: "phone", cursor: 0, operations }),
+  });
+
+  assert.equal(response.status, 500);
+  assert.equal(db.prepare("SELECT count(*) FROM shows").pluck().get(), 0);
+  assert.equal(db.prepare("SELECT count(*) FROM sync_operations").pluck().get(), 0);
+});
