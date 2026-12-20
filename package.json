@@ -153,7 +153,7 @@
     "tailwindcss": "^4.1.14",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2",
-    "vite": "^8.3.5",
+    "vite": "^8.4.4",
     "vite-plugin-electron": "^1.2.0",
     "vite-plugin-electron-renderer": "^1.0.0"
   },
