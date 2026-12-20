@@ -97,9 +97,9 @@ export interface ApplySyncOperationResult {
 }
 
 // The server's rules for a pushed change, by kind of data (ADR-006):
-// - A delete leaves a tombstone. A create or update made no later than it is
-//   refused, and so is a delete of a row edited since the delete was made. A
-//   create after the delete starts the row afresh.
+// - A delete leaves a tombstone. A create made no later than it is refused, and
+//   so are any update of a row that is gone and a delete of a row edited since
+//   the delete was made. A create after the delete starts the row afresh.
 // - A field without a version goes to the newest edit of that field
 //   (sync_field_edits), not of the row, so edits of different fields both
 //   keep. A field that loses comes back in lostFields for the device to tell
@@ -283,7 +283,7 @@ function applyShowOperation(
     const changesProgress = hasAnyKey(updates, ["currentSeason", "currentEpisode"]);
     const baseVersions = readBaseVersions(payload);
 
-    if (operationIsStaleAgainstTombstone(operation, context, id, context.profileId)) {
+    if (!existingShow) {
       return { status: "skipped", reason: "stale show update after delete" };
     }
     if (
@@ -501,7 +501,7 @@ function applySourceOperation(
     );
     const changedGroups = changedSourceGroups(updates);
 
-    if (operationIsStaleAgainstTombstone(operation, context, id, scopeId)) {
+    if (!existingSource) {
       return { status: "skipped", reason: "stale source update after delete" };
     }
     // Both columns are required, so writing either as null would throw and
@@ -683,7 +683,7 @@ function applyRecommendationOperation(
     if (!payload || (Object.hasOwn(payload, "title") && typeof payload.title !== "string")) {
       return { status: "skipped", reason: "missing recommendation update payload" };
     }
-    if (operationIsStaleAgainstTombstone(operation, context, id, context.profileId)) {
+    if (!rowExists("recommendations", id, context.profileId)) {
       return { status: "skipped", reason: "stale recommendation update after delete" };
     }
     const updates = pickColumns(
@@ -923,7 +923,7 @@ function applyContactOperation(
     ) {
       return { status: "skipped", reason: "missing contact update payload" };
     }
-    if (operationIsStaleAgainstTombstone(operation, context, id, context.profileId)) {
+    if (!rowExists("contacts", id, context.profileId)) {
       return { status: "skipped", reason: "stale contact update after delete" };
     }
     const updates = pickColumns(
@@ -1090,6 +1090,10 @@ function clearOperationTombstone(
   if (entityType === "show" || entityType === "recommendation" || entityType === "contact") {
     clearFieldEdits(context.profileId, entityType, entityId);
   }
+}
+
+function rowExists(table: "recommendations" | "contacts", id: string, profileId: string): boolean {
+  return !!db.prepare(`SELECT 1 FROM ${table} WHERE id = ? AND profileId = ?`).get(id, profileId);
 }
 
 function pickColumns(

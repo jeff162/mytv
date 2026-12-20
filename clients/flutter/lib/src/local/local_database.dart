@@ -1253,8 +1253,7 @@ class LocalDatabase {
   static const _titledEntityTypes = {'show', 'recommendation'};
 
   /// The profile's queued changes, oldest first. [entityTypes] keeps only
-  /// those types; [excludeEntityTypes] leaves those out; [excludeHeld]
-  /// leaves out changes held for the user to decide, which a send must.
+  /// those types; [excludeEntityTypes] leaves those out.
   /// Filtering here rather than after the [limit] matters: a batch of
   /// changes that cannot be sent must not hold back the ones behind it.
   Future<List<LocalSyncQueueItem>> getQueuedOperations({
@@ -1262,14 +1261,12 @@ class LocalDatabase {
     int? limit = 200,
     Set<String>? entityTypes,
     Set<String> excludeEntityTypes = const {},
-    bool excludeHeld = false,
   }) async {
     final db = await _requireDb();
     final (where, whereArgs) = _queueFilter(
       profileId,
       entityTypes,
       excludeEntityTypes,
-      excludeHeld: excludeHeld,
     );
     final rows = await db.query(
       'sync_queue',
@@ -1295,7 +1292,7 @@ class LocalDatabase {
         .toList();
   }
 
-  /// Holds a queued change back for its user to decide, recording the
+  /// Marks a queued change as held for its user to decide, recording the
   /// collision, or updates the recorded collision of one already held.
   Future<void> holdQueuedOperation(
     String operationId, {
@@ -1305,21 +1302,6 @@ class LocalDatabase {
     await db.update(
       'sync_queue',
       {'collisionJson': collisionJson},
-      where: 'operationId = ?',
-      whereArgs: [operationId],
-    );
-  }
-
-  /// Lets a held change be sent again, with [payloadJson] replacing what it
-  /// sends when given.
-  Future<void> releaseQueuedOperation(
-    String operationId, {
-    String? payloadJson,
-  }) async {
-    final db = await _requireDb();
-    await db.update(
-      'sync_queue',
-      {'collisionJson': null, 'payloadJson': ?payloadJson},
       where: 'operationId = ?',
       whereArgs: [operationId],
     );
@@ -1397,9 +1379,8 @@ class LocalDatabase {
   (String, List<Object?>) _queueFilter(
     String profileId,
     Set<String>? entityTypes,
-    Set<String> excludeEntityTypes, {
-    bool excludeHeld = false,
-  }) {
+    Set<String> excludeEntityTypes,
+  ) {
     String placeholders(Set<String> values) =>
         List.filled(values.length, '?').join(', ');
     final clauses = ['profileId = ?'];
@@ -1415,7 +1396,6 @@ class LocalDatabase {
       );
       args.addAll(excludeEntityTypes);
     }
-    if (excludeHeld) clauses.add('collisionJson IS NULL');
     return (clauses.join(' AND '), args);
   }
 

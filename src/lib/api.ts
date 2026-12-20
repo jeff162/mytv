@@ -385,13 +385,14 @@ async function fetchWithAuth(
       throw err;
     } catch (e: any) {
       // 409 is a conflict the caller resolves, such as a stale show
-      // progress edit, so it keeps the server's error fields. A refused
-      // share code's error is written for the user.
+      // progress edit, and 404 an edit of a row deleted elsewhere, so both
+      // keep the server's error fields. A refused share code's error is
+      // written for the user.
       if (
         e.unrecognizedProfileId ||
         e.senderName ||
         e.refusedCode ||
-        (response.status === 409 && e.error)
+        ([404, 409].includes(response.status) && e.error)
       )
         throw e;
       console.error(`API Error (${response.status}) at ${url}:`, text.slice(0, 500));
@@ -445,11 +446,13 @@ let isProcessingQueue = false;
 //     device has moved since (ADR-006).
 //   staleSource: a source change, made from a version of the source another
 //     device has changed since (ADR-022).
+//   deleted: an edit of a row deleted elsewhere since.
 //   restored: made before the profile's data, or the household source list,
 //     was restored or wiped on the server.
 //   outdated: made under an older API protocol with no conversion step.
 //   refused: any other refusal.
-export type ReplayRefusal = "stale" | "staleSource" | "restored" | "outdated" | "refused";
+export type ReplayRefusal =
+  "stale" | "staleSource" | "deleted" | "restored" | "outdated" | "refused";
 
 // What became of one replayed request: sent (or already applied before),
 // refused, or left queued, because the server can't be reached, took too
@@ -510,6 +513,7 @@ async function replayQueuedRequest(item: QueuedOfflineRequest): Promise<ReplayOu
     return "held";
   }
   if (body.generationChanged === true) return "restored";
+  if (response.status === 404) return "deleted";
   if (body.error === "stale show progress version" || body.error === "stale show watch later") {
     return alreadyApplied(item, body.show, ["currentSeason", "currentEpisode", "status"])
       ? "sent"

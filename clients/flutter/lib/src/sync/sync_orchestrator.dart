@@ -71,12 +71,6 @@ class SyncOrchestrator {
   final void Function(AppProfile profile, String serverName, String reason)?
   onProfileJoinRefused;
 
-  /// How many times a sync pulls, compares and sends again after the
-  /// server refuses changes that collide with ones made while it synced.
-  /// Each pass holds what it finds for the user, so a second is normally
-  /// the last; the bound only stops a busy server keeping a sync going.
-  static const _maxSendAttempts = 3;
-
   SyncResetStore get _resetStore => SyncResetStore(database);
 
   static const _nothingSeeded = ProfileSnapshotSeedResult(
@@ -293,11 +287,11 @@ class SyncOrchestrator {
   }
 
   /// Pulls the server's changes to one log, the profile's or the household
-  /// source list's ([household]), compares this device's queued changes
-  /// with the server's rows, sends those that do not collide, and
+  /// source list's ([household]), sends this device's queued changes, and
   /// refreshes from the server's rows. The profile's titles are exchanged
-  /// around that refresh (see `title_sync.dart`). Collisions no rule settles are held
-  /// for the user (see `sync_collisions.dart`). First it compares the sync
+  /// around that refresh (see `title_sync.dart`). Changes the server refuses
+  /// as collisions no rule settles are held for the user (see
+  /// `sync_collisions.dart`). First it compares the sync
   /// generation this device last synced the log against with the server's:
   /// a difference means the server's data was restored or wiped since (see
   /// [SyncGenerations]), and the user chooses what happens before anything
@@ -358,10 +352,10 @@ class SyncOrchestrator {
       onChangesRefused: onChangesRefused,
     );
 
-    // A device that missed changes the server no longer holds cannot
-    // compare: with changes of its own it asks its user before applying
+    // A device that missed changes the server no longer holds may not send
+    // its own: with changes of its own it asks its user before applying
     // anything, and without any it reloads the server's rows.
-    var pull = await syncService.pullAndApply(
+    final pull = await syncService.pullAndApply(
       since: cursorInt,
       applyAfterGap: !hasQueued,
     );
@@ -370,28 +364,17 @@ class SyncOrchestrator {
     }
     syncService.cursor = pull.cursor;
 
-    ProfileSnapshot? snapshot;
-    for (var attempt = 1; ; attempt++) {
-      snapshot = await syncClient.fetchSnapshot();
-      await syncService.holdCollisions(snapshot);
-      final pushed = await syncService.pushQueuedOperations();
-      // Rows read before sending are stale once the server took changes.
-      if (pushed.applied > 0 || pushed.conflicted) snapshot = null;
-      if (!pushed.conflicted || attempt == _maxSendAttempts) break;
-      pull = await syncService.pullAndApply(since: syncService.cursor);
-      syncService.cursor = pull.cursor;
-    }
+    await syncService.pushQueuedOperations();
 
     final titles = household
         ? null
         : await _titleSync(syncClient, profileId: profileId);
-    // Rows read before the server worked out which movies the titles sent
-    // make available are stale too.
-    if (await titles?.sendNewer() ?? false) snapshot = null;
+    // Before the rows are read, because the server works out from the titles
+    // sent which movies are available.
+    await titles?.sendNewer();
 
     final seedResult = await syncService.seedFromServerSnapshot(
       authoritative: pull.snapshotRequired,
-      snapshot: snapshot,
       ownTitles: await titles?.ownTitles(),
     );
     await database.setSetting(

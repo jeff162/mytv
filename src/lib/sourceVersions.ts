@@ -29,8 +29,9 @@ export type SourceBaseVersions = Record<SourceVersionGroup, number | null>;
 
 const GROUPS = Object.keys(SOURCE_VERSION_GROUPS) as SourceVersionGroup[];
 
-// The refusal for each group, which devices match (COLLISION_REASONS in
-// server/routes/sync.ts) and the web's offline replay reads.
+// The refusal for each group, which sync push answers as a collision
+// (COLLISION_REASONS in server/routes/sync.ts) and the web's offline replay
+// reads.
 export const STALE_SOURCE_VERSION: Record<SourceVersionGroup, string> = {
   availability: "stale source availability version",
   details: "stale source details version",
@@ -57,7 +58,6 @@ export function changedSourceGroups(updates: Record<string, unknown>): SourceVer
 // [updates] without the groups changed elsewhere since that already hold what
 // it would write, such as a source suspended on two devices: those are not a
 // conflict, and writing them again would change nothing but the version.
-// Flutter drops them the same way before it sends (`checkQueuedChange`).
 export function withoutSourceChangesAlreadyMade<T extends Record<string, unknown>>(
   updates: T,
   base: SourceBaseVersions,

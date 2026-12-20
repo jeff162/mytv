@@ -472,9 +472,9 @@ class LocalSyncQueueItem {
   final String? payloadJson;
   final int? appliedAt;
 
-  /// Set while the change is held back because it collides with one made
-  /// elsewhere, until the user decides: the collision's kind and the other
-  /// version (see `SyncCollision`). Held changes are not sent.
+  /// Set while the change is held because it collides with one made
+  /// elsewhere, until the user decides or the server takes it: the other
+  /// version (see `SyncCollision`).
   final String? collisionJson;
 
   bool get isHeld => collisionJson != null;

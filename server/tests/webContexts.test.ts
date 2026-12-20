@@ -276,6 +276,25 @@ test("a failed show edit puts back only its own fields, not a later click's", as
   assert.deepEqual([show?.comments, show?.rating], ["before", 2]);
 });
 
+test("an edit of a show or source deleted elsewhere takes it off the page and says so", async () => {
+  db.prepare(
+    "INSERT INTO shows (id, profileId, title, mediaType) VALUES ('show-1', ?, 'Andor', 'tv')",
+  ).run(PROFILE);
+  insertSource("src-a", "Netflix");
+  const { library } = await mount();
+  const source = library().sources.find((s) => s.id === "src-a")!;
+  db.exec("DELETE FROM shows; DELETE FROM sources;");
+
+  await act(async () => {
+    assert.equal(await library().updateShow("show-1", { rating: 2 }), false);
+    await library().updateSource(source, { name: "Max" });
+  });
+
+  assert.deepEqual([library().shows, library().sources], [[], []]);
+  assert.ok(screen.getByText(/"Andor" was deleted/));
+  assert.ok(screen.getByText(/"Netflix" was deleted/));
+});
+
 test("a review save sends only what changed, keeping text edited on another device", async () => {
   db.prepare(
     "INSERT INTO shows (id, profileId, title, mediaType, comments) VALUES ('show-1', ?, 'Andor', 'tv', 'before')",

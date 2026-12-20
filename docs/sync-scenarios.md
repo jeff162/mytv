@@ -88,7 +88,7 @@ next episode.
 
 **Expected:** Flutter advances the local row immediately and displays the
 normal undo notification. The first opportunistic sync attempt begins after a
-short 500 ms debounce, then pulls, compares, pushes, reconciles, and refreshes the
+short 500 ms debounce, then pulls, pushes, reconciles, and refreshes the
 visible snapshot. The web app reflects the resulting progress after its next
 read/refresh.
 
@@ -165,15 +165,11 @@ it forward, the farther position wins, and the mark the move back cleared stays 
 rename it differently (or suspend it, for a different part of the source, and
 delete a show the offline device then edits). Bring the offline device back.
 
-**Expected:** The returning device pulls, compares, and holds the rename
-instead of sending it: its own name stays on screen, and its other changes
-sync. A suspend on the other device does not collide with a rename and both
-apply. An edit to a show deleted elsewhere is held too. A held change is not
-sent on later syncs until the user decides, and is released by itself if the
-other device's change comes to match it. If the other device's rename lands
-between the returning device's comparison and its push, the server refuses the
-push as a conflict and the device compares again and holds it, with nothing
-lost. With the profile on the household list, a source changed by another
+**Expected:** The server refuses the returning device's rename, and the device
+holds it: its own name stays on screen, and its other changes sync. A suspend on the other device does not collide with a rename and both
+apply. An edit to a show deleted elsewhere is held too. A held change
+stays held over later syncs until the user decides, and settles by itself if
+the other device's change comes to match it. With the profile on the household list, a source changed by another
 profile's device collides the same way.
 
 **Deciding:** A banner says how many changes need a choice; tapping it shows
@@ -356,7 +352,8 @@ what was left, in the order it was made. The rating and the new show arrive;
 the device's notes stay, because each field goes to its newest edit and the
 web edit carries the time it was made. The watched episode is refused because
 the device moved that show first, and the web app says one change wasn't
-saved. A queued change made before a Replace or Delete All My Data on the
+saved. An edit of a show deleted on the device meanwhile is reported too, as
+made to something deleted. A queued change made before a Replace or Delete All My Data on the
 server is refused the same way and reported, rather than applied to the
 restored rows. A queued request that fails because the server is still down,
 or a proxy answers for it, stays queued.

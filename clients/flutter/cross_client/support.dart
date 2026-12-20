@@ -143,6 +143,14 @@ class Device {
 
   Future<void> sync() => _sync.synchronizeNow();
 
+  /// Answers the dialog for the one row with changes held for the user.
+  Future<void> decideHeldRow({required bool keep}) async {
+    final row = (await _sync.heldRows()).single;
+    await (keep
+        ? _sync.keepThisDevicesVersion(row)
+        : _sync.useOtherVersion(row));
+  }
+
   late final HouseholdSourcesService _householdSources =
       HouseholdSourcesService(database: database, bootstrapService: _bootstrap);
 

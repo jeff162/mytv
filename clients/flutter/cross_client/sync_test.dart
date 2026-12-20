@@ -608,6 +608,54 @@ void main() {
       });
     });
 
+    // Scenario 8b in docs/sync-scenarios.md.
+    for (final (choice, keep) in [
+      ('kept, it comes back on both', true),
+      ('not kept, it goes from the device too', false),
+    ]) {
+      test(
+        'a show edited on a device and deleted on the web: $choice',
+        () async {
+          final profileId = await web.createProfile('Deleted elsewhere');
+          final showId = await web.addShow(
+            profileId,
+            title: 'Severance',
+            status: ShowStatus.watching,
+          );
+          final device = await Device.joined(database(), profileId);
+          await web.deleteShow(profileId, showId);
+          final show = await device.show('Severance');
+          await device.showEdits.updateShow(
+            show,
+            title: show.title,
+            service: show.service,
+            status: show.status,
+            isArchived: show.isArchived,
+            payloadUpdates: const {'rating': 2},
+          );
+          // Held, and still held after the sync that sends it again.
+          await device.sync();
+          await device.sync();
+
+          await device.decideHeldRow(keep: keep);
+          await device.sync();
+
+          await expectBoth(
+            device,
+            profileId,
+            shows: {
+              if (keep)
+                'Severance': expectedShow(
+                  status: ShowStatus.watching,
+                  rating: 2,
+                ),
+            },
+            recommendations: const {},
+          );
+        },
+      );
+    }
+
     test(
       'edits to different fields of one show on each side both survive',
       () async {

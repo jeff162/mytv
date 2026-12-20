@@ -193,6 +193,7 @@ router.patch("/api/sources/:id", authMiddleware, (req: AuthedRequest, res) => {
 
   try {
     const current = selectSourceForSync(id, scopeId);
+    if (!current) return res.status(404).json({ error: "Source not found" });
     const base = readSourceBaseVersions(baseVersions);
     updates = withoutSourceChangesAlreadyMade(updates, base, current);
     const staleGroup = staleSourceGroup(updates, base, current);

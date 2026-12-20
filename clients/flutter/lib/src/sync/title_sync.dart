@@ -51,9 +51,8 @@ class TitleSync {
   Future<ServerTitleIndex> _readIndex() async =>
       _index ??= await syncClient.fetchTitleIndex();
 
-  /// Sends the titles this device holds newer than the server. Returns
-  /// whether the server took any.
-  Future<bool> sendNewer() async {
+  /// Sends the titles this device holds newer than the server.
+  Future<void> sendNewer() async {
     final index = await _readIndex();
     final held = await database.getTitleCopies();
     final newer = [
@@ -62,7 +61,6 @@ class TitleSync {
             when isNewerCopy(copy, entry.copy, index.server))
           entry.id,
     ];
-    var taken = false;
     for (final batch in _batches(newer)) {
       final send = <String, LocalTitle>{
         for (final id in batch)
@@ -74,7 +72,6 @@ class TitleSync {
       for (final (:id, :fetchedAt) in answer.stored) {
         final sent = send[_key(id)];
         if (sent == null) continue;
-        taken = true;
         _serverCopies[_key(id)] = TitleCopy(
           hasDetails: sent.copy.hasDetails,
           hasPoster: sent.copy.hasPoster,
@@ -88,7 +85,6 @@ class TitleSync {
         }
       }
     }
-    return taken;
   }
 
   /// The server's copies as [sendNewer] left them, where it changed them.

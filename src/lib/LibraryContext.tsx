@@ -275,6 +275,13 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
             await refetch();
             return false;
           }
+          if (refused === "Show not found") {
+            toast.info(
+              `"${current?.title ?? "This show"}" was deleted on another device, so this change wasn't saved.`,
+            );
+            await refetch();
+            return false;
+          }
           console.error("updateShow failed, refetching", e);
           changeShows((prev) => prev.map((s) => (s.id === id ? withoutChange(s) : s)));
           await refetch();
@@ -501,6 +508,11 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       } catch (e) {
         if (Object.values(STALE_SOURCE_VERSION).includes((e as { error?: string })?.error ?? "")) {
           toast.info(`"${seen.name}" was updated on another device, so this change was rejected.`);
+          await refetch();
+          return;
+        }
+        if ((e as { error?: string })?.error === "Source not found") {
+          toast.info(`"${seen.name}" was deleted on another device, so this change wasn't saved.`);
           await refetch();
           return;
         }

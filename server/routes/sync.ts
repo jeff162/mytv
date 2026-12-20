@@ -8,7 +8,7 @@ import type { Response } from "express";
 import { db } from "../db";
 import { authMiddleware, type AuthedRequest } from "../auth";
 import type { SyncDeviceRow, SyncOperationRow } from "../db/types";
-import { applySyncOperation } from "../services/syncApplier";
+import { applySyncOperation, type ApplySyncOperationResult } from "../services/syncApplier";
 import {
   getSyncGenerations,
   raiseSyncGeneration,
@@ -27,6 +27,7 @@ import {
   listRecommendations,
   listShows,
   listSourceList,
+  snapshotRow,
 } from "../services/profileSnapshot";
 import { combineTitleCopies, listMergedCopies } from "../services/titleCopies";
 import { exchangeTitles, serverTitleHolder } from "../services/titleSync";
@@ -551,14 +552,24 @@ router.get("/api/sync/pull", authMiddleware, (req: AuthedRequest, res) => {
   });
 });
 
+interface SyncConflict {
+  operationId: string;
+  error: string;
+  row: Record<string, unknown> | null;
+}
+
 interface AppliedOperations {
   accepted: number;
   applied: number;
   storedOnly: number;
   skipped: number;
   errors: Array<{ operationId: string | null; error: string }>;
-  /** Changes that collide with one made elsewhere; see isCollision. */
-  conflicts: Array<{ operationId: string; error: string }>;
+  /**
+   * Changes that collide with one made elsewhere (see isCollision), each
+   * with the server's row as the snapshot carries it, or null when it is
+   * gone.
+   */
+  conflicts: SyncConflict[];
   /**
    * Applied updates some of whose fields lost to newer edits made
    * elsewhere (newest edit wins, server/services/fieldEdits.ts). The rest
@@ -604,6 +615,12 @@ function applyOperations(
     partial: [],
   };
   let secondCopyPossible = false;
+  // What was refused of each row earlier in this push. Later changes to the
+  // row may build on it, so they are refused with it: as collisions for the
+  // user to decide together, or, where its create was refused by rule, for
+  // that reason rather than as edits of a row deleted elsewhere.
+  const collided = new Map<string, SyncConflict[]>();
+  const refusedCreates = new Map<string, string>();
 
   for (const operation of operations) {
     const normalized = normalizeOperation(operation, log);
@@ -642,9 +659,25 @@ function applyOperations(
     }
 
     counts.accepted++;
-    const applyResult = applySyncOperation(normalized.operation, {
-      profileId: log.id,
-    });
+    const { operationId, entityType, entityId, action } = normalized.operation;
+    const rowKey = `${entityType}:${entityId}`;
+    const earlier = collided.get(rowKey);
+    // A create carries the whole row, so it is tried after changes refused
+    // because the row was gone, and replaces them.
+    const mayReplaceEarlier = action === "create" && earlier?.[0].row === null;
+    const refusal =
+      earlier && !mayReplaceEarlier
+        ? earlier[0].error
+        : action === "update"
+          ? refusedCreates.get(rowKey)
+          : undefined;
+    const applyResult: ApplySyncOperationResult = refusal
+      ? { status: "skipped", reason: refusal }
+      : applySyncOperation(normalized.operation, { profileId: log.id });
+    if (earlier && applyResult.status === "applied") {
+      counts.conflicts = counts.conflicts.filter((conflict) => !earlier.includes(conflict));
+      collided.delete(rowKey);
+    }
     if (applyResult.status === "applied") {
       counts.applied++;
       if (applyResult.lostFields?.length) {
@@ -676,11 +709,14 @@ function applyOperations(
           normalized.operation.operationId,
         );
       }
-    } else if (isCollision(applyResult.reason)) {
-      counts.conflicts.push({
-        operationId: normalized.operation.operationId,
-        error: applyResult.reason ?? "sync operation collided",
-      });
+    } else if (earlier || isCollision(applyResult.reason)) {
+      const conflict: SyncConflict = {
+        operationId,
+        error: earlier?.[0].error ?? applyResult.reason ?? "sync operation collided",
+        row: earlier ? earlier[0].row : entityId ? snapshotRow(log.id, entityType, entityId) : null,
+      };
+      counts.conflicts.push(conflict);
+      collided.set(rowKey, [...(earlier ?? []), conflict]);
       db.prepare("DELETE FROM sync_operations WHERE operationId = ?").run(
         normalized.operation.operationId,
       );
@@ -688,10 +724,9 @@ function applyOperations(
       counts.storedOnly++;
     } else {
       counts.skipped++;
-      counts.errors.push({
-        operationId: normalized.operation.operationId,
-        error: applyResult.reason ?? "sync operation rejected",
-      });
+      const error = applyResult.reason ?? "sync operation rejected";
+      counts.errors.push({ operationId, error });
+      if (action === "create") refusedCreates.set(rowKey, error);
       db.prepare("DELETE FROM sync_operations WHERE operationId = ?").run(
         normalized.operation.operationId,
       );
@@ -715,14 +750,11 @@ function mayMakeSecondCopy({ entityType, action, payload }: NormalizedSyncOperat
 // A change that collides with one made elsewhere which no rule settles: a
 // stale version of a source's details, availability or links, an update
 // to a row deleted since, or a delete of a row edited since. It is refused
-// but not discarded: the device keeps it, pulls, and holds it for its user
-// to decide (ADR-022 in docs/decisions.md). Devices
-// compare before they push, so this catches a change that landed while the
-// device was syncing; each kind here must be one the device's comparison
-// also finds, or the device would retry it forever. A stale progress edit
-// is not one: the farther position wins, by rule, as the newest of other
-// edits does. Nor is a create of a deleted id, which the device cannot
-// see coming.
+// but not discarded: the device holds it, with the server's row, for its
+// user to decide (ADR-022 in docs/decisions.md), and sends it again on each
+// sync until then, so one whose collision has gone is taken. A stale
+// progress edit is not one: the farther position wins, by rule, as the
+// newest of other edits does.
 const COLLISION_REASONS = new Set([
   ...Object.values(STALE_SOURCE_VERSION),
   "stale show update after delete",

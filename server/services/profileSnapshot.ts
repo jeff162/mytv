@@ -30,6 +30,26 @@ export function showSyncPayload(row: ShowRow): Record<string, unknown> {
   };
 }
 
+// The rows of each kind a device can hold a refused change to (ADR-022), by
+// the log they belong to, as a snapshot carries them.
+const SNAPSHOT_ROWS = {
+  show: (logId: string) => listShows(logId).map(withoutTitleFields),
+  source: (logId: string) => listSourceList(logId) as Record<string, unknown>[],
+  recommendation: (logId: string) => listRecommendations(logId).map(withoutTitleFields),
+  contact: (logId: string) => listContacts(logId) as Record<string, unknown>[],
+};
+
+/** One row as a snapshot carries it, or null when the server has none. */
+export function snapshotRow(
+  logId: string,
+  entityType: string,
+  id: string,
+): Record<string, unknown> | null {
+  if (!Object.hasOwn(SNAPSHOT_ROWS, entityType)) return null;
+  const rows = SNAPSHOT_ROWS[entityType as keyof typeof SNAPSHOT_ROWS](logId);
+  return rows.find((row) => row.id === id) ?? null;
+}
+
 /** The profile's sources: the household list while the profile uses it. */
 export function listSources(profileId: string | undefined): unknown[] {
   return listSourceList(getSourceScopeId(profileId));

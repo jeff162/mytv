@@ -26,15 +26,15 @@ import 'sync_types.dart';
 // - The server rejects it, and it is dropped, recorded in the rejected-changes
 //   report and told to the user, so none disappears unseen.
 // - It collides with a change made elsewhere that no rule settles
-//   (sync_collisions.dart). It stays queued and is held for the user, and
-//   held changes are not sent until the user decides.
+//   (sync_collisions.dart). It stays queued, held for the user, and is sent
+//   again on each sync in case the collision has gone.
 // - The log was reset on the server (its generation changed, or this device
 //   was away past the purge point). It stays queued and the sync stops with
 //   SyncResetPending, for the user to choose between the copies.
 //
 // While a row has a change queued here, pulls and snapshots leave this
-// device's version of it alone: the comparison before sending decides
-// between the two, and the snapshot after it brings the server's row. An
+// device's version of it alone: the server decides between the two when the
+// change is sent, and the snapshot after that brings its row. An
 // authoritative snapshot also removes rows the server lacks, except those.
 class LocalSyncService {
   LocalSyncService({
@@ -78,36 +78,58 @@ class LocalSyncService {
 
   static const sourceEntityTypes = {'source', 'sources'};
 
-  /// Sends every queued change, [batchSize] at a time, leaving out those
-  /// held for the user. Changes the server refused as collisions stay
-  /// queued, and [PushResult.conflicted] says to pull, compare and send
-  /// again; nothing more is sent until then.
-  Future<PushResult> pushQueuedOperations() async {
+  /// Sends every queued change, [batchSize] at a time, those held for the
+  /// user among them: the server refuses them again, with its row as it is
+  /// now, or takes them once nothing collides. Returns how many changes the
+  /// server took.
+  Future<int> pushQueuedOperations() async {
     var applied = 0;
+    final sent = <String>{};
     while (true) {
-      final batch = await _pushBatch();
-      applied += batch.applied;
-      // Every change in a batch leaves the queue unless it collided, so
-      // each pass sends new ones and the loop ends.
-      if (batch.conflicted || !batch.full) {
-        return PushResult(applied: applied, conflicted: batch.conflicted);
-      }
+      final batch = await _nextBatch(sent);
+      if (batch.isEmpty) return applied;
+      sent.addAll(batch.map((item) => item.operationId));
+      applied += await _pushBatch(batch);
     }
   }
 
-  Future<({int applied, bool conflicted, bool full})> _pushBatch() async {
-    final syncableQueued = await _syncableQueue(limit: batchSize);
-    if (syncableQueued.isEmpty) {
-      return (applied: 0, conflicted: false, full: false);
+  /// The oldest queued changes not yet [sent] in this push. One to a row
+  /// with a change the server refused earlier in it may build on that one,
+  /// so it is held with it rather than sent, as the server does within a
+  /// batch.
+  Future<List<LocalSyncQueueItem>> _nextBatch(Set<String> sent) async {
+    final batch = <LocalSyncQueueItem>[];
+    final refusedRows = <String, String>{};
+    for (final item in await database.getQueuedOperations(
+      profileId: profileId,
+      limit: null,
+    )) {
+      final row = '${_entityTypeName(item.entityType)}:${item.entityId}';
+      if (sent.contains(item.operationId)) {
+        if (item.collisionJson case final collision?) {
+          refusedRows[row] = collision;
+        }
+      } else if (refusedRows[row] case final collision?) {
+        await database.holdQueuedOperation(
+          item.operationId,
+          collisionJson: collision,
+        );
+      } else {
+        batch.add(item);
+        if (batch.length == batchSize) break;
+      }
     }
+    return batch;
+  }
 
+  Future<int> _pushBatch(List<LocalSyncQueueItem> batch) async {
     final pushResponse = await syncClient.pushOperations(
-      operations: syncableQueued.map(_toSyncOperation).toList(),
+      operations: batch.map(_toSyncOperation).toList(),
       cursor: cursor,
       profileGeneration: profileGeneration,
       householdSourcesGeneration: householdSourcesGeneration,
     );
-    final pushedSourceOperations = syncableQueued.any(
+    final pushedSourceOperations = batch.any(
       (item) => _isSourceEntity(item.entityType.toLowerCase()),
     );
 
@@ -118,7 +140,7 @@ class LocalSyncService {
       throw const SyncResetPending(SyncResetKind.deviceAway);
     }
 
-    final settled = await _settleSentOperations(syncableQueued, pushResponse);
+    final settled = await _settleSentOperations(batch, pushResponse);
     if (pushResponse.profileResetRequired) {
       throw const SyncResetPending(SyncResetKind.profileRestored);
     }
@@ -136,112 +158,7 @@ class LocalSyncService {
       }
     }
 
-    return (
-      applied: settled.applied,
-      conflicted: pushResponse.conflicts.isNotEmpty,
-      full: syncableQueued.length == batchSize,
-    );
-  }
-
-  /// Compares the profile's queued changes with [snapshot], the server's
-  /// current rows (see `sync_collisions.dart`): a change that collides with
-  /// one made elsewhere is held for the user, one the server already has is
-  /// dropped, and a held change whose collision has gone is released.
-  /// A change to a copy of a title the server combined into another is sent
-  /// as it is, though the server no longer lists that row.
-  /// Returns how many changes are held afterwards.
-  Future<int> holdCollisions(ProfileSnapshot snapshot) async {
-    final queued = await database.getQueuedOperations(
-      profileId: profileId,
-      limit: null,
-    );
-    if (queued.isEmpty) return 0;
-    final rows = <String, Map<String, Map<String, Object?>>>{
-      'shows': _byId(snapshot.shows),
-      'sources': _byId(snapshot.sources),
-      'recommendations': _byId(snapshot.recommendations),
-      'contacts': _byId(snapshot.contacts),
-    };
-    final merged = {
-      for (final id in snapshot.mergedShows) 'shows:$id',
-      for (final id in snapshot.mergedRecommendations) 'recommendations:$id',
-    };
-    final created = <String>{};
-    final alreadyOnServer = <String>[];
-    // A row's held changes are decided together, and a later change to it
-    // may build on a held one (an edit made here after it), so once a row
-    // has a held change the rest of its changes wait with it.
-    final heldRowCollisions = <String, SyncCollision>{};
-    var held = 0;
-    for (final item in queued) {
-      final table = _tableForEntityType(item.entityType.toLowerCase());
-      final id = item.entityId;
-      if (table == null || id == null) continue;
-      final key = '$table:$id';
-      final heldRow = heldRowCollisions[key];
-      final check = merged.contains(key)
-          ? const SendAsIs()
-          : heldRow != null
-          ? HoldForUser(heldRow)
-          : checkQueuedChange(
-              item,
-              remote: rows[table]?[id],
-              createdHere: created.contains(key),
-            );
-      if (item.action.toLowerCase() == 'create') created.add(key);
-      switch (check) {
-        case HoldForUser(
-              collision: SyncCollision(
-                kind: SyncCollisionKind.deletedElsewhere,
-              ),
-            )
-            when await database.getEntityRow(table: table, id: id) == null:
-          // Deleted here as well, so both sides agree.
-          alreadyOnServer.add(item.operationId);
-        case HoldForUser(:final collision):
-          await database.holdQueuedOperation(
-            item.operationId,
-            collisionJson: collision.toJsonText(),
-          );
-          heldRowCollisions[key] = collision;
-          held++;
-        case SendAsIs():
-          if (item.isHeld) {
-            await database.releaseQueuedOperation(item.operationId);
-          }
-          _advanceSource(rows, table, id, item.payloadJson);
-        case AlreadyOnServer():
-          alreadyOnServer.add(item.operationId);
-        case SendTrimmed(:final payload):
-          await database.releaseQueuedOperation(
-            item.operationId,
-            payloadJson: jsonEncode(payload),
-          );
-          _advanceSource(rows, table, id, jsonEncode(payload));
-      }
-    }
-    await database.markOperationsApplied(alreadyOnServer);
-    await database.purgeAppliedOperations(profileId: profileId);
-    return held;
-  }
-
-  Map<String, Map<String, Object?>> _byId(List<Map<String, Object?>> rows) => {
-    for (final row in rows) ?_asString(row['id']): row,
-  };
-
-  /// After a source update will be sent, later changes to the same source
-  /// are compared with the row as it will be (see [sourceRowAfter]).
-  void _advanceSource(
-    Map<String, Map<String, Map<String, Object?>>> rows,
-    String table,
-    String id,
-    String? payloadJson,
-  ) {
-    if (table != 'sources') return;
-    final remote = rows[table]?[id];
-    final payload = _decodePayload(payloadJson);
-    if (remote == null || payload == null) return;
-    rows[table]![id] = sourceRowAfter(remote, payload);
+    return settled.applied;
   }
 
   /// The rows with changes held for the user, in queue order.
@@ -378,7 +295,7 @@ class LocalSyncService {
     final remote = SyncCollision.fromJsonText(held.last.collisionJson)?.remote;
     if (remote == null) {
       // The row goes before its changes: should the app stop between the
-      // two, the next comparison drops changes to a row gone on both sides,
+      // two, the next sync drops changes to a row gone on both sides,
       // where a row left without its changes would never sync again.
       await database.deleteEntity(table: table, id: row.entityId);
       await database.deleteQueuedOperationsForEntity(
@@ -464,7 +381,10 @@ class LocalSyncService {
   Future<AddProfileResponse> addProfileToServer(
     Map<String, Object?> profile,
   ) async {
-    final queued = await _syncableQueue(limit: null);
+    final queued = await database.getQueuedOperations(
+      profileId: profileId,
+      limit: null,
+    );
     final response = await syncClient.addProfile(
       profile: profile,
       operations: queued.map(_toSyncOperation).toList(),
@@ -525,19 +445,10 @@ class LocalSyncService {
     });
   }
 
-  /// The queued changes to send: not those held for the user.
-  Future<List<LocalSyncQueueItem>> _syncableQueue({required int? limit}) {
-    return database.getQueuedOperations(
-      profileId: profileId,
-      limit: limit,
-      excludeHeld: true,
-    );
-  }
-
   /// Settles [sent] after the server answered with [response]: changes it
   /// rejected are dropped into the rejected-changes report, changes it
-  /// refused for a reset or as collisions stay queued for the user's
-  /// choice, and the rest leave the queue.
+  /// refused for a reset stay queued for the user's choice, those it refused
+  /// as collisions are held for it, and the rest leave the queue.
   Future<({int applied, Set<String> rejected, bool householdSourcesRefused})>
   _settleSentOperations(
     List<LocalSyncQueueItem> sent,
@@ -547,7 +458,7 @@ class LocalSyncService {
       for (final item in sent)
         if (_refusedForReset(item, response)) item.operationId,
     };
-    final conflicted = response.conflictOperationIds;
+    final conflicted = await _holdConflicts(sent, response.conflicts);
     final rejected = response.errorOperationIds
         .difference(resetRefused)
         .difference(conflicted);
@@ -591,6 +502,33 @@ class LocalSyncService {
       householdSourcesRefused:
           response.householdSourcesResetRequired && resetRefused.isNotEmpty,
     );
+  }
+
+  /// Holds the changes of [sent] the server refused as collisions, each with
+  /// the server's row, and returns their ids. One to a row gone from both
+  /// sides needs no choice, so it is left out, to leave the queue.
+  Future<Set<String>> _holdConflicts(
+    List<LocalSyncQueueItem> sent,
+    List<SyncPushConflict> conflicts,
+  ) async {
+    final items = {for (final item in sent) item.operationId: item};
+    final held = <String>{};
+    for (final SyncPushConflict(:operationId, :row) in conflicts) {
+      final item = items[operationId];
+      final table = _tableForEntityType(item?.entityType.toLowerCase() ?? '');
+      final id = item?.entityId;
+      if (table == null || id == null) continue;
+      if (row == null &&
+          await database.getEntityRow(table: table, id: id) == null) {
+        continue;
+      }
+      await database.holdQueuedOperation(
+        operationId,
+        collisionJson: SyncCollision(remote: row).toJsonText(),
+      );
+      held.add(operationId);
+    }
+    return held;
   }
 
   /// Drops the profile's queued changes ([entityTypes] only, when given)
@@ -1810,17 +1748,6 @@ class ProfileSnapshotSeedResult {
   final int prunedSources;
   final int prunedRecommendations;
   final int prunedContacts;
-}
-
-class PushResult {
-  const PushResult({required this.applied, this.conflicted = false});
-
-  /// How many changes the server took.
-  final int applied;
-
-  /// Whether the server refused some as collisions with changes made since
-  /// this device pulled. They stay queued.
-  final bool conflicted;
 }
 
 class PullApplyResult {

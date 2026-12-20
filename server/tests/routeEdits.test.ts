@@ -1101,6 +1101,7 @@ test("a stale source availability change is refused as a conflict and not broadc
       {
         operationId: "op-stale-source-availability",
         error: "stale source availability version",
+        row: db.prepare("SELECT * FROM sources WHERE id = 'source-stale-broadcast'").get(),
       },
     ]);
 

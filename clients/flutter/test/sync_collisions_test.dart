@@ -16,9 +16,10 @@ import 'package:mytv_flutter/src/sync/sync_orchestrator.dart';
 
 import 'support/test_database.dart';
 
-// A sync pulls, compares this device's queued changes with the server's
-// rows, and sends only what does not collide (ADR-022 in docs/decisions.md).
-// Collisions no rule settles are held for the user.
+// The server refuses a change that collides with one made elsewhere, with its
+// row, and this device holds it for the user (ADR-022 in docs/decisions.md).
+// What collides is the server's to say (server/tests/syncConflicts.test.ts);
+// the fake one here refuses as it does.
 
 const _profileId = 'jo';
 
@@ -66,145 +67,6 @@ Map<String, Object?> _serverSource(
 };
 
 void main() {
-  group('comparing a queued change with the server row', () {
-    QueuedChangeCheck check(
-      LocalSyncQueueItem item,
-      Map<String, Object?>? remote, {
-      bool createdHere = false,
-    }) => checkQueuedChange(item, remote: remote, createdHere: createdHere);
-
-    test('a source part changed both here and elsewhere is held', () {
-      final result = check(
-        _sourceUpdate('s1', {'name': 'Hulu + Live'}, base: {'details': 1}),
-        _serverSource('s1', name: 'Hulu (US)', detailsVersion: 2),
-      );
-      expect(
-        result,
-        isA<HoldForUser>()
-            .having(
-              (r) => r.collision.kind,
-              'kind',
-              SyncCollisionKind.changedElsewhere,
-            )
-            .having((r) => r.collision.groups, 'groups', ['details']),
-      );
-    });
-
-    test('the same change made elsewhere is already on the server', () {
-      final result = check(
-        _sourceUpdate('s1', {'name': 'Hulu (US)'}, base: {'details': 1}),
-        _serverSource('s1', name: 'Hulu (US)', detailsVersion: 2),
-      );
-      expect(result, isA<AlreadyOnServer>());
-    });
-
-    test(
-      'a suspend of a source suspended elsewhere since is already on the server',
-      () {
-        final result = check(
-          _sourceUpdate(
-            's1',
-            {'isActive': false, 'suspendedAt': 4000},
-            base: {'availability': 1},
-          ),
-          _serverSource(
-            's1',
-            isActive: 0,
-            suspendedAt: 3500,
-            availabilityVersion: 2,
-          ),
-        );
-        expect(result, isA<AlreadyOnServer>());
-      },
-    );
-
-    test('a part already on the server is trimmed from what is sent', () {
-      final result = check(
-        _sourceUpdate(
-          's1',
-          {'name': 'Hulu (US)', 'isActive': false, 'suspendedAt': 4000},
-          base: {'details': 1, 'availability': 1},
-        ),
-        _serverSource('s1', name: 'Hulu (US)', detailsVersion: 2),
-      );
-      expect(result, isA<SendTrimmed>());
-      final payload = (result as SendTrimmed).payload;
-      expect(payload.containsKey('name'), isFalse);
-      expect(payload['isActive'], false);
-      expect(payload['baseVersions'], {'availability': 1});
-    });
-
-    test('a change with current versions is sent', () {
-      final result = check(
-        _sourceUpdate('s1', {'name': 'Hulu + Live'}, base: {'details': 1}),
-        _serverSource('s1', availabilityVersion: 4),
-      );
-      expect(result, isA<SendAsIs>());
-    });
-
-    test('an update to a row deleted elsewhere is held', () {
-      final update = _sourceUpdate('s1', {'name': 'X'}, base: {'details': 1});
-      expect(
-        check(update, null),
-        isA<HoldForUser>().having(
-          (r) => r.collision.kind,
-          'kind',
-          SyncCollisionKind.deletedElsewhere,
-        ),
-      );
-      // Unless this device created it and has not sent that yet.
-      expect(check(update, null, createdHere: true), isA<SendAsIs>());
-    });
-
-    test('a delete of a row edited elsewhere since is held', () {
-      const delete = LocalSyncQueueItem(
-        operationId: 'op-del',
-        profileId: _profileId,
-        entityType: 'show',
-        entityId: 'show-1',
-        action: 'delete',
-        createdAt: 3000,
-      );
-      expect(
-        check(delete, {'id': 'show-1', 'updatedAt': 5000}),
-        isA<HoldForUser>().having(
-          (r) => r.collision.kind,
-          'kind',
-          SyncCollisionKind.editedElsewhere,
-        ),
-      );
-      expect(
-        check(delete, {'id': 'show-1', 'updatedAt': 2000}),
-        isA<SendAsIs>(),
-      );
-    });
-
-    test('show edits are left to the server rules', () {
-      final update = LocalSyncQueueItem(
-        operationId: 'op-show',
-        profileId: _profileId,
-        entityType: 'show',
-        entityId: 'show-1',
-        action: 'update',
-        payloadJson: jsonEncode({
-          'id': 'show-1',
-          'currentSeason': 1,
-          'currentEpisode': 3,
-          'baseVersions': {'progress': 1},
-        }),
-        createdAt: 3000,
-      );
-      expect(
-        check(update, {
-          'id': 'show-1',
-          'progressVersion': 4,
-          'updatedAt': 5000,
-        }),
-        isA<SendAsIs>(),
-      );
-    });
-  });
-
   group('a sync', () {
     TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -285,20 +147,31 @@ void main() {
         expect(server.pushedOperationIds, ['op-s2']);
         final held = (await queue()).single;
         expect(held.operationId, 'op-s1');
-        final collision = SyncCollision.fromJsonText(held.collisionJson)!;
-        expect(collision.kind, SyncCollisionKind.changedElsewhere);
-        expect(collision.remote?['name'], 'Hulu (US)');
+        final row = (await orchestrator().heldRows()).single;
+        expect(row.kind, SyncCollisionKind.changedElsewhere);
+        expect(row.remote?['name'], 'Hulu (US)');
         // The snapshot pass leaves a row with a held change alone.
         final local = await database.getEntityRow(table: 'sources', id: 's1');
         expect(local?['name'], 'Hulu + Live');
 
-        // Held changes are not sent on later syncs either.
+        // Sent again on the next sync, it is refused again and stays held,
+        // with the server's row as it is now.
+        server.sources[0] = _serverSource(
+          's1',
+          name: 'Hulu TV',
+          detailsVersion: 3,
+        );
         await orchestrator().synchronizeNow();
         expect(server.pushedOperationIds, ['op-s2']);
+        expect((await queue()).single.isHeld, isTrue);
+        expect(
+          (await orchestrator().heldRows()).single.remote?['name'],
+          'Hulu TV',
+        );
       },
     );
 
-    test('releases a held change once nothing collides', () async {
+    test('a held change leaves the queue once nothing collides', () async {
       server.sources.add(
         _serverSource('s1', name: 'Hulu (US)', detailsVersion: 2),
       );
@@ -313,24 +186,9 @@ void main() {
       await orchestrator().synchronizeNow();
 
       expect(await queue(), isEmpty);
-      expect(server.pushedOperationIds, isEmpty);
-    });
-
-    test('a change that lands mid-sync is compared again and held', () async {
-      server.sources.add(_serverSource('s1', name: 'Hulu'));
-      await renameLocally('s1', 'Hulu + Live');
-      // Another device renames it between this device's compare and send.
-      server.renameBeforeNextPush = ('s1', 'Hulu (US)');
-
-      await orchestrator().synchronizeNow();
-
-      expect(server.pushAttempts, 1);
-      final held = (await queue()).single;
-      expect(held.isHeld, isTrue);
-      expect(
-        SyncCollision.fromJsonText(held.collisionJson)!.remote?['name'],
-        'Hulu (US)',
-      );
+      expect(server.pushedOperationIds, ['op-s1']);
+      final local = await database.getEntityRow(table: 'sources', id: 's1');
+      expect(local?['detailsVersion'], 3);
     });
 
     test('a pulled change leaves a row with a queued change alone', () async {
@@ -528,6 +386,73 @@ void main() {
       expect((await queue()).every((item) => item.isHeld), isTrue);
       expect(await database.countHeldRows(profileId: _profileId), 1);
       expect(await orchestrator().heldRows(), hasLength(1));
+    });
+
+    test('a later change in the next batch waits with the held one', () async {
+      server.sources
+        ..add(_serverSource('s1', name: 'Hulu (US)', detailsVersion: 2))
+        ..add(_serverSource('s2', name: 'Max'));
+      await renameLocally('s1', 'Hulu + Live');
+      await database.enqueueOperation(
+        LocalSyncQueueItem(
+          operationId: 'op-s1-later',
+          profileId: _profileId,
+          entityType: 'source',
+          entityId: 's1',
+          action: 'update',
+          payloadJson: jsonEncode({
+            'id': 's1',
+            'name': 'Hulu Live TV',
+            'baseVersions': {'details': 2},
+          }),
+          createdAt: 3001,
+        ),
+      );
+      await database.upsertSource(
+        const LocalSource(
+          id: 's2',
+          profileId: _profileId,
+          name: 'HBO Max',
+          type: 'streaming',
+          isActive: true,
+          updatedAt: 3002,
+          detailsVersion: 2,
+        ),
+      );
+      await database.enqueueOperation(
+        LocalSyncQueueItem(
+          operationId: 'op-s2',
+          profileId: _profileId,
+          entityType: 'source',
+          entityId: 's2',
+          action: 'update',
+          payloadJson: jsonEncode({
+            'id': 's2',
+            'name': 'HBO Max',
+            'baseVersions': {'details': 1},
+          }),
+          createdAt: 3002,
+        ),
+      );
+
+      await LocalSyncService(
+        database: database,
+        cursor: 10,
+        batchSize: 1,
+        profileId: _profileId,
+        syncClient: SyncClient.forTesting(
+          baseUrl: 'http://localhost:3000',
+          deviceId: 'device-1',
+          profileIdProvider: () async => _profileId,
+          httpClient: server.client,
+        ),
+      ).pushQueuedOperations();
+
+      expect(server.pushedOperationIds, ['op-s2']);
+      expect(
+        {for (final item in await queue()) item.operationId: item.isHeld},
+        {'op-s1': true, 'op-s1-later': true},
+      );
     });
 
     test('a held change keeps this device\'s row however far the other '
@@ -826,7 +751,7 @@ void main() {
 
         expect(await orchestrator().heldRows(), isEmpty);
         expect(await queue(), isEmpty);
-        expect(server.pushedOperationIds, ['op-show-delete']);
+        expect(server.pushedOperationIds, isEmpty);
       });
 
       test(
@@ -863,12 +788,6 @@ class _FakeServer {
   final pulled = <Map<String, Object?>>[];
   final pushedOperationIds = <String>[];
   final pushed = <Map<String, Object?>>[];
-  var pushAttempts = 0;
-
-  /// Renames a source just before the next push is answered, and refuses a
-  /// push of a stale rename of it as a conflict, as another device's change
-  /// landing mid-sync would.
-  (String, String)? renameBeforeNextPush;
   var refuseNextPush = false;
   String? rejectWith;
 
@@ -923,7 +842,6 @@ class _FakeServer {
           'generations': {'profile': 0, 'householdSources': 0},
         });
       case '/api/sync/push':
-        pushAttempts++;
         return json(_push(jsonDecode(request.body) as Map<String, Object?>));
     }
     return json({'success': true});
@@ -933,44 +851,28 @@ class _FakeServer {
     final operations = (body['operations'] as List).cast<Map>();
     final conflicts = <Map<String, Object?>>[];
     final errors = <Map<String, Object?>>[];
-    if (renameBeforeNextPush case (final id, final name)?) {
-      renameBeforeNextPush = null;
-      final index = sources.indexWhere((source) => source['id'] == id);
-      final current = sources[index];
-      sources[index] = {
-        ...current,
-        'name': name,
-        'detailsVersion': (current['detailsVersion'] as int) + 1,
-      };
-    }
+    final refusedRows = <Object?>{};
     for (final op in operations) {
       final id = op['operationId'] as String;
-      if (refuseNextPush) {
-        conflicts.add({
-          'operationId': id,
-          'error': 'stale source details version',
-        });
-        continue;
-      }
       if (rejectWith != null) {
         errors.add({'operationId': id, 'error': rejectWith});
         continue;
       }
       final payload = (op['payload'] as Map).cast<String, Object?>();
-      final base = (payload['baseVersions'] as Map?)?['details'];
-      final source = sources
-          .where((s) => s['id'] == op['entityId'])
-          .firstOrNull;
-      if (source != null && base != null && base != source['detailsVersion']) {
-        conflicts.add({
-          'operationId': id,
-          'error': 'stale source details version',
-        });
+      final entityId = op['entityId'];
+      final source = sources.where((s) => s['id'] == entityId).firstOrNull;
+      final row = source ?? shows.where((s) => s['id'] == entityId).firstOrNull;
+      if (refuseNextPush ||
+          refusedRows.contains(entityId) ||
+          _collides(op, payload, row)) {
+        refusedRows.add(entityId);
+        conflicts.add({'operationId': id, 'error': 'collided', 'row': row});
         continue;
       }
       pushedOperationIds.add(id);
       pushed.add(op.cast<String, Object?>());
-      if (source != null && op['action'] == 'update') {
+      final changesName = payload['name'] != source?['name'];
+      if (source != null && op['action'] == 'update' && changesName) {
         _applySourceUpdate(sources.indexOf(source), payload);
       }
     }
@@ -991,6 +893,26 @@ class _FakeServer {
       'generations': {'profile': 0, 'householdSources': 0},
       'resetRequired': {'profile': false, 'householdSources': false},
     };
+  }
+
+  bool _collides(
+    Map<Object?, Object?> op,
+    Map<String, Object?> payload,
+    Map<String, Object?>? row,
+  ) {
+    switch (op['action']) {
+      case 'delete':
+        return row != null &&
+            (row['updatedAt'] as int) > (op['createdAt'] as int);
+      case 'update' when row == null:
+        return true;
+      case 'update':
+        final base = (payload['baseVersions'] as Map?)?['details'];
+        return base != null &&
+            base != row!['detailsVersion'] &&
+            payload['name'] != row['name'];
+    }
+    return false;
   }
 
   /// Writes the update's fields and bumps the version of each group it

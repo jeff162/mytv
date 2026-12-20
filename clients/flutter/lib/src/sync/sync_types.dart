@@ -468,19 +468,13 @@ class SyncPushResponse {
   final bool snapshotRequired;
   final List<SyncPushError> errors;
 
-  /// Changes refused because they collide with one made elsewhere since
-  /// this device last pulled. They were not stored, and stay queued: the
-  /// device pulls, compares and holds them for its user to decide.
-  final List<SyncPushError> conflicts;
+  /// Changes refused because they collide with one made elsewhere. They
+  /// were not stored, and stay queued, held for the user to decide.
+  final List<SyncPushConflict> conflicts;
 
   /// Updates the server applied with some fields left out, because a
   /// newer edit of those fields was made elsewhere. The rest applied.
   final List<SyncPushPartial> partial;
-
-  Set<String> get conflictOperationIds => conflicts
-      .map((conflict) => conflict.operationId)
-      .whereType<String>()
-      .toSet();
 
   bool get needsReconcilePull => skipped > 0 || snapshotRequired;
 
@@ -522,7 +516,7 @@ class SyncPushResponse {
           .toList(),
       conflicts: (json['conflicts'] as List<dynamic>? ?? const [])
           .whereType<Map<String, Object?>>()
-          .map(SyncPushError.fromJson)
+          .map(SyncPushConflict.fromJson)
           .toList(),
       partial: (json['partial'] as List<dynamic>? ?? const [])
           .whereType<Map<String, Object?>>()
@@ -552,6 +546,21 @@ class SyncPushPartial {
       ],
     );
   }
+}
+
+/// A change refused as a collision, with the server's [row], or null when
+/// the server no longer has it.
+class SyncPushConflict {
+  const SyncPushConflict({required this.operationId, required this.row});
+
+  final String operationId;
+  final Map<String, Object?>? row;
+
+  factory SyncPushConflict.fromJson(Map<String, Object?> json) =>
+      SyncPushConflict(
+        operationId: json['operationId'] as String,
+        row: json['row'] as Map<String, Object?>?,
+      );
 }
 
 class SyncPushError {

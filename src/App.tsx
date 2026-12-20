@@ -83,6 +83,8 @@ function refusedChangesMessage(reason: ReplayRefusal, count: number): string {
       return one
         ? "A change has been dropped due to a conflict with an earlier change."
         : `${count} changes have been dropped due to conflicts with earlier changes.`;
+    case "deleted":
+      return `${subject}, because what ${one ? "it" : "they"} changed was deleted.`;
     case "restored":
       return `${subject}, because the data ${one ? "it" : "they"} changed was restored or cleared on the server.`;
     case "outdated":

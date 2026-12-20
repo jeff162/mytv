@@ -173,9 +173,8 @@ profile, but each device remains a real, editable local database.
    uses a short 500 ms debounce for responsiveness; subsequent nearby actions
    are batched with the normal debounce interval.
 3. A successful exchange pulls operations missed since the local cursor,
-   compares the queued operations with the server's rows, holds back any that
-   collide with a change from elsewhere, pushes the rest, reconciles against
-   the canonical server snapshot, persists the cursor, and acknowledges the
+   pushes the queued operations, holds any the server refuses because they
+   collide with a change from elsewhere, reconciles against the canonical server snapshot, persists the cursor, and acknowledges the
    durable cursor to the server.
 4. When unreachable, the local action remains usable and the queued operation
    remains durable. Later requests (a change, a tab switch, the app coming
@@ -224,8 +223,8 @@ adds a useful description when the payload permits, such as identifying the
 show whose watch progress was already newer on the server.
 
 Collisions no rule settles (a source changed on two devices, an edit on one
-against a delete on the other) are found before sending, by comparing the
-queue with the server's rows, and held on the device with the other version.
+against a delete on the other) are refused with the server's row, and held on
+the device with that other version.
 A banner counts them and opens a dialog for each, where the user keeps this
 device's version or uses the other; everything else keeps syncing meanwhile
 (ADR-022).
@@ -261,7 +260,7 @@ covers syncs normally.
   development config, local profiles, connected-server profile selection,
   discovery/manual connection, direct TMDB use, offline CRUD, and queued
   operations for core entities.
-- Flutter sync: pull, compare, then push, with collisions held for the user
+- Flutter sync: pull, then push, with collisions held for the user
   to decide; per-server/per-profile cursors, whole joins and profile uploads,
   canonical seeding, authoritative stale-device recovery, the household
   source list synced as its own log,

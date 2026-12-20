@@ -10,6 +10,7 @@ frontend, but it should not be required for the installed app to open or manage 
 **Remaining work**, detailed in the implementation sequence below:
 
 - Step 5b: splitting `lib/main.dart` into smaller units.
+- Not planned: [fewer requests per sync](#fewer-requests-per-sync).
 
 ## Intended product shape
 
@@ -90,7 +91,7 @@ frontend, but it should not be required for the installed app to open or manage 
    ADR-021), and Flutter refreshes from the canonical snapshot, asking first when it has queued changes.
    Apply-level rejected operations are rejected server-side instead of applied, and Flutter records a
    small local rejected-operation report before refreshing from pull/snapshot data. Collisions no rule settles are held for the user
-   instead (ADR-022; `architecture.md`, "Pull, compare, then push").
+   instead (ADR-022; `architecture.md`, "Pull, then push").
 
 5. Client work.
 
@@ -135,3 +136,27 @@ frontend, but it should not be required for the installed app to open or manage 
 The goal is not to make the household server disappear. It remains a good simple sync hub, especially for
 multiple independent household users who each have multiple devices. The important change is that the
 app should not need that server to be reachable in order to load and manage local state.
+
+## Fewer requests per sync
+
+**Deferred:** the current steps are correct, and the only gain is fewer requests. It becomes worth doing
+if syncs feel slow on a connection with a long round trip, such as Tailscale away from home.
+
+Sending one change takes a request each for the sync generations, the pull, the push, the title index,
+the snapshot and the cursor. A profile that uses the household source list repeats most of them for that
+list. One request could replace most of these: the device sends its generations, cursor and queued
+changes, and the server answers from one transaction with the refusals, the conflicts and everything
+newer than the cursor.
+
+The device then acknowledges its new cursor in a second request, once it has stored the answer. That can
+go in the background, and is not needed when the cursor has not moved. Waiting for the next sync instead
+would make the server keep log entries for a device that is not opened for a while. A lost
+acknowledgement does no harm, because the next sync sends the cursor anyway.
+
+To settle first:
+
+- **Changes that are not logged.** Every sync reads the whole snapshot, which also carries changes the
+  sync log does not, such as a movie becoming available. Those would need logging before a sync could
+  skip the snapshot. It would stay for joining and recovery (ADR-005).
+- **Stopping before anything is applied.** A changed generation, or a cursor past the gap rule, has to
+  refuse the whole request, because the user chooses what happens before anything is sent or applied.

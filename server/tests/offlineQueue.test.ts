@@ -370,6 +370,20 @@ test("a change queued before the profile was restored is refused and reported", 
   assert.equal(showRow(id).comments, "after");
 });
 
+test("an edit of a row deleted meanwhile is reported, on every route that edits one", async () => {
+  const id = await addShow("Deleted");
+  await offline(async () => {
+    await api.updateShow(id, { comments: "offline" });
+    await api.updateSource("gone", { name: "Max" }, { details: 1 });
+    await api.updateContact("gone", { name: "Lee" });
+    await api.updateRecommendation("gone", { title: "Soon" });
+  });
+  db.prepare("DELETE FROM shows WHERE id = ?").run(id);
+
+  assert.deepEqual(await replay(), { deleted: 4 });
+  assert.equal(readOfflineQueue().length, 0);
+});
+
 test("while anything is queued, a new write waits behind it", async () => {
   const id = await addShow("Ordered");
   await offline(() => api.updateShow(id, { comments: "first" }));

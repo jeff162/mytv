@@ -481,7 +481,7 @@ void main() {
         ),
       );
 
-      final pushed = (await service.pushQueuedOperations()).applied;
+      final pushed = await service.pushQueuedOperations();
 
       final counts = await database.getCounts(profileId: profileId);
       expect(pushed, 0);
@@ -651,7 +651,7 @@ void main() {
           ),
         );
 
-        final pushed = (await service.pushQueuedOperations()).applied;
+        final pushed = await service.pushQueuedOperations();
 
         expect(pushed, 1);
         final row = await database.getEntityRow(table: 'sources', id: sourceId);
@@ -860,7 +860,7 @@ void main() {
           ),
         );
 
-        final pushed = (await service.pushQueuedOperations()).applied;
+        final pushed = await service.pushQueuedOperations();
 
         final localDuplicate = await database.getEntityRow(
           table: 'sources',
@@ -1620,7 +1620,7 @@ void main() {
         final pushed = await service.pushQueuedOperations();
 
         expect(batches, [2, 2, 1]);
-        expect(pushed.applied, 5);
+        expect(pushed, 5);
         expect(
           (await database.getCounts(profileId: profileId)).queuedOperations,
           0,

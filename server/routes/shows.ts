@@ -235,7 +235,7 @@ router.patch("/api/shows/:id", authMiddleware, (req: AuthedRequest, res) => {
   }
 
   const profileId = req.profileId ?? "";
-  if (!hasMarkedShow(profileId, id)) return res.json({ success: true });
+  if (!hasMarkedShow(profileId, id)) return res.status(404).json({ error: "Show not found" });
 
   // An edit replayed from the web's offline queue keeps only the fields
   // nobody has edited since it was made, as a device's pushed edit does; a
