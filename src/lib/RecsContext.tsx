@@ -34,7 +34,13 @@ import { useLibrary } from "./LibraryContext";
 import { api, saveOfflineCopy } from "./api";
 import { createLocalEntityId } from "./offlineQueue";
 import { putBack, putBackRow } from "./listRollback";
-import type { Contact, ContactInput, Recommendation, RecommendationInput } from "./types";
+import type {
+  Contact,
+  ContactInput,
+  Recommendation,
+  RecommendationInput,
+  RecommendationUpdate,
+} from "./types";
 import type { MediaType } from "./titleIdentity";
 import {
   recommenderId,
@@ -82,6 +88,8 @@ interface RecsContextType {
 
   // --- Recommendation mutators ---
   addRecommendation: (input: RecommendationInput) => Promise<Recommendation | null>;
+  // Resolves false if the change was not saved (and was rolled back).
+  updateRecommendation: (id: string, updates: RecommendationUpdate) => Promise<boolean>;
   deleteRecommendation: (id: string) => Promise<void>;
   // Fetches and stores TMDB details for a recommendation that has none,
   // for its card's details line. Failures are quiet; the card stays bare.
@@ -297,6 +305,24 @@ export function RecsProvider({ children }: { children: React.ReactNode }) {
       }
     },
     [refetch, changeRecs],
+  );
+
+  const updateRecommendation = useCallback(
+    async (id: string, updates: RecommendationUpdate): Promise<boolean> => {
+      const before = recsRef.current.find((r) => r.id === id);
+      if (!before) return false;
+      changeRecs((prev) => prev.map((r) => (r.id === id ? { ...r, ...updates } : r)));
+      try {
+        await api.updateRecommendation(id, updates);
+        return true;
+      } catch (e) {
+        console.error("updateRecommendation failed, refetching", e);
+        changeRecs((prev) => putBackRow(prev, before));
+        await refetch();
+        return false;
+      }
+    },
+    [refetch, changeRecs, recsRef],
   );
 
   const deleteRecommendation = useCallback(
@@ -597,6 +623,7 @@ export function RecsProvider({ children }: { children: React.ReactNode }) {
       error,
       refetch,
       addRecommendation,
+      updateRecommendation,
       deleteRecommendation,
       fillRecommendationDetails,
       acceptRecommendation,
@@ -623,6 +650,7 @@ export function RecsProvider({ children }: { children: React.ReactNode }) {
       error,
       refetch,
       addRecommendation,
+      updateRecommendation,
       deleteRecommendation,
       fillRecommendationDetails,
       acceptRecommendation,

@@ -118,20 +118,22 @@ void main() {
     return profileId;
   }
 
-  // The fixture backup with seedTarget's per-profile suffix on its show
-  // ids, so a show it shares with the target matches by id as it does on
-  // the server, and on the recommender rows that name them.
+  // The fixture backup with seedTarget's per-profile suffix on its show and
+  // recommendation ids, so a row it shares with the target matches by id as
+  // it does on the server, and on the recommender rows that name them.
   Map<String, Object?> backupFor(String profileId) => {
     ...backup,
     'shows': [
       for (final row in (backup['shows'] as List).cast<Map>())
         {...row, 'id': '${row['id']}-$profileId'},
     ],
+    'recommendations': [
+      for (final row in (backup['recommendations'] as List).cast<Map>())
+        {...row, 'id': '${row['id']}-$profileId'},
+    ],
     'recommenders': [
       for (final row in (backup['recommenders'] as List).cast<Map>())
-        row['parentKind'] == 'show'
-            ? {...row, 'parentId': '${row['parentId']}-$profileId'}
-            : row,
+        {...row, 'parentId': '${row['parentId']}-$profileId'},
     ],
     'episodeMarks': [
       for (final row in (backup['episodeMarks'] as List).cast<Map>())
@@ -819,7 +821,7 @@ void main() {
     test('accepts a backup the server would accept', () async {
       final file = await readImportFile(jsonEncode(rawBackup));
       expect(file, isA<BackupImportFile>());
-      expect((file as BackupImportFile).showCount, 6);
+      expect((file as BackupImportFile).showCount, 7);
     });
 
     test('accepts the backups this device exports', () async {

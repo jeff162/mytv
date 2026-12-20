@@ -485,6 +485,59 @@ test("a web edit records its fields, so an older device edit to them loses", asy
   }
 });
 
+test("a recommendation is given its TMDB title, and devices get the whole row", async () => {
+  const { server, baseUrl } = await startApp([recommendationsRoutes, syncRoutes]);
+  const patch = (id: string, body: unknown, headers: Record<string, string> = {}) =>
+    fetch(`${baseUrl}/api/recommendations/${id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", ...headers },
+      body: JSON.stringify(body),
+    });
+  const row = () =>
+    db.prepare(`${RECOMMENDATION_SELECT} WHERE recommendations.id = 'rec-m'`).get() as Record<
+      string,
+      unknown
+    >;
+  try {
+    db.prepare(
+      "INSERT INTO recommendations (id, profileId, title, mediaType, notes) VALUES ('rec-m', 'primary-user', 'kiln', 'movie', 'From Pat')",
+    ).run();
+    const matched = await patch("rec-m", {
+      title: "Kiln",
+      tmdbId: 7002,
+      posterUrl: "https://image.tmdb.org/t/p/w500/kiln.jpg",
+      tmdbData: JSON.stringify({ id: 7002, title: "Kiln" }),
+    });
+    assert.equal(matched.status, 200);
+    assert.equal(row().title, "Kiln");
+    assert.equal(row().notes, "From Pat");
+    assert.match(String(row().posterUrl), /kiln\.jpg/);
+
+    const operation = db
+      .prepare("SELECT action, payload FROM sync_operations WHERE entityId = 'rec-m'")
+      .get() as { action: string; payload: string };
+    const payload = JSON.parse(operation.payload) as Record<string, unknown>;
+    assert.equal(operation.action, "update");
+    assert.equal(payload.mediaType, "movie");
+    assert.equal(payload.notes, "From Pat");
+    assert.equal(payload.tmdbId, 7002);
+    assert.ok(!("tmdbData" in payload), "titles sync on their own");
+
+    assert.equal((await patch("rec-m", { title: "kiln", tmdbId: null })).status, 200);
+    assert.equal(row().title, "kiln");
+    assert.equal(row().tmdbId, null);
+    assert.equal(row().tmdbData, null);
+
+    assert.equal((await patch("rec-m", { title: " " })).status, 400);
+    assert.equal((await patch("rec-m", { tmdbId: "7002" })).status, 400);
+    assert.equal((await patch("gone", { tmdbId: 7002 })).status, 404);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
 test("a device syncs its profile's name and picture, newest edit winning per field", async () => {
   const { server, baseUrl } = await startApp([profilesRoutes, syncRoutes]);
   const push = (operations: unknown[]) =>

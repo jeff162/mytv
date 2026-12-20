@@ -6,6 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import { createElement, type ReactNode } from "react";
 import { Window } from "happy-dom";
+import type { SearchResult } from "../../src/lib/types";
 
 // The web app's LibraryContext and RecsContext, rendered in a stand-in page
 // (happy-dom) against the real API, for their optimistic changes: what the
@@ -55,6 +56,7 @@ const { ToastProvider } = await import("../../src/lib/ToastContext");
 const { AuthProvider, useAuth } = await import("../../src/lib/AuthContext");
 const { LibraryProvider, useLibrary } = await import("../../src/lib/LibraryContext");
 const { RecsProvider, useRecs } = await import("../../src/lib/RecsContext");
+const { matchedShowUpdate } = await import("../../src/lib/titleMatch");
 const { default: ArchiveModal } = await import("../../src/components/ArchiveModal");
 // A dialog's animations would still be running when the test unmounts it,
 // and their cancelling is reported as an unhandled rejection.
@@ -292,6 +294,63 @@ test("a review save sends only what changed, keeping text edited on another devi
     const row = db.prepare("SELECT rating, comments FROM shows WHERE id = 'show-1'").get();
     assert.deepEqual({ ...(row as object) }, { rating: 2, comments: "from the phone" });
   });
+});
+
+test("Find on TMDB matches a show, and its undo leaves a later edit", async () => {
+  db.prepare(
+    "INSERT INTO shows (id, profileId, title, mediaType, currentSeason, currentEpisode, status, service) VALUES ('show-m', ?, 'fjord', 'tv', 1, 2, 'watching', 'Max')",
+  ).run(PROFILE);
+  const { library } = await mount();
+  const result = {
+    tmdbId: 990102,
+    mediaType: "tv",
+    title: "Fjord Line",
+    posterUrl: "https://image.tmdb.org/t/p/w500/fjord.jpg",
+    tmdbData: JSON.stringify({
+      id: 990102,
+      name: "Fjord Line",
+      seasons: [{ season_number: 1, episode_count: 4, air_date: "2020-01-01" }],
+    }),
+  } as unknown as SearchResult;
+  const row = () =>
+    db
+      .prepare(
+        "SELECT title, tmdbId, service, currentEpisode, lastAcknowledgedEpisode, rating FROM shows WHERE id = 'show-m'",
+      )
+      .get();
+
+  let undo = () => {};
+  await act(async () => {
+    const change = library().updateProgress(
+      "show-m",
+      matchedShowUpdate(library().shows[0], result),
+    );
+    undo = change.undo;
+    assert.equal(await change.saved, true);
+  });
+  const kept = { service: "Max", currentEpisode: 2 };
+  assert.deepEqual(row(), {
+    ...kept,
+    title: "Fjord Line",
+    tmdbId: 990102,
+    lastAcknowledgedEpisode: "S1E4",
+    rating: null,
+  });
+
+  await act(async () => {
+    await library().updateProgress("show-m", { rating: 2 }).saved;
+  });
+  await act(async () => undo());
+  await waitFor(() =>
+    assert.deepEqual(row(), {
+      ...kept,
+      title: "fjord",
+      tmdbId: null,
+      lastAcknowledgedEpisode: null,
+      rating: 2,
+    }),
+  );
+  assert.equal(library().shows[0].tmdbData, null);
 });
 
 test("a failed friend delete puts back the friend and their recommender links", async () => {

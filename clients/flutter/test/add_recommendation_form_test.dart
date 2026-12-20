@@ -70,6 +70,7 @@ void main() {
             onAcceptRecommendation: (_) async => true,
             onDeleteRecommendation: (_) {},
             onMissingDetails: (_) {},
+            onFindOnTmdb: (_) {},
             onShare: () {},
             onOpenFriendNetwork: ([_]) {},
             checkShareCode: (_) async => const DamagedShareCode(),

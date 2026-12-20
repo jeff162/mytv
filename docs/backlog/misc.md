@@ -117,23 +117,9 @@ so phones use that. Build it when a native Android install is wanted, for exampl
 
 ## Shows and library
 
-### Web Add Title adds the first match for a picked suggestion
-
-On the web, picking a search suggestion in Add Title searches its title again (`POST /api/search`) and takes
-TMDB's first result, so a show sharing its title with another (a remake, a foreign original) can be added in
-place of the one picked. Flutter opens the picked show by its TMDB id. The fix is to fetch the suggestion by
-its id, which needs a server route that returns the same show details as `/api/search` for a given TMDB id.
-Found during the Flutter Add Title port and left out to keep that work to Flutter.
-
-### Web Undo of Accept leaves the card marked Already in Library
-
-On the web, undoing an Accept deletes the new show with `api.deleteShow` and adds the recommendation
-back (`RecList.tsx`), but nothing refetches the library, so the restored card still says "Already in Library" and hides Accept until the page reloads. Deleting the show through the shows context, rather
-than the API directly, would drop it from the list the card checks.
-
 ### A second copy of a TMDB title is accepted
 
-A profile should hold a TMDB title once, and Add Title and Accept check for it, but the server stores a
+A profile should hold a TMDB title once, and Add Title, Accept and Find on TMDB check for it, but the server stores a
 second copy whatever path sends it, and two devices adding the same title while offline each send one.
 The server combines such copies at its next start (`server/services/duplicateRepair.ts`, keeping the
 copy furthest along), so until then both are listed. Refusing the second copy, as a second source of one

@@ -14,6 +14,7 @@ import 'fetched_titles.dart';
 import 'show_payload_helper.dart';
 import 'show_status.dart';
 import 'title_identity.dart';
+import 'title_match.dart';
 
 /// Puts back a change of what has been watched.
 typedef ProgressUndo = Future<void> Function();
@@ -192,6 +193,47 @@ class ShowMutationService {
       );
     });
   }
+
+  /// Makes a show entered by hand the TMDB title [bundle] is
+  /// ([matchedShowUpdates]), with [service] when it has none. Returns its
+  /// undo, which leaves what was changed since, or null when the show is
+  /// gone.
+  Future<ProgressUndo?> matchTitle(
+    LocalShow show,
+    TmdbShowBundle bundle, {
+    String? service,
+  }) => _editStoredShow(show, (current) async {
+    final before = ShowPayloadHelper.decodeObjectMap(current.rawJson);
+    final updates = matchedShowUpdates(before, bundle);
+    final title = updates.remove('title') as String?;
+    final written = await _writeShowUpdate(
+      current,
+      title: title ?? current.title,
+      service: (current.service ?? '').trim().isEmpty
+          ? service
+          : current.service,
+      status: current.status,
+      isArchived: current.isArchived,
+      payloadUpdates: updates,
+    );
+    if (written == null) return null;
+    await storeFetchedDetails(
+      database,
+      mediaType: ShowPayloadHelper.mediaTypeOf(before),
+      tmdbId: bundle.tmdbId,
+      details: bundle.rawDetails,
+      posterUrl: bundle.posterUrl,
+      addedShowId: show.id,
+    );
+    return () => updateShow(
+      written,
+      title: current.title,
+      service: current.service,
+      status: current.status,
+      isArchived: current.isArchived,
+      payloadUpdates: {for (final key in updates.keys) key: before[key]},
+    );
+  });
 
   /// - Watching something (a new position or a watched mark) sets
   ///   `lastWatchedAt`, as the server does, unless the change says it.

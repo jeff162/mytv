@@ -17,7 +17,19 @@ import { recommendersOf, recordRecommender } from "../services/recommenders";
 import { listRecommendations, showSyncPayload } from "../services/profileSnapshot";
 import { fillRecommendationDetails } from "../services/recommendationDetails";
 import { insertRecommendation, insertShow } from "../rowInserts";
-import { RECOMMENDATION_SELECT, SHOW_SELECT, withoutTitleFields } from "../titles";
+import {
+  fieldEditTimes,
+  newerFields,
+  recordFieldEdits,
+  requestEditTime,
+} from "../services/fieldEdits";
+import {
+  offerEditedDetails,
+  RECOMMENDATION_SELECT,
+  SHOW_SELECT,
+  withoutTitleFields,
+} from "../titles";
+import { buildUpdateClause, RECOMMENDATION_UPDATABLE_COLUMNS } from "../updateClause";
 import { readMediaType } from "../../src/lib/titleIdentity";
 
 const router = apiRouter();
@@ -77,6 +89,52 @@ router.post("/api/recommendations", authMiddleware, (req: AuthedRequest, res) =>
     });
   }
   res.json({ id, ...req.body, mediaType });
+});
+
+// An edit of a recommendation, with its title's details when it names one
+// (Find on TMDB). One replayed from the offline queue keeps only the fields
+// nobody has edited since, as PATCH /api/shows/:id does.
+router.patch("/api/recommendations/:id", authMiddleware, (req: AuthedRequest, res) => {
+  const activeProfileId = req.profileId || "default";
+  const { id } = req.params;
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  if (body.title !== undefined && (typeof body.title !== "string" || !body.title.trim())) {
+    return res.status(400).json({ error: "title must be text" });
+  }
+  if (body.tmdbId != null && !(Number.isSafeInteger(body.tmdbId) && Number(body.tmdbId) > 0)) {
+    return res.status(400).json({ error: "tmdbId must be a TMDB id" });
+  }
+  if (!selectRecommendationForSync(id, activeProfileId)) {
+    return res.status(404).json({ error: "Recommendation not found" });
+  }
+  const { editedAt, replayed } = requestEditTime(req);
+  const updates = Object.fromEntries(
+    Object.entries(body).filter(([field]) => RECOMMENDATION_UPDATABLE_COLUMNS.has(field)),
+  );
+  const kept = replayed
+    ? newerFields(updates, fieldEditTimes(activeProfileId, "recommendation", id), editedAt)
+    : updates;
+  const built = buildUpdateClause(RECOMMENDATION_UPDATABLE_COLUMNS, kept);
+  if (!built) return res.json({ success: true, status: "no updates" });
+  db.transaction(() => {
+    db.prepare(
+      `UPDATE recommendations SET ${built.setClause}, updatedAt = MAX(COALESCE(updatedAt, 0), ?) WHERE id = ? AND profileId = ?`,
+    ).run(...built.values, editedAt, id, activeProfileId);
+    recordFieldEdits(activeProfileId, "recommendation", id, Object.keys(kept), editedAt);
+    offerEditedDetails("recommendations", id, activeProfileId, body);
+    const row = selectRecommendationForSync(id, activeProfileId)!;
+    recordServerSyncOperation({
+      profileId: activeProfileId,
+      entityType: "recommendation",
+      entityId: id,
+      action: "update",
+      payload: withoutTitleFields(row),
+      createdAt: row.updatedAt,
+      requestMethod: req.method,
+      requestUrl: req.originalUrl,
+    });
+  })();
+  res.json({ success: true });
 });
 
 router.delete("/api/recommendations/:id", authMiddleware, (req: AuthedRequest, res) => {

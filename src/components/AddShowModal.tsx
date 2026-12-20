@@ -23,7 +23,12 @@ import {
   storedSeasonEpisodes,
   withoutSpecials,
 } from "../lib/utils";
-import type { SearchResult, TmdbSearchSuggestion, TmdbSeasonDetails } from "../lib/types";
+import type {
+  SearchResult,
+  ShowStatus,
+  TmdbSearchSuggestion,
+  TmdbSeasonDetails,
+} from "../lib/types";
 import { addedPosition, addedStatus } from "../lib/showStatus";
 import ServicePicker from "./ServicePicker";
 import Dialog from "./Dialog";
@@ -35,6 +40,7 @@ import { suggestServices, type ServiceSuggestions } from "../lib/sourceGraph";
 import { isSameTmdbTitle, type MediaType } from "../lib/titleIdentity";
 import { MediaTypeBadge, MediaTypeChoice } from "./MediaType";
 import { PosterImage } from "./PosterImage";
+import TmdbSuggestionRow from "./TmdbSuggestionRow";
 
 const EMPTY_CUSTOM_INFO = {
   season: 1,
@@ -44,6 +50,13 @@ const EMPTY_CUSTOM_INFO = {
   title: "",
   mediaType: "tv" as MediaType,
 };
+
+// How a search result already in the library says so.
+export function trackedLabel(status: ShowStatus | undefined): string {
+  if (status === "want-to-watch") return "Want to Watch";
+  if (status === "archived") return "Archived";
+  return status === "completed" ? "Completed" : "Tracking";
+}
 
 export default function AddShowModal({
   isOpen,
@@ -445,47 +458,12 @@ export default function AddShowModal({
                     )}
                   >
                     {visibleSuggestions.map((s) => (
-                      <button
+                      <TmdbSuggestionRow
                         key={`${s.mediaType}-${s.tmdbId}`}
-                        onClick={() => !s.isTracking && handleSuggestionClick(s)}
-                        className={cn(
-                          "w-full flex items-center gap-3 p-3 transition-colors text-left group border-b border-zinc-50 dark:border-zinc-700 last:border-0",
-                          s.isTracking
-                            ? "opacity-60 cursor-default bg-zinc-50/50 dark:bg-zinc-800/50"
-                            : "hover:bg-zinc-50 dark:hover:bg-zinc-700/50 cursor-pointer",
-                        )}
-                      >
-                        <div className="w-10 h-14 bg-zinc-100 dark:bg-zinc-700 rounded overflow-hidden flex-shrink-0">
-                          <PosterImage url={s.posterUrl} className="w-full h-full object-cover" />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <p
-                            className={cn(
-                              "font-bold text-zinc-900 dark:text-zinc-100 transition-colors truncate text-sm",
-                              !s.isTracking && "group-hover:text-indigo-600",
-                            )}
-                          >
-                            {s.title}
-                          </p>
-                          <div className="flex items-center gap-2">
-                            <MediaTypeBadge mediaType={s.mediaType} />
-                            {s.year && (
-                              <p className="text-[10px] text-zinc-500 font-medium">{s.year}</p>
-                            )}
-                            {s.isTracking && (
-                              <span className="text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded-sm bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300">
-                                {s.existingStatus === "want-to-watch"
-                                  ? "Want to Watch"
-                                  : s.existingStatus === "archived"
-                                    ? "Archived"
-                                    : s.existingStatus === "completed"
-                                      ? "Completed"
-                                      : "Tracking"}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </button>
+                        suggestion={s}
+                        taken={s.isTracking ? trackedLabel(s.existingStatus) : null}
+                        onPick={() => handleSuggestionClick(s)}
+                      />
                     ))}
                   </div>
 

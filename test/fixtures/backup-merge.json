@@ -1,5 +1,5 @@
 {
-  "description": "Merge (additive) restore of a profile backup into a profile that already has data. The server's POST /api/import and Flutter's device restore must both turn `target` plus `backup` into `expected`. Rows match by media type and TMDB id together (shows, recommendations; a show or recommendation without a TMDB id by row id, then by title ignoring case and surrounding spaces among those of its media type), so the target's movies match none of the backup's TV titles; show titles and services are trimmed on the way in or by name ignoring case (sources, friends); a show from the backup replaces the profile's only when the backup's is newer. Expected rows leave out ids, which are new; links are given by source name, lists are sorted by title or name, ignoring case, then by media type. `expectedReplace` is the result of a Replace instead: the backup's rows alone, with a second same-named source folded into the first. Recommender rows follow their show, recommendation and friend to the row each matched or became, are given as parent title, friend name and name, sorted by parent title then name, and a row the profile already has is not added twice; one whose parent is not in the backup is dropped, and one whose friend is neither in the backup nor the profile keeps only the name. Episode marks follow their show, the newest edit of each wins whichever copy of the show did, and one whose show is missing or that has no known state is dropped.",
+  "description": "Merge (additive) restore of a profile backup into a profile that already has data. The server's POST /api/import and Flutter's device restore must both turn `target` plus `backup` into `expected`. Rows match by media type and TMDB id together (shows, recommendations; a show or recommendation without a TMDB id by row id, then by title ignoring case and surrounding spaces among those of its media type that have none either, so one matched on TMDB since the backup is still its own row), so the target's movies match none of the backup's TV titles; show titles and services are trimmed on the way in or by name ignoring case (sources, friends); a show from the backup replaces the profile's only when the backup's is newer. Expected rows leave out ids, which are new; links are given by source name, lists are sorted by title or name, ignoring case, then by media type. `expectedReplace` is the result of a Replace instead: the backup's rows alone, with a second same-named source folded into the first. Recommender rows follow their show, recommendation and friend to the row each matched or became, are given as parent title, friend name and name, sorted by parent title then name, and a row the profile already has is not added twice; one whose parent is not in the backup is dropped, and one whose friend is neither in the backup nor the profile keeps only the name. Episode marks follow their show, the newest edit of each wins whichever copy of the show did, and one whose show is missing or that has no known state is dropped.",
   "target": {
     "shows": [
       {
@@ -147,6 +147,30 @@
         "createdAt": 900,
         "updatedAt": 1000,
         "mediaType": "movie"
+      },
+      {
+        "id": "t-fjord",
+        "profileId": "backup-profile",
+        "title": "Fjord Rescue",
+        "service": null,
+        "tmdbId": 77321,
+        "currentSeason": 1,
+        "currentEpisode": 6,
+        "progressVersion": 1,
+        "status": "watching",
+        "posterUrl": null,
+        "nextEpisodeReleaseDate": null,
+        "lastAiredDate": null,
+        "totalSeasons": null,
+        "totalEpisodes": null,
+        "tmdbData": null,
+        "isArchived": 0,
+        "lastAcknowledgedEpisode": null,
+        "rating": null,
+        "comments": null,
+        "lastWatchedAt": null,
+        "createdAt": 900,
+        "updatedAt": 3000
       }
     ],
     "sources": [
@@ -214,6 +238,19 @@
         "notes": "Here",
         "service": null,
         "tmdbId": null,
+        "posterUrl": null,
+        "tmdbData": null,
+        "createdAt": 900,
+        "updatedAt": 1000,
+        "mediaType": "tv"
+      },
+      {
+        "id": "t-kiln",
+        "profileId": "backup-profile",
+        "title": "Kiln Masters",
+        "notes": "Here",
+        "service": null,
+        "tmdbId": 77322,
         "posterUrl": null,
         "tmdbData": null,
         "createdAt": 900,
@@ -434,6 +471,30 @@
         "lastWatchedAt": null,
         "createdAt": 900,
         "updatedAt": 2200
+      },
+      {
+        "id": "t-fjord",
+        "profileId": "backup-profile",
+        "title": "Fjord",
+        "service": "Netflix",
+        "tmdbId": null,
+        "currentSeason": 1,
+        "currentEpisode": 2,
+        "progressVersion": 1,
+        "status": "watching",
+        "posterUrl": null,
+        "nextEpisodeReleaseDate": null,
+        "lastAiredDate": null,
+        "totalSeasons": null,
+        "totalEpisodes": null,
+        "tmdbData": null,
+        "isArchived": 0,
+        "lastAcknowledgedEpisode": null,
+        "rating": null,
+        "comments": null,
+        "lastWatchedAt": null,
+        "createdAt": 900,
+        "updatedAt": 2000
       }
     ],
     "sources": [
@@ -608,6 +669,19 @@
         "createdAt": 900,
         "updatedAt": 1000,
         "mediaType": "tv"
+      },
+      {
+        "id": "t-kiln",
+        "profileId": "backup-profile",
+        "title": "kiln show",
+        "notes": "From backup",
+        "service": null,
+        "tmdbId": null,
+        "posterUrl": null,
+        "tmdbData": null,
+        "createdAt": 900,
+        "updatedAt": 1000,
+        "mediaType": "tv"
       }
     ],
     "contacts": [
@@ -749,7 +823,7 @@
         "updatedAt": 1500
       }
     ],
-    "integrityHash": "ccb211527f50df76c95e0024591179b74c7568d902fd0973aac43da44e5fdac0"
+    "integrityHash": "4145538b4bddf3af9eb39c599b2ee6184228027e108f581958b6d686e0f3e49b"
   },
   "expected": {
     "shows": [
@@ -776,6 +850,18 @@
         "rating": null,
         "comments": null,
         "updatedAt": 2200
+      },
+      {
+        "title": "Fjord Rescue",
+        "mediaType": "tv",
+        "tmdbId": 77321,
+        "currentSeason": 1,
+        "currentEpisode": 6,
+        "status": "watching",
+        "isArchived": 0,
+        "rating": null,
+        "comments": null,
+        "updatedAt": 3000
       },
       {
         "title": "Garage Tapes",
@@ -916,6 +1002,12 @@
         "notes": "Here"
       },
       {
+        "title": "Kiln Masters",
+        "mediaType": "tv",
+        "tmdbId": 77322,
+        "notes": "Here"
+      },
+      {
         "title": "Pottery Notes",
         "mediaType": "tv",
         "tmdbId": null,
@@ -1052,6 +1144,18 @@
         "updatedAt": 2200
       },
       {
+        "title": "Fjord",
+        "mediaType": "tv",
+        "tmdbId": null,
+        "currentSeason": 1,
+        "currentEpisode": 2,
+        "status": "watching",
+        "isArchived": 0,
+        "rating": null,
+        "comments": null,
+        "updatedAt": 2000
+      },
+      {
         "title": "Garage Tapes (Remastered)",
         "mediaType": "tv",
         "tmdbId": null,
@@ -1161,6 +1265,12 @@
     "recommendations": [
       {
         "title": "garden diary",
+        "mediaType": "tv",
+        "tmdbId": null,
+        "notes": "From backup"
+      },
+      {
+        "title": "kiln show",
         "mediaType": "tv",
         "tmdbId": null,
         "notes": "From backup"

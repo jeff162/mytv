@@ -847,6 +847,11 @@ test("recommendation sync operations round-trip create, update, and delete", () 
   assert.equal(row?.notes, "Updated notes");
   assert.equal(row?.service, "Created service");
   assert.equal(row?.updatedAt, 1782039600000);
+  // Other devices are sent the whole row, not only what this one changed.
+  const canonical = updateResult.canonicalPayload as Record<string, unknown>;
+  assert.equal(canonical.service, "Created service");
+  assert.equal(canonical.mediaType, "tv");
+  assert.equal(canonical.tmdbId, 303);
 
   const deleteResult = applySyncOperation(
     {

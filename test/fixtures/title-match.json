@@ -1,0 +1,365 @@
+{
+  "comment": "Find on TMDB: what giving a title entered by hand its TMDB title makes of it. lastAcknowledgedEpisode null: not changed. positionListed and upNext are read for shows only.",
+  "cases": [
+    {
+      "name": "the position goes on to the next episode",
+      "mediaType": "tv",
+      "show": {
+        "title": "fjord line",
+        "currentSeason": 1,
+        "currentEpisode": 2
+      },
+      "details": {
+        "id": 7001,
+        "name": "Fjord Line",
+        "seasons": [
+          {
+            "season_number": 1,
+            "name": "Season 1",
+            "episode_count": 4,
+            "air_date": "2020-01-01",
+            "episodes": [
+              {
+                "episode_number": 1,
+                "name": "Part 1",
+                "air_date": "2020-01-01"
+              },
+              {
+                "episode_number": 2,
+                "name": "Part 2",
+                "air_date": "2020-01-02"
+              },
+              {
+                "episode_number": 3,
+                "name": "Part 3",
+                "air_date": "2020-01-03"
+              },
+              {
+                "episode_number": 4,
+                "name": "Part 4",
+                "air_date": "2020-01-04"
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "title": "Fjord Line",
+        "lastAcknowledgedEpisode": "S1E4",
+        "positionListed": true,
+        "upNext": "S1 E3"
+      }
+    },
+    {
+      "name": "a season stored as a count lists its episodes",
+      "mediaType": "tv",
+      "show": {
+        "title": "fjord line",
+        "currentSeason": 2,
+        "currentEpisode": 3
+      },
+      "details": {
+        "id": 7001,
+        "name": "Fjord Line",
+        "seasons": [
+          {
+            "season_number": 1,
+            "name": "Season 1",
+            "episode_count": 4,
+            "air_date": "2020-01-01"
+          },
+          {
+            "season_number": 2,
+            "name": "Season 2",
+            "episode_count": 6,
+            "air_date": "2021-01-01"
+          }
+        ]
+      },
+      "expected": {
+        "title": "Fjord Line",
+        "lastAcknowledgedEpisode": "S2E6",
+        "positionListed": true,
+        "upNext": "S2 E4"
+      }
+    },
+    {
+      "name": "not started is listed by its season",
+      "mediaType": "tv",
+      "show": {
+        "title": "fjord line",
+        "currentSeason": 1,
+        "currentEpisode": 0
+      },
+      "details": {
+        "id": 7001,
+        "name": "Fjord Line",
+        "seasons": [
+          {
+            "season_number": 1,
+            "name": "Season 1",
+            "episode_count": 4,
+            "air_date": "2020-01-01",
+            "episodes": [
+              {
+                "episode_number": 1,
+                "name": "Part 1",
+                "air_date": "2020-01-01"
+              },
+              {
+                "episode_number": 2,
+                "name": "Part 2",
+                "air_date": "2020-01-02"
+              },
+              {
+                "episode_number": 3,
+                "name": "Part 3",
+                "air_date": "2020-01-03"
+              },
+              {
+                "episode_number": 4,
+                "name": "Part 4",
+                "air_date": "2020-01-04"
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "title": "Fjord Line",
+        "lastAcknowledgedEpisode": "S1E4",
+        "positionListed": true,
+        "upNext": "S1 E1"
+      }
+    },
+    {
+      "name": "an episode past the season's last is not listed",
+      "mediaType": "tv",
+      "show": {
+        "title": "fjord line",
+        "currentSeason": 1,
+        "currentEpisode": 9
+      },
+      "details": {
+        "id": 7001,
+        "name": "Fjord Line",
+        "seasons": [
+          {
+            "season_number": 1,
+            "name": "Season 1",
+            "episode_count": 4,
+            "air_date": "2020-01-01",
+            "episodes": [
+              {
+                "episode_number": 1,
+                "name": "Part 1",
+                "air_date": "2020-01-01"
+              },
+              {
+                "episode_number": 2,
+                "name": "Part 2",
+                "air_date": "2020-01-02"
+              },
+              {
+                "episode_number": 3,
+                "name": "Part 3",
+                "air_date": "2020-01-03"
+              },
+              {
+                "episode_number": 4,
+                "name": "Part 4",
+                "air_date": "2020-01-04"
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "title": "Fjord Line",
+        "lastAcknowledgedEpisode": "S1E4",
+        "positionListed": false,
+        "upNext": null
+      }
+    },
+    {
+      "name": "a season TMDB does not have is not listed",
+      "mediaType": "tv",
+      "show": {
+        "title": "fjord line",
+        "currentSeason": 5,
+        "currentEpisode": 1
+      },
+      "details": {
+        "id": 7001,
+        "name": "Fjord Line",
+        "seasons": [
+          {
+            "season_number": 1,
+            "name": "Season 1",
+            "episode_count": 4,
+            "air_date": "2020-01-01",
+            "episodes": [
+              {
+                "episode_number": 1,
+                "name": "Part 1",
+                "air_date": "2020-01-01"
+              },
+              {
+                "episode_number": 2,
+                "name": "Part 2",
+                "air_date": "2020-01-02"
+              },
+              {
+                "episode_number": 3,
+                "name": "Part 3",
+                "air_date": "2020-01-03"
+              },
+              {
+                "episode_number": 4,
+                "name": "Part 4",
+                "air_date": "2020-01-04"
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "title": "Fjord Line",
+        "lastAcknowledgedEpisode": "S1E4",
+        "positionListed": false,
+        "upNext": null
+      }
+    },
+    {
+      "name": "a special newer than the last episode is the newest seen",
+      "mediaType": "tv",
+      "show": {
+        "title": "fjord line",
+        "currentSeason": 1,
+        "currentEpisode": 4
+      },
+      "details": {
+        "id": 7001,
+        "name": "Fjord Line",
+        "seasons": [
+          {
+            "season_number": 0,
+            "name": "Specials",
+            "episode_count": 1,
+            "air_date": "2022-01-01",
+            "episodes": [
+              {
+                "episode_number": 1,
+                "name": "Part 1",
+                "air_date": "2022-01-01"
+              }
+            ]
+          },
+          {
+            "season_number": 1,
+            "name": "Season 1",
+            "episode_count": 4,
+            "air_date": "2020-01-01",
+            "episodes": [
+              {
+                "episode_number": 1,
+                "name": "Part 1",
+                "air_date": "2020-01-01"
+              },
+              {
+                "episode_number": 2,
+                "name": "Part 2",
+                "air_date": "2020-01-02"
+              },
+              {
+                "episode_number": 3,
+                "name": "Part 3",
+                "air_date": "2020-01-03"
+              },
+              {
+                "episode_number": 4,
+                "name": "Part 4",
+                "air_date": "2020-01-04"
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "title": "Fjord Line",
+        "lastAcknowledgedEpisode": "S0E1",
+        "positionListed": true,
+        "upNext": null
+      }
+    },
+    {
+      "name": "nothing aired records nothing",
+      "mediaType": "tv",
+      "show": {
+        "title": "fjord line",
+        "currentSeason": 1,
+        "currentEpisode": 0
+      },
+      "details": {
+        "id": 7001,
+        "name": "Fjord Line",
+        "seasons": [
+          {
+            "season_number": 1,
+            "name": "Season 1",
+            "episode_count": 4,
+            "air_date": "2999-01-01",
+            "episodes": [
+              {
+                "episode_number": 1,
+                "name": "Part 1",
+                "air_date": "2999-01-01"
+              },
+              {
+                "episode_number": 2,
+                "name": "Part 2",
+                "air_date": "2999-01-02"
+              },
+              {
+                "episode_number": 3,
+                "name": "Part 3",
+                "air_date": "2999-01-03"
+              },
+              {
+                "episode_number": 4,
+                "name": "Part 4",
+                "air_date": "2999-01-04"
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "title": "Fjord Line",
+        "lastAcknowledgedEpisode": null,
+        "positionListed": true,
+        "upNext": null
+      }
+    },
+    {
+      "name": "a movie takes the title and has no episodes",
+      "mediaType": "movie",
+      "show": {
+        "title": "fjord line",
+        "currentSeason": 1,
+        "currentEpisode": 0
+      },
+      "details": {
+        "id": 7002,
+        "title": "Kiln",
+        "release_date": "2020-01-01"
+      },
+      "expected": {
+        "title": "Kiln",
+        "lastAcknowledgedEpisode": null,
+        "positionListed": false,
+        "upNext": null
+      }
+    }
+  ]
+}

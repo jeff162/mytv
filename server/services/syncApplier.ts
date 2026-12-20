@@ -15,7 +15,7 @@ import {
 import { isValidRating } from "../../src/lib/showRating";
 import { isShowStatus } from "../../src/lib/showStatus";
 import { readMediaType } from "../../src/lib/titleIdentity";
-import type { ShowRow, SourceRow } from "../db/types";
+import type { RecommendationRow, ShowRow, SourceRow } from "../db/types";
 import { normalizeSourceLinks, validateSourceLinks } from "../sourceRelations";
 import {
   changedSourceGroups,
@@ -40,7 +40,7 @@ import { isRecommenderParentKind } from "../../src/lib/recommenders";
 import { friendProfileIdFor } from "../friendLink";
 import { readSourceType } from "../sourceType";
 import { insertRecommendation, insertShow, insertSource } from "../rowInserts";
-import { SHOW_SELECT } from "../titles";
+import { RECOMMENDATION_SELECT, SHOW_SELECT, withoutTitleFields } from "../titles";
 import { showSyncPayload } from "./profileSnapshot";
 import { clearSyncTombstone, isStaleAgainstTombstone, recordSyncTombstone } from "./syncTombstones";
 import {
@@ -598,10 +598,9 @@ function applyRecommendationOperation(
   }
 
   if (operation.action === "update") {
-    // No client edits a recommendation, but Flutter's "Keep this device's
-    // version" for a sync collision can send an update for any entity type.
-    // An update carries only the fields it changes; a title it sends must
-    // be text.
+    // Sent by Flutter's Find on TMDB, and by its "Keep this device's
+    // version" for a sync collision. An update carries only the fields it
+    // changes; a title it sends must be text.
     if (!payload || (Object.hasOwn(payload, "title") && typeof payload.title !== "string")) {
       return { status: "skipped", reason: "missing recommendation update payload" };
     }
@@ -612,6 +611,7 @@ function applyRecommendationOperation(
       typeof payload.title === "string" ? { ...payload, title: payload.title.trim() } : payload,
       RECOMMENDATION_UPDATABLE_COLUMNS,
     );
+    if (Object.hasOwn(updates, "tmdbId")) updates.tmdbId = nullableNumber(updates.tmdbId);
     if (Object.keys(updates).length === 0) {
       return { status: "skipped", reason: "no supported recommendation updates" };
     }
@@ -624,7 +624,16 @@ function applyRecommendationOperation(
     if (!built) return { status: "skipped", reason: "stale recommendation update" };
     applyNewerUpdate("recommendations", built, incomingUpdatedAt, id, context.profileId);
     recordFieldEdits(context.profileId, "recommendation", id, Object.keys(kept), incomingUpdatedAt);
-    return { status: "applied", lostFields: lostFields(updates, kept) };
+    const row = db
+      .prepare(
+        `${RECOMMENDATION_SELECT} WHERE recommendations.id = ? AND recommendations.profileId = ?`,
+      )
+      .get(id, context.profileId) as RecommendationRow | undefined;
+    return {
+      status: "applied",
+      canonicalPayload: row && withoutTitleFields(row),
+      lostFields: lostFields(updates, kept),
+    };
   }
 
   return { status: "skipped", reason: `unsupported recommendation action ${operation.action}` };

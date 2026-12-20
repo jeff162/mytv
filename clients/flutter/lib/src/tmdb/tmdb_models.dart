@@ -39,6 +39,12 @@ class TmdbShowBundle {
   final int tmdbId;
   final Map<String, Object?> rawDetails;
   final String? posterUrl;
+
+  /// TV details name the title `name`, movie details `title`.
+  String? get title => switch (rawDetails['name'] ?? rawDetails['title']) {
+    final String title when title.trim().isNotEmpty => title,
+    _ => null,
+  };
 }
 
 /// The details line on a recommendation card, as the web's `RecCard` shows

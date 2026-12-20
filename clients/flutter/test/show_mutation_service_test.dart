@@ -7,6 +7,7 @@ import 'package:mytv_flutter/src/local/local_models.dart';
 import 'package:mytv_flutter/src/shows/episode_marks.dart';
 import 'package:mytv_flutter/src/shows/show_mutation_service.dart';
 import 'package:mytv_flutter/src/shows/show_payload_helper.dart';
+import 'package:mytv_flutter/src/tmdb/tmdb_models.dart';
 import 'package:mytv_flutter/src/tmdb/tmdb_service.dart';
 
 import 'support/test_database.dart';
@@ -886,6 +887,93 @@ void main() {
         expect(await marks(), {3: EpisodeMarkState.unwatched});
         expect((await stored())['lastWatchedAt'], 900);
       });
+    });
+
+    test('a match keeps what the user recorded, and its undo leaves a later '
+        'edit', () async {
+      const profileId = 'profile-match';
+      const typed = LocalShow(
+        id: 'show-match',
+        profileId: profileId,
+        title: 'fjord',
+        status: 'watching',
+        updatedAt: 1782043200000,
+        rawJson:
+            '{"mediaType":"tv","status":"watching",'
+            '"currentSeason":1,"currentEpisode":2,'
+            '"comments":"With Pat"}',
+      );
+      await database.upsertShow(typed);
+      final service = ShowMutationService(
+        database: database,
+        tmdbService: TmdbService(database: database),
+        profileIdProvider: () async => profileId,
+      );
+      Future<(LocalShow, Map<String, Object?>)> stored() async {
+        final show = (await database.getShow(
+          profileId: profileId,
+          id: typed.id,
+        ))!;
+        return (show, ShowPayloadHelper.decodeObjectMap(show.rawJson));
+      }
+
+      final undo = await service.matchTitle(
+        typed,
+        const TmdbShowBundle(
+          tmdbId: 990101,
+          rawDetails: {
+            'id': 990101,
+            'name': 'Fjord Line',
+            'seasons': [
+              {
+                'season_number': 1,
+                'episode_count': 4,
+                'air_date': '2020-01-01',
+              },
+            ],
+          },
+          posterUrl: 'https://image.tmdb.org/t/p/w500/fjord.jpg',
+        ),
+        service: 'Hulu',
+      );
+
+      final (matched, payload) = await stored();
+      expect(matched.title, 'Fjord Line');
+      expect(matched.service, 'Hulu');
+      expect(matched.status, 'watching');
+      expect(payload['tmdbId'], 990101);
+      expect(payload['currentEpisode'], 2);
+      expect(payload['comments'], 'With Pat');
+      final sent = ShowPayloadHelper.decodeObjectMap(
+        (await database.getQueuedOperations(
+          profileId: profileId,
+        )).single.payloadJson,
+      )..remove('updatedAt');
+      expect(sent, {
+        'id': typed.id,
+        'profileId': profileId,
+        'title': 'Fjord Line',
+        'service': 'Hulu',
+        'tmdbId': 990101,
+        'lastAcknowledgedEpisode': 'S1E4',
+      });
+
+      await service.updateShow(
+        matched,
+        title: matched.title,
+        service: matched.service,
+        status: matched.status,
+        isArchived: false,
+        payloadUpdates: const {'rating': 2},
+      );
+      await undo!();
+      final (undone, left) = await stored();
+      expect(undone.title, 'fjord');
+      expect(undone.service, isNull);
+      expect(left['tmdbId'], isNull);
+      expect(left['tmdbData'], isNull);
+      expect(left['lastAcknowledgedEpisode'], isNull);
+      expect(left['rating'], 2);
     });
   });
 }

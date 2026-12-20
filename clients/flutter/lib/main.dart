@@ -63,6 +63,7 @@ import 'src/shows/page_filter.dart';
 import 'src/theme/mytv_theme.dart';
 import 'src/theme/toast_stack.dart';
 import 'src/shows/add_show_dialog.dart';
+import 'src/shows/find_on_tmdb_dialog.dart';
 import 'src/sources/household_sources_service.dart';
 import 'src/shows/show_dialogs.dart';
 import 'src/shows/update_progress_dialog.dart';
@@ -1035,16 +1036,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       fetchBundle: _tmdbService.fetchTitleBundle,
       fetchSeasonEpisodes: _tmdbService.fetchSeasonEpisodes,
       sources: data.sources,
-      trackedStatusByTitle: {
-        for (final show in data.shows)
-          ?tmdbTitleKey(
-            ShowPayloadHelper.extractMediaTypeFromShow(show),
-            ShowPayloadHelper.extractTmdbIdFromShow(show),
-          ): ShowPayloadHelper.trackedStatus(
-            status: show.status,
-            isArchived: show.isArchived,
-          ),
-      },
+      trackedStatusByTitle: _trackedStatusByTitle(data.shows),
       libraryTitles: [
         for (final show in data.shows)
           (
@@ -1070,6 +1062,106 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  /// Each title's status by its [tmdbTitleKey], for search results.
+  static Map<String, String> _trackedStatusByTitle(List<LocalShow> shows) => {
+    for (final show in shows)
+      ?tmdbTitleKey(
+        ShowPayloadHelper.extractMediaTypeFromShow(show),
+        ShowPayloadHelper.extractTmdbIdFromShow(show),
+      ): ShowPayloadHelper.trackedStatus(
+        status: show.status,
+        isArchived: show.isArchived,
+      ),
+  };
+
+  Future<void> _findShowOnTmdb(LocalShow show) async {
+    final data = await _snapshotFuture;
+    if (!mounted) return;
+    final tracked = _trackedStatusByTitle(data.shows);
+    final match = await showFindOnTmdbDialog(
+      context: context,
+      title: show.title,
+      mediaType: ShowPayloadHelper.extractMediaTypeFromShow(show),
+      search: _tmdbService.searchTitles,
+      fetchBundle: _tmdbService.fetchTitleBundle,
+      takenLabel: (result) {
+        final status = tracked[tmdbTitleKey(result.mediaType, result.tmdbId)];
+        return status == null ? null : trackedShowLabel(status);
+      },
+      show: show,
+      sources: data.sources,
+    );
+    if (match == null) return;
+    await _saveMatch(match.bundle, () async {
+      await _maybeCreateServiceSource(match.service, data.sources);
+      return _showMutationService.matchTitle(
+        show,
+        match.bundle,
+        service: match.service,
+      );
+    });
+  }
+
+  Future<void> _findRecommendationOnTmdb(
+    LocalRecommendation recommendation,
+  ) async {
+    final data = await _snapshotFuture;
+    if (!mounted) return;
+    final recommended = {
+      for (final other in data.recommendations)
+        if (ShowPayloadHelper.decodeObjectMap(other.rawJson) case final raw)
+          tmdbTitleKey(
+            ShowPayloadHelper.mediaTypeOf(raw),
+            ShowPayloadHelper.asIntValue(raw['tmdbId']),
+          ),
+    };
+    final match = await showFindOnTmdbDialog(
+      context: context,
+      title: recommendation.title,
+      mediaType: ShowPayloadHelper.mediaTypeOf(
+        ShowPayloadHelper.decodeObjectMap(recommendation.rawJson),
+      ),
+      search: _tmdbService.searchTitles,
+      fetchBundle: _tmdbService.fetchTitleBundle,
+      takenLabel: (result) =>
+          recommended.contains(tmdbTitleKey(result.mediaType, result.tmdbId))
+          ? 'Already Recommended'
+          : null,
+    );
+    if (match == null) return;
+    await _saveMatch(
+      match.bundle,
+      () => _recommendationMutationService.matchTitle(
+        recommendation,
+        match.bundle,
+      ),
+    );
+  }
+
+  /// Saves a title found on TMDB, and offers the undo [save] returns.
+  Future<void> _saveMatch(
+    TmdbShowBundle bundle,
+    Future<Future<void> Function()?> Function() save,
+  ) async {
+    Future<void> Function()? undo;
+    try {
+      undo = await save();
+    } catch (_) {
+      // Said below, as for a title deleted meanwhile.
+    }
+    _refreshSnapshot();
+    _requestOpportunisticSync();
+    if (!mounted) return;
+    if (undo case final undo?) {
+      _toasts.undo(
+        'Matched: ${bundle.title}',
+        () => unawaited(_undoProgress(undo)),
+      );
+    } else {
+      _showMessage('Failed to save the match.');
+    }
+  }
+
   Future<void> _showUpdateProgressDialog(
     LocalShow show, {
     bool atSpecials = false,
@@ -1083,6 +1175,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       atSpecials: atSpecials,
       sources: data.sources,
       fetchSeasonEpisodes: _tmdbService.fetchSeasonEpisodes,
+      onFindOnTmdb: () => unawaited(_findShowOnTmdb(show)),
     );
 
     if (request == null) return;
@@ -3291,6 +3384,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
           _showUpdateProgressDialog(show, atSpecials: true),
       onArchiveShow: _showArchiveShowDialog,
       onEditNotes: _showNotesDialog,
+      onFindOnTmdb: _findShowOnTmdb,
       onRestoreShow: _restoreShow,
       onStartWatching: _startWatchingNewRelease,
       onWatchLater: _toggleWatchLater,
@@ -3882,6 +3976,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       onAcceptRecommendation: _acceptRecommendation,
       onDeleteRecommendation: _deleteRecommendation,
       onMissingDetails: _recommendationDetails.request,
+      onFindOnTmdb: _findRecommendationOnTmdb,
       onShare: _shareFromRecs,
       onOpenFriendNetwork: ([draft]) =>
           _showFriendNetworkSheet(data.session, draft),

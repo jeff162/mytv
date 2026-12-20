@@ -10,7 +10,7 @@ import { addChoice, applyChoices, changedMarks, type EpisodeChoice } from "../li
 import { statusAfterProgress } from "../lib/showStatus";
 import { useToast } from "../lib/ToastContext";
 import type { ShowUpdate, TmdbSeasonDetails } from "../lib/types";
-import { X, Loader2, Save } from "lucide-react";
+import { X, Loader2, Save, Search } from "lucide-react";
 import Dialog from "./Dialog";
 import {
   airedSpecials,
@@ -26,6 +26,7 @@ import {
 import { getDisplaySourceName, suggestServices } from "../lib/sourceGraph";
 import EpisodeList from "./EpisodeList";
 import ServicePicker from "./ServicePicker";
+import { FindShowOnTmdb } from "./FindOnTmdbModal";
 
 // --- Update Progress ---
 // - What the user says about episodes is collected as choices and shown as it
@@ -38,6 +39,8 @@ import ServicePicker from "./ServicePicker";
 //   newly aired season or an episode set back to Not watched; with nothing up
 //   next, at the position. A show with no seasons known has no episode list,
 //   so its position is typed.
+//   Find on TMDB, offered for a show with no TMDB id, takes this dialog's
+//   place and discards what was chosen here, as closing does.
 // - The seasons and episodes are the stored ones. A season stored as only a
 //   count has its episodes fetched when it is listed, and is listed by the
 //   count when they can't be had.
@@ -107,6 +110,7 @@ export default function UpdateProgressModal({
   const [fetchedEpisodes, setFetchedEpisodes] = useState<Episodes>([]);
   const [loadingEpisodes, setLoadingEpisodes] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [finding, setFinding] = useState(false);
 
   const draft = applyChoices(current, choices);
   const caughtUp =
@@ -251,6 +255,7 @@ export default function UpdateProgressModal({
   };
 
   if (!isOpen) return null;
+  if (finding) return <FindShowOnTmdb show={current} onClose={onClose} />;
 
   return (
     <Dialog
@@ -445,6 +450,15 @@ export default function UpdateProgressModal({
             />
           </div>
         </div>
+      )}
+      {current.tmdbId == null && (
+        <button
+          type="button"
+          onClick={() => setFinding(true)}
+          className="px-1 flex items-center gap-1.5 text-xs font-bold text-indigo-600 dark:text-indigo-400"
+        >
+          <Search size={14} /> Find on TMDB to list its episodes
+        </button>
       )}
     </Dialog>
   );

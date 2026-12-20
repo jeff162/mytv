@@ -33,6 +33,7 @@ Future<_Harness> _open(
   List<LocalSource> sources = const [],
   List<Map<String, Object?>>? fetchedEpisodes = const [],
   bool atSpecials = false,
+  VoidCallback? onFindOnTmdb,
 }) async {
   final harness = _Harness();
   await tester.pumpWidget(
@@ -46,6 +47,7 @@ Future<_Harness> _open(
                 show: show,
                 sources: sources,
                 atSpecials: atSpecials,
+                onFindOnTmdb: onFindOnTmdb,
                 fetchSeasonEpisodes: (tmdbId, season) async {
                   harness.fetchedSeasons.add(season);
                   if (fetchedEpisodes == null) {
@@ -702,5 +704,20 @@ void main() {
     await tester.enterText(find.byType(TextField).at(1), '4');
     await _save(tester);
     expect(changed.request!.status, 'watching');
+  });
+
+  testWidgets('a show with no TMDB id can go on to Find on TMDB', (
+    tester,
+  ) async {
+    var asked = 0;
+    final harness = await _open(
+      tester,
+      _show(status: 'watching', payload: const {'currentSeason': 1}),
+      onFindOnTmdb: () => asked++,
+    );
+    await _tap(tester, find.text('Find on TMDB to list its episodes'));
+    expect(asked, 1);
+    expect(harness.request, isNull);
+    expect(find.text('Save Changes'), findsNothing);
   });
 }

@@ -168,6 +168,7 @@ void main() {
             onUpdateProgress: (_) {},
             onArchiveShow: (_) {},
             onEditNotes: (_) {},
+            onFindOnTmdb: (_) {},
             onRestoreShow: (_) {},
             onStartWatching: (_) {},
             onWatchLater: (_) {},

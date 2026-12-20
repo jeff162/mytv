@@ -519,24 +519,19 @@ class _MergeWriter {
   Future<(int, int)> mergeShows(List<Map<String, Object?>> rows) async {
     // By media type and TMDB id together (`tmdbTitleKey`).
     final byTmdbTitle = <String, LocalShow>{};
-    final handEntered = <LocalShow>[];
-    for (final show in await database.getShows(profileId: profileId)) {
+    final shows = await database.getShows(profileId: profileId);
+    for (final show in shows) {
       final key = tmdbTitleKey(
         ShowPayloadHelper.extractMediaTypeFromShow(show),
         ShowPayloadHelper.extractTmdbIdFromShow(show),
       );
-      if (key != null) {
-        byTmdbTitle[key] = show;
-      } else {
-        handEntered.add(show);
-      }
+      if (key != null) byTmdbTitle[key] = show;
     }
     final handEnteredMatches = _matchHandEnteredTitles(
       rows,
-      handEntered,
+      shows,
       idOf: (show) => show.id,
-      titleOf: (show) => show.title,
-      mediaTypeOf: ShowPayloadHelper.extractMediaTypeFromShow,
+      titleOf: ShowPayloadHelper.titleKeyOfShow,
     );
     var added = 0;
     var updated = 0;
@@ -566,41 +561,51 @@ class _MergeWriter {
   }
 
   /// Pairs the backup's shows (or recommendations) that have no TMDB id
-  /// with the profile's [handEntered] ones, so merging the same backup again
-  /// updates or skips them instead of adding copies. A backup restored into
-  /// the profile it came from keeps its row ids, so those match first; any
-  /// left over match by title, ignoring case and surrounding spaces, among
-  /// rows of the same media type. Each profile row pairs at most once, so
-  /// two sharing a title stay two. The server's `matchHandEnteredTitles` in
+  /// with the [profileRows], so merging the same backup again updates or skips
+  /// them instead of adding copies. A backup restored into the profile it came
+  /// from keeps its row ids, so those match first, a row since matched by Find
+  /// on TMDB included; any left over match by title, ignoring case and
+  /// surrounding spaces, among rows of the same media type that have no TMDB
+  /// id. Each profile row pairs at most once, so two sharing a title stay two.
+  /// The server's `matchHandEnteredTitles` in
   /// `server/routes/dataIO.ts`.
   Map<Map<String, Object?>, T> _matchHandEnteredTitles<T>(
     List<Map<String, Object?>> rows,
-    List<T> handEntered, {
+    List<T> profileRows, {
     required String Function(T) idOf,
-    required String Function(T) titleOf,
-    required MediaType Function(T) mediaTypeOf,
+    required TitleKey Function(T) titleOf,
   }) {
     final unmatched = [
       for (final row in rows)
         if (ShowPayloadHelper.asIntValue(row['tmdbId']) == null) row,
     ];
-    final available = [...handEntered];
+    final available = [
+      for (final here in profileRows)
+        (id: idOf(here), key: titleOf(here), row: here),
+    ];
     final matches = Map<Map<String, Object?>, T>.identity();
-    void pair(bool Function(Map<String, Object?> row, T here) isMatch) {
+    void pair(
+      bool Function(Map<String, Object?> row, ({String id, TitleKey key}) here)
+      isMatch,
+    ) {
       for (final row in unmatched) {
         if (matches.containsKey(row)) continue;
-        final index = available.indexWhere((here) => isMatch(row, here));
-        if (index >= 0) matches[row] = available.removeAt(index);
+        final index = available.indexWhere(
+          (here) =>
+              ShowPayloadHelper.mediaTypeOf(row) == here.key.mediaType &&
+              isMatch(row, (id: here.id, key: here.key)),
+        );
+        if (index >= 0) matches[row] = available.removeAt(index).row;
       }
     }
 
     String titleKey(String? title) => (title ?? '').trim().toLowerCase();
-    pair((row, here) => row['id'] == idOf(here));
+    pair((row, here) => row['id'] == here.id);
     pair(
       (row, here) =>
-          ShowPayloadHelper.mediaTypeOf(row) == mediaTypeOf(here) &&
+          here.key.tmdbId == null &&
           titleKey(ShowPayloadHelper.asStringValue(row['title'])) ==
-              titleKey(titleOf(here)),
+              titleKey(here.key.title),
     );
     return matches;
   }
@@ -850,22 +855,18 @@ class _MergeWriter {
 
   Future<int> mergeRecommendations(List<Map<String, Object?>> rows) async {
     final idByTmdbTitle = await _recommendationIdsByTmdbTitle();
-    final handEntered = [
-      for (final rec in await database.getRecommendations(profileId: profileId))
-        if (ShowPayloadHelper.asIntValue(
-              ShowPayloadHelper.decodeObjectMap(rec.rawJson)['tmdbId'],
-            ) ==
-            null)
-          rec,
-    ];
     final handEnteredMatches = _matchHandEnteredTitles(
       rows,
-      handEntered,
+      await database.getRecommendations(profileId: profileId),
       idOf: (rec) => rec.id,
-      titleOf: (rec) => rec.title,
-      mediaTypeOf: (rec) => ShowPayloadHelper.mediaTypeOf(
-        ShowPayloadHelper.decodeObjectMap(rec.rawJson),
-      ),
+      titleOf: (rec) {
+        final raw = ShowPayloadHelper.decodeObjectMap(rec.rawJson);
+        return (
+          title: rec.title,
+          mediaType: ShowPayloadHelper.mediaTypeOf(raw),
+          tmdbId: ShowPayloadHelper.asIntValue(raw['tmdbId']),
+        );
+      },
     );
     var added = 0;
     for (final row in rows) {

@@ -264,6 +264,11 @@ export interface RecommendationInput {
   posterUrl?: string | null;
 }
 
+// What an edit of a recommendation may change.
+export type RecommendationUpdate = Partial<
+  Pick<Recommendation, "title" | "tmdbId" | "posterUrl" | "tmdbData">
+>;
+
 // --- Contact ---
 
 // `friendProfileId` is the friend's profile id (the sender of a

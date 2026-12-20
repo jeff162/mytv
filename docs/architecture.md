@@ -56,7 +56,7 @@ so TV 1234 and movie 1234 are unrelated: a TMDB id names a title only together w
   either the TMDB id or the title ignoring case and surrounding spaces (`isSameTitle`). A series and a film of one name are two
   titles. This covers search's library check, a recommendation's Already in Library badge, share-code and
   household imports, household send marks, the sent record and backup merges.
-- **A profile holds a TMDB title once.** Add Title and Accept check for it, but the server does not yet
+- **A profile holds a TMDB title once.** Add Title, Accept and Find on TMDB check for it, but the server does not yet
   refuse a second copy (two devices can each add one offline), so it combines copies at startup
   (`server/services/duplicateRepair.ts`). The copy furthest along is kept whole, since its progress,
   status and episode marks belong together; it takes a rating, notes or "suggest to others" it lacks,
@@ -77,6 +77,7 @@ so TV 1234 and movie 1234 are unrelated: a TMDB id names a title only together w
 - **A title typed in by hand says which it is.** Manual entry, and a recommendation saved without a
   picked suggestion, offer a TV / Movie choice starting at TV, because nothing else can tell and a
   silent default would misfile movies.
+- **A title typed in by hand can be found later**, with Find on TMDB ([below](#find-on-tmdb)).
 - **Movie details** come from `/movie/:id` with `release_dates` and `watch/providers` appended, one
   request. A movie stores the watch region's release dates and providers only, the providers under the
   `watch_region` and `watch_providers` keys TV details use, and no `service`, because its availability
@@ -220,6 +221,26 @@ What MyTV gets from TMDB is stored, and refreshed once it is out of date, instea
 - **One refresh runs at a time**, and looks at each title again just before fetching it, so a title is fetched once however many profiles or pages ask. Each title is stored as it is fetched, so a refresh that stops partway goes on from there. It skips a title TMDB does not know; a rate limit, a refused key, TMDB failing or no connection stops it, the user of Settings' Refresh is told, and opening the app waits before asking TMDB again, for longer if TMDB's `Retry-After` says so. A short rate limit is waited out instead, once for each title. Every TMDB request has a time limit.
 - TMDB details are cache data, not user edits. Writing them leaves `updatedAt` alone and logs no sync operation, so a refresh never beats a user's edit.
 - Accept prefers fresh details from TMDB, which include episode dates, and falls back to the stored ones when TMDB can't be reached or is slow to answer.
+
+### Find on TMDB
+
+A title entered by hand has no TMDB id, so it has no poster, details or episode list. Find on TMDB, on its
+Library or Recs card and in a show's Update Progress, makes it the TMDB title the user picks
+(`FindOnTmdbModal.tsx`, Flutter's `find_on_tmdb_dialog.dart`).
+
+- **What changes.** The TMDB id, name, poster and details come from TMDB. Progress, status, rating, notes
+  and recommenders stay. A show with no service is offered one, as in Add Title.
+- **What has aired counts as seen**: the newest episode is recorded in `lastAcknowledgedEpisode`, or
+  everything that aired before the match would show as new. `src/lib/titleMatch.ts` and Flutter's
+  `title_match.dart` have the rule, held together by `test/fixtures/title-match.json`.
+- **The media type is part of the match**, so only titles of the same type are listed.
+- **A title the profile has already can't be picked.** Joining the two rows would mean guessing whose
+  progress and notes to keep. A recommendation is checked against the other recommendations only.
+- **The position may not be one TMDB lists**, since numbers kept by hand may count the seasons another
+  way. It is kept, and the dialog says to set it in Update Progress.
+- **It is an ordinary edit**: it syncs, the newest edit wins, and its Undo takes back only what it changed.
+- **A backup from before a match** still names the title without an id, so merging one pairs a row by its
+  own id first and adds no second copy.
 
 ### Where a recommendation can be watched
 
@@ -849,7 +870,7 @@ The known bundle types are:
 
 **Backups made on a device.** Flutter builds `mytv-backup-all` and `mytv-backup-shows` itself from its local database (`clients/flutter/lib/src/backup/backup_export.dart`), so a profile can be backed up offline or when no server has ever seen it. The file is the server's format field for field: every row is rebuilt in the server's column shape (TMDB data as JSON text, flags as 0/1), the format version is `BACKUP_FORMAT_VERSION`, and the integrity hash uses the same canonical JSON, printed the way JavaScript prints numbers. `test/fixtures/backup-export.json` holds both sides to it: Flutter must produce its `expected` file, and the server must import that file and have the same columns as its rows, so a column added on the server fails the test until the device export carries it. Differences that import ignores: `schemaVersion` is the device's own schema number, `networkPrefs` is empty because Flutter keeps none, and `instanceId`, `serverName` and `mdnsName` are the connected server's, or null for a profile only on the device. A full server backup needs every profile, so Flutter downloads it from the server instead.
 
-**Restoring on a device.** Flutter's Merge & Update (`clients/flutter/lib/src/backup/backup_import.dart`) checks a backup as the server does (format version, then integrity hash) and merges it into the active profile by the rules of the server's additive import: shows and recommendations match by TMDB title, the media type and TMDB id together (a show or recommendation with no TMDB id matches one here that also has none, by row id, then by title ignoring case among those of its media type, so merging the same backup twice adds nothing), sources by name ignoring case, friends by row id and then by name ignoring case (so one renamed here since the backup is not added again under its old name), the profile's own rows win except that a newer backup show takes over watch state, and "Same as" / "Provided by" links follow their source to its id after the merge. `test/fixtures/backup-merge.json` holds both clients to the same result. The server's import writes its tables directly, but the device writes each change as a local edit and queues it for sync, so a device restore reaches the server and, from there, other devices. Sources are queued after the sources they link to, because the server refuses a link to a source it does not have. In the code: `readImportFile` sorts the picked file and runs the format and integrity checks, `mergeBackupIntoProfile` merges, `importBackupAsRecommendations` is Import as Recommendations, and Replace is `replaceProfileOnDevice` for a profile only on the device and `SyncOrchestrator.replaceProfileOnServer` for one on the server; `_importData` in `lib/main.dart` ties them to Manage Data (`lib/src/settings/manage_data_page.dart`) and the file picker. An export is delivered by `shareOrSaveFile` (`lib/src/device/native_share.dart`).
+**Restoring on a device.** Flutter's Merge & Update (`clients/flutter/lib/src/backup/backup_import.dart`) checks a backup as the server does (format version, then integrity hash) and merges it into the active profile by the rules of the server's additive import: shows and recommendations match by TMDB title, the media type and TMDB id together (a show or recommendation with no TMDB id matches the one here with its row id and media type, even if that has since been [found on TMDB](#find-on-tmdb), then by title ignoring case one of its media type that also has no TMDB id, so merging the same backup twice adds nothing), sources by name ignoring case, friends by row id and then by name ignoring case (so one renamed here since the backup is not added again under its old name), the profile's own rows win except that a newer backup show takes over watch state, and "Same as" / "Provided by" links follow their source to its id after the merge. `test/fixtures/backup-merge.json` holds both clients to the same result. The server's import writes its tables directly, but the device writes each change as a local edit and queues it for sync, so a device restore reaches the server and, from there, other devices. Sources are queued after the sources they link to, because the server refuses a link to a source it does not have. In the code: `readImportFile` sorts the picked file and runs the format and integrity checks, `mergeBackupIntoProfile` merges, `importBackupAsRecommendations` is Import as Recommendations, and Replace is `replaceProfileOnDevice` for a profile only on the device and `SyncOrchestrator.replaceProfileOnServer` for one on the server; `_importData` in `lib/main.dart` ties them to Manage Data (`lib/src/settings/manage_data_page.dart`) and the file picker. An export is delivered by `shareOrSaveFile` (`lib/src/device/native_share.dart`).
 
 Bundles may be transmitted as raw JSON or wrapped in an ASCII-armored envelope (`-----BEGIN MYTV BUNDLE-----` / `-----END MYTV BUNDLE-----`) for easy copy-paste. `parseImportBundle` is the shared helper that unwraps either form and hands the caller a tagged object. UI components (notably `DataManager` and `ContactSheet`) call it on every paste/drop and switch on `data.type` to route to the right handler — opening the contact-add modal for invites, calling `api.importShareBundle` for recommendation files, or `api.importData` for backups.
 

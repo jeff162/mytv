@@ -10,6 +10,7 @@ import '../local/local_models.dart';
 import '../sources/source_helper.dart';
 import '../theme/mytv_theme.dart';
 import 'episode_marks.dart';
+import 'find_on_tmdb_dialog.dart';
 import 'season_options.dart';
 import 'service_picker.dart';
 import 'show_payload_helper.dart';
@@ -62,6 +63,8 @@ class UpdateProgressRequest {
 ///   from a card's line naming them.
 /// - Intentional difference: an episode that has not aired cannot be chosen
 ///   as watched up to here.
+/// - [onFindOnTmdb] is offered for a show with no TMDB id, and closes this
+///   dialog first.
 Future<UpdateProgressRequest?> showUpdateProgressDialog({
   required BuildContext context,
   required LocalShow show,
@@ -69,6 +72,7 @@ Future<UpdateProgressRequest?> showUpdateProgressDialog({
   required Future<List<Map<String, Object?>>> Function(int tmdbId, int season)
   fetchSeasonEpisodes,
   bool atSpecials = false,
+  VoidCallback? onFindOnTmdb,
 }) {
   return showDialog<UpdateProgressRequest>(
     context: context,
@@ -77,6 +81,7 @@ Future<UpdateProgressRequest?> showUpdateProgressDialog({
       sources: sources,
       fetchSeasonEpisodes: fetchSeasonEpisodes,
       atSpecials: atSpecials,
+      onFindOnTmdb: onFindOnTmdb,
     ),
   );
 }
@@ -87,10 +92,12 @@ class _UpdateProgressDialog extends StatefulWidget {
     required this.sources,
     required this.fetchSeasonEpisodes,
     required this.atSpecials,
+    required this.onFindOnTmdb,
   });
 
   final LocalShow show;
   final bool atSpecials;
+  final VoidCallback? onFindOnTmdb;
   final List<LocalSource> sources;
   final Future<List<Map<String, Object?>>> Function(int tmdbId, int season)
   fetchSeasonEpisodes;
@@ -462,6 +469,18 @@ class _UpdateProgressDialogState extends State<_UpdateProgressDialog> {
                   ),
                 ),
               const SizedBox(height: 24),
+              if (widget.onFindOnTmdb case final onFindOnTmdb?
+                  when _tmdbId == null) ...[
+                FindOnTmdbLink(
+                  label: 'Find on TMDB to list its episodes',
+                  prominent: true,
+                  onTap: () {
+                    Navigator.of(context).pop();
+                    onFindOnTmdb();
+                  },
+                ),
+                const SizedBox(height: 16),
+              ],
               _SaveButton(onPressed: _save),
             ],
           ),

@@ -53,6 +53,7 @@ void main() {
     WidgetTester tester, {
     required List<LocalRecommendation> recommendations,
     void Function(LocalRecommendation recommendation)? onMissingDetails,
+    ValueChanged<LocalRecommendation>? onFindOnTmdb,
     List<LocalShow> shows = const [],
     List<HouseholdInboxItem> householdInbox = const [],
     bool householdInboxOffline = false,
@@ -100,6 +101,7 @@ void main() {
             },
             onDeleteRecommendation: deleted.add,
             onMissingDetails: onMissingDetails ?? (_) {},
+            onFindOnTmdb: onFindOnTmdb ?? (_) {},
             onShare: () {},
             onOpenFriendNetwork: ([_]) {},
             checkShareCode: (_) async => const DamagedShareCode(),
@@ -490,5 +492,21 @@ void main() {
     expect(find.text('3 Seasons'), findsOneWidget);
     expect(find.text('76%'), findsOneWidget);
     expect(asked, ['missing']);
+  });
+
+  testWidgets('only a recommendation with no TMDB id offers Find on TMDB', (
+    tester,
+  ) async {
+    final found = <String>[];
+    await pump(
+      tester,
+      recommendations: [
+        rec('typed', 'Typed In'),
+        rec('known', 'Known', tmdbId: 5),
+      ],
+      onFindOnTmdb: (r) => found.add(r.id),
+    );
+    await tester.tap(find.text('Find on TMDB'));
+    expect(found, ['typed']);
   });
 }

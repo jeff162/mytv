@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 
 import '../local/local_database.dart';
 import '../local/local_models.dart';
+import '../local/title_details.dart';
 import '../shows/fetched_titles.dart';
 import '../shows/show_payload_helper.dart';
 import '../shows/show_status.dart';
@@ -112,6 +113,77 @@ class RecommendationMutationService {
     });
     return recommendationId;
   }
+
+  /// Makes a recommendation entered by hand the TMDB title [bundle] is.
+  /// Returns its undo, or null when the recommendation is gone.
+  Future<Future<void> Function()?> matchTitle(
+    LocalRecommendation drawn,
+    TmdbShowBundle bundle,
+  ) => database.transaction(() async {
+    final before = await _retitle(
+      drawn,
+      title: bundle.title ?? drawn.title,
+      tmdbId: bundle.tmdbId,
+    );
+    if (before == null) return null;
+    await storeFetchedDetails(
+      database,
+      mediaType: ShowPayloadHelper.mediaTypeOf(
+        ShowPayloadHelper.decodeObjectMap(before.rawJson),
+      ),
+      tmdbId: bundle.tmdbId,
+      details: bundle.rawDetails,
+      posterUrl: bundle.posterUrl,
+    );
+    return () => _retitle(before, title: before.title, tmdbId: null);
+  });
+
+  /// Gives the stored recommendation another title, and returns it as it was
+  /// or null when it is gone.
+  Future<LocalRecommendation?> _retitle(
+    LocalRecommendation drawn, {
+    required String title,
+    required int? tmdbId,
+  }) => database.transaction(() async {
+    final current = await database.getRecommendation(
+      profileId: drawn.profileId,
+      id: drawn.id,
+    );
+    if (current == null) return null;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final changes = {'title': title, 'tmdbId': tmdbId, 'updatedAt': now};
+    final payload = ShowPayloadHelper.decodeObjectMap(current.rawJson)
+      // The other title's.
+      ..removeWhere((key, _) => titleFields.contains(key))
+      ..addAll(changes);
+    await database.upsertRecommendation(
+      LocalRecommendation(
+        id: current.id,
+        profileId: current.profileId,
+        title: title,
+        updatedAt: now,
+        service: current.service,
+        notes: current.notes,
+        rawJson: jsonEncode(payload),
+      ),
+    );
+    await database.enqueueOperation(
+      LocalSyncQueueItem(
+        operationId: _uuid.v4(),
+        profileId: current.profileId,
+        entityType: 'recommendation',
+        entityId: current.id,
+        action: 'update',
+        payloadJson: jsonEncode({
+          'id': current.id,
+          'profileId': current.profileId,
+          ...changes,
+        }),
+        createdAt: now,
+      ),
+    );
+    return current;
+  });
 
   Future<void> deleteRecommendation(LocalRecommendation recommendation) async {
     final now = DateTime.now().millisecondsSinceEpoch;

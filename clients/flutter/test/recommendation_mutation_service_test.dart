@@ -343,4 +343,71 @@ void main() {
     expect(create.entityId, restored.id);
     expect(jsonDecode(create.payloadJson!), containsPair('tmdbId', 111803));
   });
+
+  test(
+    'a match gives it the TMDB title, and its undo takes that back',
+    () async {
+      const profileId = 'profile-match';
+      const typed = LocalRecommendation(
+        id: 'rec-match',
+        profileId: profileId,
+        title: 'white lotus',
+        updatedAt: 1782864000000,
+        service: 'Max',
+        notes: 'Start here',
+        rawJson: '{"mediaType":"tv"}',
+      );
+      await database.upsertRecommendation(typed);
+      final service = RecommendationMutationService(
+        database: database,
+        profileIdProvider: () async => profileId,
+      );
+
+      Future<LocalRecommendation> stored() async => (await database
+          .getRecommendation(profileId: profileId, id: typed.id))!;
+      Future<Map<String, Object?>> lastSent() async {
+        final queued = await database.getQueuedOperations(profileId: profileId);
+        expect(queued.last.action, 'update');
+        return ShowPayloadHelper.decodeObjectMap(queued.last.payloadJson)
+          ..remove('updatedAt');
+      }
+
+      final undo = await service.matchTitle(
+        typed,
+        const TmdbShowBundle(
+          tmdbId: 111803,
+          rawDetails: {'id': 111803, 'name': 'The White Lotus'},
+          posterUrl: 'https://image.tmdb.org/t/p/w500/lotus.jpg',
+        ),
+      );
+
+      final matched = await stored();
+      expect(matched.title, 'The White Lotus');
+      expect(matched.notes, 'Start here');
+      expect(matched.service, 'Max');
+      expect(matched.tmdbData?['id'], 111803);
+      expect(await lastSent(), {
+        'id': typed.id,
+        'profileId': profileId,
+        'title': 'The White Lotus',
+        'tmdbId': 111803,
+      });
+
+      await undo!();
+      final undone = await stored();
+      expect(undone.title, 'white lotus');
+      expect(undone.notes, 'Start here');
+      expect(undone.tmdbData, isNull);
+      expect((await lastSent())['tmdbId'], isNull);
+
+      await service.deleteRecommendation(undone);
+      expect(
+        await service.matchTitle(
+          typed,
+          const TmdbShowBundle(tmdbId: 1, rawDetails: {}, posterUrl: null),
+        ),
+        isNull,
+      );
+    },
+  );
 }

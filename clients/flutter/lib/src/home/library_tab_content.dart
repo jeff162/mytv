@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../local/local_models.dart';
 import '../theme/mytv_theme.dart';
+import '../shows/find_on_tmdb_dialog.dart';
 import '../shows/just_watch_credit.dart';
 import '../shows/library_ordering.dart';
 import '../shows/list_controls.dart';
@@ -119,6 +120,7 @@ class LibraryTabContent extends StatelessWidget {
     required this.onOpenSpecials,
     required this.onArchiveShow,
     required this.onEditNotes,
+    required this.onFindOnTmdb,
     required this.onRestoreShow,
     required this.onStartWatching,
     required this.onWatchLater,
@@ -173,6 +175,9 @@ class LibraryTabContent extends StatelessWidget {
   final ValueChanged<LocalShow> onOpenSpecials;
   final ValueChanged<LocalShow> onArchiveShow;
   final ValueChanged<LocalShow> onEditNotes;
+
+  /// Find on TMDB, for a title with no TMDB id.
+  final ValueChanged<LocalShow> onFindOnTmdb;
   final ValueChanged<LocalShow> onRestoreShow;
   final ValueChanged<LocalShow> onStartWatching;
   final ValueChanged<LocalShow> onWatchLater;
@@ -443,6 +448,9 @@ class LibraryTabContent extends StatelessWidget {
         onUpdateProgress: () => onUpdateProgress(show),
         onOpenSpecials: () => onOpenSpecials(show),
         onNotes: () => onEditNotes(show),
+        onFindOnTmdb: ShowPayloadHelper.extractTmdbIdFromShow(show) == null
+            ? () => onFindOnTmdb(show)
+            : null,
         onArchive: () => onArchiveShow(show),
         onRestore: () => onRestoreShow(show),
         onStartWatching: () => onStartWatching(show),
@@ -596,6 +604,7 @@ class _LibraryShowCard extends StatefulWidget {
     required this.onUpdateProgress,
     required this.onOpenSpecials,
     required this.onNotes,
+    required this.onFindOnTmdb,
     required this.onArchive,
     required this.onRestore,
     required this.onStartWatching,
@@ -616,6 +625,9 @@ class _LibraryShowCard extends StatefulWidget {
   /// Update Progress at the specials.
   final VoidCallback onOpenSpecials;
   final VoidCallback onNotes;
+
+  /// Null for a title that has a TMDB id.
+  final VoidCallback? onFindOnTmdb;
   final VoidCallback onArchive;
   final VoidCallback onRestore;
   final VoidCallback onStartWatching;
@@ -797,6 +809,10 @@ class _LibraryShowCardState extends State<_LibraryShowCard> {
                                         ),
                                       ),
                                     ),
+                                  // On a line of its own, because a phone has
+                                  // no room for it beside the actions.
+                                  if (widget.onFindOnTmdb case final onTap?)
+                                    FindOnTmdbLink(onTap: onTap),
                                   const SizedBox(height: 4),
                                   _buildActions(palette),
                                 ],

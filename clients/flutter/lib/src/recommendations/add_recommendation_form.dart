@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../shows/media_type_widgets.dart';
 import '../shows/show_payload_helper.dart';
 import '../shows/title_identity.dart';
+import '../shows/tmdb_title_widgets.dart';
 import '../theme/mytv_theme.dart';
 import '../tmdb/tmdb_models.dart';
 import 'recommended_by_field.dart';
@@ -292,8 +293,9 @@ class _AddRecommendationFormState extends State<AddRecommendationForm> {
                   Divider(height: 1, color: palette.surfaceInset),
               itemBuilder: (context, index) {
                 final result = _suggestions[index];
-                return _SuggestionRow(
+                return TmdbResultRow(
                   result: result,
+                  small: true,
                   onTap: () => _pickSuggestion(result),
                 );
               },
@@ -376,82 +378,6 @@ class _FormInput extends StatelessWidget {
             horizontal: 16,
             vertical: 8,
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SuggestionRow extends StatelessWidget {
-  const _SuggestionRow({required this.result, required this.onTap});
-
-  final TmdbSearchResult result;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final posterUrl = result.posterUrl;
-    final palette = MyTvPalette.of(context);
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: SizedBox(
-                width: 32,
-                height: 48,
-                child: ColoredBox(
-                  color: palette.surfaceMuted,
-                  // Search thumbnails are throwaway, so they skip the
-                  // poster cache (see `posterCacheManager`).
-                  child: posterUrl == null
-                      ? null
-                      : Image.network(
-                          posterUrl,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                        ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    result.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: palette.text,
-                    ),
-                  ),
-                  Row(
-                    children: [
-                      MediaTypeBadge(mediaType: result.mediaType),
-                      if (result.year case final year?) ...[
-                        const SizedBox(width: 8),
-                        Text(
-                          year,
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w500,
-                            color: palette.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ],
         ),
       ),
     );

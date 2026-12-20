@@ -6,7 +6,6 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../home/page_header.dart';
-import '../scheduler/task_error_policy.dart';
 import '../local/local_models.dart';
 import '../recommendations/recommended_by_field.dart';
 import '../recommendations/recommender_rows.dart';
@@ -14,13 +13,14 @@ import '../sources/source_helper.dart';
 import '../theme/dashed_border.dart';
 import '../theme/mytv_theme.dart';
 import '../tmdb/tmdb_models.dart';
-import '../tmdb/tmdb_service.dart';
+import '../tmdb/tmdb_failure_message.dart';
 import 'media_type_widgets.dart';
 import 'season_options.dart';
 import 'service_picker.dart';
 import 'show_payload_helper.dart';
 import 'show_status.dart';
 import 'title_identity.dart';
+import 'tmdb_title_widgets.dart';
 
 class CreateShowRequest {
   const CreateShowRequest({
@@ -246,7 +246,7 @@ class _AddShowDialogState extends State<_AddShowDialog> {
       setState(() {
         _results = const [];
         _resultsQuery = null;
-        _error = _searchFailureMessage(e);
+        _error = tmdbFailureMessage(e, canEnterManually: true);
       });
     }
   }
@@ -272,7 +272,7 @@ class _AddShowDialogState extends State<_AddShowDialog> {
         results = await searchShows(query);
       } catch (e) {
         if (mounted && searchId == _searchId) {
-          _goManual(query, _searchFailureMessage(e));
+          _goManual(query, tmdbFailureMessage(e, canEnterManually: true));
         }
         return;
       }
@@ -308,7 +308,9 @@ class _AddShowDialogState extends State<_AddShowDialog> {
     try {
       bundle = await widget.fetchBundle(result.mediaType, result.tmdbId);
     } catch (e) {
-      if (mounted) _goManual(fallbackTitle, _searchFailureMessage(e));
+      if (mounted) {
+        _goManual(fallbackTitle, tmdbFailureMessage(e, canEnterManually: true));
+      }
       return;
     }
     if (!mounted) return;
@@ -330,26 +332,6 @@ class _AddShowDialogState extends State<_AddShowDialog> {
       _step = _Step.confirm;
     });
     unawaited(_loadEpisodes());
-  }
-
-  /// What to say when a TMDB request fails, instead of the raw error: the
-  /// show can always be entered by hand. A missing or refused key is said
-  /// plainly, since the user can put that right in Local Configuration.
-  static String _searchFailureMessage(Object error) {
-    if (error is TmdbServiceException) {
-      if (error.keyMissing) {
-        return 'No TMDB API key on this device. Add one in Local '
-            'Configuration to search, or enter the title manually.';
-      }
-      // TMDB answers 401 for a key it does not accept.
-      if (error.statusCode == 401) {
-        return "TMDB didn't accept this device's API key. Check it in Local "
-            'Configuration, or enter the title manually.';
-      }
-    }
-    return TaskErrorPolicy.isLikelyOfflineError(error)
-        ? "Can't reach TMDB. You can still enter the title manually."
-        : 'TMDB search failed. You can still enter the title manually.';
   }
 
   void _goManual([String? title, String? note]) {
@@ -451,7 +433,7 @@ class _AddShowDialogState extends State<_AddShowDialog> {
     final tmdbData = _step == _Step.confirm ? _tmdbData : null;
     final title = bundle == null
         ? _manualTitleController.text.trim()
-        : _tmdbTitle(tmdbData) ?? _searchController.text.trim();
+        : _bundle?.title ?? _searchController.text.trim();
     final isMovie = _isMovie;
 
     var season = _season;
@@ -672,8 +654,8 @@ class _AddShowDialogState extends State<_AddShowDialog> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (confirm)
-          _ShowSummary(
-            title: _tmdbTitle(tmdbData) ?? _searchController.text.trim(),
+          TmdbTitleSummary(
+            title: _bundle?.title ?? _searchController.text.trim(),
             mediaType: _bundleMediaType,
             year: tmdbData == null
                 ? null
@@ -942,10 +924,6 @@ String? _trackedStatus(
   TmdbSearchResult result,
 ) => trackedStatusByTitle[tmdbTitleKey(result.mediaType, result.tmdbId)];
 
-/// TV details name the title `name`, movie details `title`.
-String? _tmdbTitle(Map<String, Object?>? tmdbData) =>
-    ShowPayloadHelper.asStringValue(tmdbData?['name'] ?? tmdbData?['title']);
-
 InputDecoration _fieldDecoration(
   BuildContext context, {
   String? hint,
@@ -1074,10 +1052,10 @@ class _ResultsList extends StatelessWidget {
                 itemBuilder: (context, index) {
                   final result = results[index];
                   final status = _trackedStatus(trackedStatusByTitle, result);
-                  return _ResultRow(
+                  return TmdbResultRow(
                     result: result,
-                    trackedStatus: status,
-                    onTap: status == null ? () => onPick(result) : null,
+                    taken: status == null ? null : trackedShowLabel(status),
+                    onTap: () => onPick(result),
                   );
                 },
               ),
@@ -1103,127 +1081,6 @@ class _ResultsList extends StatelessWidget {
                 ),
               ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ResultRow extends StatelessWidget {
-  const _ResultRow({
-    required this.result,
-    required this.trackedStatus,
-    required this.onTap,
-  });
-
-  final TmdbSearchResult result;
-  final String? trackedStatus;
-
-  /// Null for a show already in the library.
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final posterUrl = result.posterUrl;
-    final status = trackedStatus;
-    final palette = MyTvPalette.of(context);
-    return Opacity(
-      opacity: status == null ? 1 : 0.6,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(4),
-                child: SizedBox(
-                  width: 40,
-                  height: 56,
-                  child: ColoredBox(
-                    color: palette.surfaceMuted,
-                    // Search thumbnails are throwaway, so they skip the
-                    // poster cache (see `posterCacheManager`).
-                    child: posterUrl == null
-                        ? null
-                        : Image.network(
-                            posterUrl,
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                          ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      result.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: palette.text,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Row(
-                      children: [
-                        MediaTypeBadge(mediaType: result.mediaType),
-                        if (result.year case final year?) ...[
-                          const SizedBox(width: 8),
-                          Text(
-                            year,
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w500,
-                              color: palette.textSecondary,
-                            ),
-                          ),
-                        ],
-                        if (status != null) ...[
-                          const SizedBox(width: 8),
-                          _TrackedBadge(label: trackedShowLabel(status)),
-                        ],
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _TrackedBadge extends StatelessWidget {
-  const _TrackedBadge({required this.label});
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    final tint = MyTvPalette.of(context).statusCompleted;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: tint.background,
-        borderRadius: BorderRadius.circular(2),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-        child: Text(
-          label.toUpperCase(),
-          style: TextStyle(
-            color: tint.foreground,
-            fontSize: 9,
-            fontWeight: FontWeight.w900,
-            letterSpacing: 0.9,
-          ),
         ),
       ),
     );
@@ -1259,108 +1116,6 @@ class _SkipSearchButton extends StatelessWidget {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _ShowSummary extends StatelessWidget {
-  const _ShowSummary({
-    required this.title,
-    required this.mediaType,
-    required this.year,
-    required this.overview,
-    required this.posterUrl,
-  });
-
-  final String title;
-  final MediaType mediaType;
-  final String? year;
-  final String? overview;
-  final String? posterUrl;
-
-  @override
-  Widget build(BuildContext context) {
-    final poster = posterUrl;
-    final description = overview == null || overview!.trim().isEmpty
-        ? 'No description available.'
-        : overview!;
-    final palette = MyTvPalette.of(context);
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: palette.surfaceInset,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: palette.border),
-      ),
-      child: Row(
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: SizedBox(
-              width: 56,
-              height: 80,
-              child: ColoredBox(
-                color: palette.surfaceStrong,
-                child: poster == null
-                    ? null
-                    : Image.network(
-                        poster,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                      ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title.toUpperCase(),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.4,
-                    color: palette.text,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Row(
-                  children: [
-                    MediaTypeBadge(mediaType: mediaType),
-                    if (year case final year?) ...[
-                      const SizedBox(width: 8),
-                      Text(
-                        year,
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w500,
-                          color: palette.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  description,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontStyle: FontStyle.italic,
-                    height: 1.25,
-                    color: palette.textSecondary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
       ),
     );
   }

@@ -514,11 +514,11 @@ test("a full-backup merge matches shows with no TMDB id and replaces no other sh
     const profileId = await createProfile(baseUrl, "Hand-Entered Full Merge");
     const insertShow = db.prepare(
       `INSERT INTO shows (id, profileId, title, mediaType, tmdbId, comments, createdAt, updatedAt)
-       VALUES (?, ?, ?, 'tv', ?, ?, 500, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, 500, ?)`,
     );
-    insertShow.run("same-id", profileId, "Home Movies", null, "edited here", 3000);
-    insertShow.run("here-only", profileId, "Garden Diary", null, "here", 1000);
-    insertShow.run("taken-id", profileId, "Severance", 95396, "here", 1000);
+    insertShow.run("same-id", profileId, "Home Movies", "tv", null, "edited here", 3000);
+    insertShow.run("here-only", profileId, "Garden Diary", "tv", null, "here", 1000);
+    insertShow.run("taken-id", profileId, "Severance", "movie", 95396, "here", 1000);
     const backupShow = (show: Record<string, unknown>) => ({
       profileId,
       mediaType: "tv",
@@ -574,10 +574,10 @@ test("a full-backup merge matches recommendations and friends and replaces no ot
     const otherProfileId = await createProfile(baseUrl, "Other Profile");
     const insertRec = db.prepare(
       `INSERT INTO recommendations (id, profileId, title, mediaType, tmdbId, notes, createdAt)
-       VALUES (?, ?, ?, 'tv', ?, ?, 500)`,
+       VALUES (?, ?, ?, ?, ?, ?, 500)`,
     );
-    insertRec.run("rec-hand", profileId, "Garden Diary", null, "here");
-    insertRec.run("rec-tmdb", profileId, "Severance", 95396, "here");
+    insertRec.run("rec-hand", profileId, "Garden Diary", "tv", null, "here");
+    insertRec.run("rec-tmdb", profileId, "Severance", "movie", 95396, "here");
     const insertFriend = db.prepare(
       "INSERT INTO contacts (id, profileId, name, friendProfileId) VALUES (?, ?, ?, NULL)",
     );

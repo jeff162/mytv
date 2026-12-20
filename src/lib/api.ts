@@ -31,6 +31,7 @@ import type {
   ProfileUpdate,
   Recommendation,
   RecommendationInput,
+  RecommendationUpdate,
   SearchResult,
   ShareBundleResponse,
   HouseholdRecipient,
@@ -645,6 +646,12 @@ export const api = {
     return fetchWithAuth("/api/recommendations", {
       method: "POST",
       body: JSON.stringify(input),
+    });
+  },
+  async updateRecommendation(id: string, updates: RecommendationUpdate): Promise<ApiSuccess> {
+    return fetchWithAuth(`/api/recommendations/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(updates),
     });
   },
   // Asks the server to fetch and store a recommendation's TMDB details.

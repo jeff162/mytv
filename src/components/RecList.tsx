@@ -13,6 +13,7 @@ import { IMPORT_NEEDS_SERVER, IMPORT_OFFLINE_NOTE, OfflineNote } from "./NeedsSe
 import { useServerCheck, useServerReachable } from "../lib/useServerReachable";
 import {
   Plus,
+  Search,
   MessageSquare,
   Trash2,
   User,
@@ -57,6 +58,8 @@ import { isSameTitle, type MediaType } from "../lib/titleIdentity";
 import { MediaTypeBadge, MediaTypeChoice } from "./MediaType";
 import { offerToAddSender } from "../lib/unknownSender";
 import { PosterImage } from "./PosterImage";
+import TmdbSuggestionRow from "./TmdbSuggestionRow";
+import { FindRecommendationOnTmdb } from "./FindOnTmdbModal";
 
 // A source's name as a card shows it, marked when it is paused.
 function sourceLabel(name: string, sources: Source[]): string {
@@ -173,6 +176,7 @@ function RecCard({
     .join(", ");
   const [isAccepting, setIsAccepting] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
+  const [finding, setFinding] = useState(false);
   // Delete in the details asks again before it deletes, like the card's.
   const confirmDelete = useTapTwice();
 
@@ -312,6 +316,16 @@ function RecCard({
           </div>
         )}
 
+        {rec.tmdbId == null && (
+          <button
+            type="button"
+            onClick={() => setFinding(true)}
+            className="mt-1 w-fit flex items-center gap-1 text-[10px] font-bold text-zinc-400 hover:text-indigo-500 transition-colors"
+          >
+            <Search size={10} /> Find on TMDB
+          </button>
+        )}
+
         {rec.notes && (
           <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400 line-clamp-2 italic leading-relaxed">
             "{rec.notes}"
@@ -319,6 +333,9 @@ function RecCard({
         )}
       </div>
 
+      <AnimatePresence>
+        {finding && <FindRecommendationOnTmdb rec={rec} onClose={() => setFinding(false)} />}
+      </AnimatePresence>
       <AnimatePresence>
         {showDetails && (
           <WhereToWatchModal
@@ -940,10 +957,11 @@ export default function RecList() {
                   >
                     <div className="max-h-[220px] overflow-y-auto">
                       {suggestions.slice(0, 5).map((s) => (
-                        <button
+                        <TmdbSuggestionRow
                           key={`${s.mediaType}-${s.tmdbId}`}
-                          type="button"
-                          onClick={() => {
+                          suggestion={s}
+                          small
+                          onPick={() => {
                             disableSuggestions.current = true;
                             setNewRec({
                               ...newRec,
@@ -954,23 +972,7 @@ export default function RecList() {
                             });
                             setShowSuggestions(false);
                           }}
-                          className="w-full flex items-center gap-3 p-3 transition-colors text-left hover:bg-zinc-50 dark:hover:bg-zinc-700/50 cursor-pointer border-b border-zinc-50 dark:border-zinc-700 last:border-0"
-                        >
-                          <div className="w-8 h-12 bg-zinc-100 dark:bg-zinc-700 rounded overflow-hidden flex-shrink-0">
-                            <PosterImage url={s.posterUrl} className="w-full h-full object-cover" />
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <p className="font-bold text-zinc-900 dark:text-zinc-100 truncate text-sm">
-                              {s.title}
-                            </p>
-                            <div className="flex items-center gap-2">
-                              <MediaTypeBadge mediaType={s.mediaType} />
-                              {s.year && (
-                                <p className="text-[10px] text-zinc-500 font-medium">{s.year}</p>
-                              )}
-                            </div>
-                          </div>
-                        </button>
+                        />
                       ))}
                     </div>
                   </motion.div>

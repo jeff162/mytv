@@ -330,7 +330,7 @@ export function getCardSpecialCount(show: Show): number {
 // The newest episode to have aired: the latest regular one, or a special if
 // it aired after that. Without a date for the regular one, it stays the
 // newest.
-function getNewestEpisode(show: Show): { season: number; episode: number } | null {
+export function getNewestEpisode(show: Show): { season: number; episode: number } | null {
   const aired = getLatestEpisode(show);
   const latest = aired && aired.season >= 1 ? aired : null;
   const special = airedSpecials(show).at(-1);

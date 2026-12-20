@@ -23,7 +23,8 @@ const router = apiRouter();
 // Search suggestions: TV and movies, as TMDB ranks them.
 router.get("/api/tmdb/search", authMiddleware, async (req, res) => {
   const query = req.query.q as string;
-  if (!tmdbApiKey() || !query) return res.status(400).json({ error: "Invalid search" });
+  if (!tmdbApiKey()) return res.status(400).json({ error: "TMDB not configured" });
+  if (!query) return res.status(400).json({ error: "Invalid search" });
 
   try {
     const data = await searchTitles(query);

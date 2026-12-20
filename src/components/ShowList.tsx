@@ -28,6 +28,7 @@ import {
   ChevronRight,
   Edit3,
   RotateCcw,
+  Search,
   Radio,
   Share2,
   Check,
@@ -65,6 +66,7 @@ import {
 import { AnimatePresence, motion } from "motion/react";
 import ArchiveModal from "./ArchiveModal";
 import UpdateProgressModal from "./UpdateProgressModal";
+import { FindShowOnTmdb } from "./FindOnTmdbModal";
 import SourceManager from "./SourceManager";
 import { ShareModal } from "./ShareModal";
 import Portal from "./Portal";
@@ -147,6 +149,7 @@ const ShowCard = memo(
     setArchiveMode,
     openUpdateProgress,
     onOpenProviders,
+    onFindOnTmdb,
     restoreShow,
     startWatching,
     watchLater,
@@ -355,6 +358,17 @@ const ShowCard = memo(
                   </div>
                 )}
 
+              {/* On a line of its own, because a phone has no room for it
+                  beside the actions below. */}
+              {show.tmdbId == null && (
+                <button
+                  onClick={() => onFindOnTmdb(show)}
+                  className="mt-2 text-[10px] font-bold text-zinc-400 flex items-center gap-1 hover:text-indigo-500 transition-all w-fit"
+                >
+                  <Search size={10} /> Find on TMDB
+                </button>
+              )}
+
               {!show.isArchived ? (
                 <div className="flex items-center gap-3 mt-2">
                   <button
@@ -460,6 +474,7 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
       // Remembering the state is a convenience; it still switches.
     }
   };
+  const [findingShow, setFindingShow] = useState<AnnotatedShow | null>(null);
   const [providersFor, setProvidersFor] = useState<AnnotatedShow | null>(null);
   const [showArchiveModal, setShowArchiveModal] = useState<AnnotatedShow | null>(null);
   const [archiveMode, setArchiveMode] = useState<"archive" | "review">("archive");
@@ -708,6 +723,7 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
                     setArchiveMode={setArchiveMode}
                     openUpdateProgress={openUpdateProgress}
                     onOpenProviders={setProvidersFor}
+                    onFindOnTmdb={setFindingShow}
                     restoreShow={restore}
                     startWatching={startWatching}
                     watchLater={watchLater}
@@ -757,6 +773,7 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
             atSpecials={updateAtSpecials}
           />
         )}
+        {findingShow && <FindShowOnTmdb show={findingShow} onClose={() => setFindingShow(null)} />}
         {providersFor && (
           <WhereToWatchModal
             heading="Where to watch"

@@ -314,17 +314,17 @@ router.post("/api/export/recommendations", authMiddleware, (req: AuthedRequest, 
 });
 
 // Pairs the backup's shows (or recommendations) that have no TMDB id with
-// the profile's that have none, so merging the same backup again updates
-// or skips them instead of adding copies. A backup restored into the
-// profile it came from keeps its row ids, so those match first; any left
-// over match by title, ignoring case and surrounding spaces, among rows of
-// the same media type. Each profile row pairs at most once, so two sharing
-// a title stay two. Flutter's device restore pairs them the same way
+// the profile's, so merging the same backup again updates or skips them
+// instead of adding copies. A backup restored into the profile it came from
+// keeps its row ids, so those match first, a row since matched by Find on
+// TMDB included; any left over match by title, ignoring case and surrounding
+// spaces, among rows of the same media type that have no TMDB id. Each
+// profile row pairs at most once, so two sharing a title stay two. Flutter's device restore pairs them the same way
 // (`_matchHandEnteredTitles` in `backup_import.dart`), held to
 // `test/fixtures/backup-merge.json`.
 export function matchHandEnteredTitles<
   B extends { id?: unknown; title?: unknown; mediaType?: unknown; tmdbId?: unknown },
-  P extends { id: string; title: string; mediaType: MediaType },
+  P extends { id: string; title: string; mediaType: MediaType; tmdbId: number | null },
 >(backupRows: B[], profileRows: P[]): Map<B, P> {
   const unmatched = backupRows.filter((row) => row.tmdbId == null);
   const available = [...profileRows];
@@ -340,10 +340,12 @@ export function matchHandEnteredTitles<
     String(title ?? "")
       .trim()
       .toLowerCase();
-  pair((backup, profile) => backup.id === profile.id);
+  const sameMediaType = (backup: B, profile: P) => (backup.mediaType ?? "tv") === profile.mediaType;
+  pair((backup, profile) => backup.id === profile.id && sameMediaType(backup, profile));
   pair(
     (backup, profile) =>
-      (backup.mediaType ?? "tv") === profile.mediaType &&
+      profile.tmdbId == null &&
+      sameMediaType(backup, profile) &&
       titleKey(backup.title) === titleKey(profile.title),
   );
   return matches;
@@ -564,9 +566,12 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
               shows,
               db
                 .prepare(
-                  "SELECT id, title, mediaType, updatedAt FROM shows WHERE profileId = ? AND tmdbId IS NULL",
+                  "SELECT id, title, mediaType, tmdbId, updatedAt FROM shows WHERE profileId = ?",
                 )
-                .all(req.profileId) as Pick<ShowRow, "id" | "title" | "mediaType" | "updatedAt">[],
+                .all(req.profileId) as Pick<
+                ShowRow,
+                "id" | "title" | "mediaType" | "tmdbId" | "updatedAt"
+              >[],
             )
           : new Map();
       for (const show of shows) {
@@ -616,9 +621,12 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
               recommendations,
               db
                 .prepare(
-                  "SELECT id, title, mediaType FROM recommendations WHERE profileId = ? AND tmdbId IS NULL",
+                  "SELECT id, title, mediaType, tmdbId FROM recommendations WHERE profileId = ?",
                 )
-                .all(req.profileId) as Pick<RecommendationRow, "id" | "title" | "mediaType">[],
+                .all(req.profileId) as Pick<
+                RecommendationRow,
+                "id" | "title" | "mediaType" | "tmdbId"
+              >[],
             )
           : new Map();
       for (const rec of recommendations) {
@@ -1050,12 +1058,12 @@ function importFullBackup(
     // title, and one without a TMDB id by `matchHandEnteredTitles`, within
     // its profile.
     const matchHandEntered = (table: "shows" | "recommendations", rows: any[]) => {
-      type Here = { id: string; title: string; mediaType: MediaType; updatedAt: number };
+      type Here = Pick<ShowRow, "id" | "title" | "mediaType" | "tmdbId" | "updatedAt">;
       const matches = new Map<any, Here>();
       for (const profileId of new Set(rows.map((row) => row.profileId))) {
         const here = db
           .prepare(
-            `SELECT id, title, mediaType, updatedAt FROM ${table} WHERE profileId = ? AND tmdbId IS NULL`,
+            `SELECT id, title, mediaType, tmdbId, updatedAt FROM ${table} WHERE profileId = ?`,
           )
           .all(profileId) as Here[];
         const pairs = matchHandEnteredTitles(

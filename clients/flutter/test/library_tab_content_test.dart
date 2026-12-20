@@ -28,6 +28,7 @@ void main() {
     ListControls? controls,
     ValueChanged<LocalShow>? onStartWatching,
     ValueChanged<LocalShow>? onWatchLater,
+    ValueChanged<LocalShow>? onFindOnTmdb,
     ValueChanged<LocalShow>? onOpenSpecials,
     List<HeldSection> searchable = const [],
     String viewKey = '',
@@ -64,6 +65,7 @@ void main() {
           onArchiveShow: onArchiveShow ?? (_) {},
           onAddMovieSource: (_) async {},
           onEditNotes: (_) {},
+          onFindOnTmdb: onFindOnTmdb ?? (_) {},
           onRestoreShow: onRestoreShow ?? (_) {},
           onStartWatching: onStartWatching ?? (_) {},
           onWatchLater: onWatchLater ?? (_) {},
@@ -996,5 +998,30 @@ void main() {
     expect(find.text('Last watched: Jul 2, 2026'), findsOneWidget);
     expect(find.text('"A favorite finale."'), findsOneWidget);
     expect(find.byIcon(Icons.star_rounded), findsNWidgets(2));
+  });
+
+  testWidgets('only a title with no TMDB id offers Find on TMDB', (
+    tester,
+  ) async {
+    LocalShow titled(String id, Map<String, Object?> payload) => LocalShow(
+      id: id,
+      profileId: 'profile-1',
+      title: id,
+      status: 'watching',
+      updatedAt: 1782864000000,
+      rawJson: jsonEncode(payload),
+    );
+    final found = <String>[];
+    await tester.pumpWidget(
+      buildLibrary(
+        shows: [
+          titled('typed', {}),
+          titled('known', {'tmdbId': 5}),
+        ],
+        onFindOnTmdb: (show) => found.add(show.id),
+      ),
+    );
+    await tester.tap(find.text('Find on TMDB'));
+    expect(found, ['typed']);
   });
 }

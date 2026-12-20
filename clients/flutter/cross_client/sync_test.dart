@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
 import 'package:mytv_flutter/src/shows/show_status.dart';
 import 'package:mytv_flutter/src/shows/title_identity.dart';
+import 'package:mytv_flutter/src/tmdb/tmdb_models.dart';
 
 import 'support.dart';
 
@@ -451,6 +452,83 @@ void main() {
       expect(taken.$1, details(9));
       expect(taken.$2, fetchedAt);
     });
+
+    test(
+      'a title found on TMDB on a device reaches the web, as does its undo',
+      () async {
+        const fjord = TmdbShowBundle(
+          tmdbId: 70002,
+          rawDetails: {
+            'id': 70002,
+            'name': 'Fjord Line',
+            'watch_region': 'US',
+            'seasons': [
+              {
+                'season_number': 1,
+                'episode_count': 4,
+                'air_date': '2020-01-01',
+              },
+            ],
+          },
+          posterUrl: null,
+        );
+        final profileId = await web.createProfile('Found');
+        await web.addShow(
+          profileId,
+          title: 'fjord',
+          status: ShowStatus.watching,
+          currentSeason: 1,
+          currentEpisode: 2,
+        );
+        await web.addRecommendation(profileId, title: 'kiln', notes: 'Try it');
+        final device = await Device.joined(database(), profileId);
+
+        final undo = await device.showEdits.matchTitle(
+          await device.show('fjord'),
+          fjord,
+        );
+        await device.recommendationEdits.matchTitle(
+          await device.recommendation('kiln'),
+          const TmdbShowBundle(
+            tmdbId: 70003,
+            rawDetails: {'id': 70003, 'name': 'Kiln', 'watch_region': 'US'},
+            posterUrl: null,
+          ),
+        );
+        await device.sync();
+
+        ByName shows(String title, {String? seen}) => {
+          title: expectedShow(
+            status: ShowStatus.watching,
+            season: 1,
+            episode: 2,
+            lastAcknowledgedEpisode: seen,
+          ),
+        };
+        final recommendations = {
+          'Kiln': expectedRecommendation(notes: 'Try it'),
+        };
+        await expectBoth(
+          device,
+          profileId,
+          shows: shows('Fjord Line', seen: 'S1E4'),
+          recommendations: recommendations,
+        );
+        expect(await web.showDetails(profileId), {
+          'Fjord Line': fjord.rawDetails,
+        });
+
+        await undo!();
+        await device.sync();
+        await expectBoth(
+          device,
+          profileId,
+          shows: shows('fjord'),
+          recommendations: recommendations,
+        );
+        expect(await web.showDetails(profileId), {'fjord': null});
+      },
+    );
 
     test(
       'edits to different fields of one show on each side both survive',

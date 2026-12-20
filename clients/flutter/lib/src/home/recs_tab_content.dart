@@ -11,6 +11,7 @@ import '../recommendations/household_inbox_panel.dart';
 import '../recommendations/import_recommendation_panel.dart';
 import '../recommendations/recommended_by_field.dart';
 import '../recommendations/share_import_service.dart';
+import '../shows/find_on_tmdb_dialog.dart';
 import '../shows/just_watch_credit.dart';
 import '../shows/media_type_widgets.dart';
 import '../shows/movie_availability.dart';
@@ -42,6 +43,7 @@ class RecsTabContent extends StatefulWidget {
     required this.onAcceptRecommendation,
     required this.onDeleteRecommendation,
     required this.onMissingDetails,
+    required this.onFindOnTmdb,
     required this.onShare,
     required this.onOpenFriendNetwork,
     required this.checkShareCode,
@@ -80,6 +82,9 @@ class RecsTabContent extends StatefulWidget {
   /// Asks for TMDB details for a recommendation that has none stored, so
   /// its card can show the details line. The page reloads once they are.
   final void Function(LocalRecommendation recommendation) onMissingDetails;
+
+  /// Find on TMDB, for a recommendation with no TMDB id.
+  final ValueChanged<LocalRecommendation> onFindOnTmdb;
 
   /// Opens the Share sheet with no shows picked yet.
   final VoidCallback onShare;
@@ -237,6 +242,7 @@ class _RecsTabContentState extends State<RecsTabContent> {
               today: today,
               posterUrlForPath: widget.posterUrlForPath,
               onMissingDetails: widget.onMissingDetails,
+              onFindOnTmdb: widget.onFindOnTmdb,
               onAddSource: widget.onAddSource,
               onAccept: () => widget.onAcceptRecommendation(recommendation),
               onDelete: () => widget.onDeleteRecommendation(recommendation),
@@ -418,6 +424,7 @@ class _RecCard extends StatelessWidget {
     required this.today,
     required this.posterUrlForPath,
     required this.onMissingDetails,
+    required this.onFindOnTmdb,
     required this.onAddSource,
     required this.onAccept,
     required this.onDelete,
@@ -437,6 +444,9 @@ class _RecCard extends StatelessWidget {
   /// Asks for TMDB details for a recommendation that has none stored, so
   /// its card can show the details line. The page reloads once they are.
   final void Function(LocalRecommendation recommendation) onMissingDetails;
+
+  /// Find on TMDB, for a recommendation with no TMDB id.
+  final ValueChanged<LocalRecommendation> onFindOnTmdb;
 
   /// Makes a service a source, from the Where to watch dialog.
   final Future<void> Function(String name) onAddSource;
@@ -575,7 +585,9 @@ class _RecCard extends StatelessWidget {
                     else if (canAskForDetails)
                       _AskForDetails(
                         onAsk: () => onMissingDetails(recommendation),
-                      ),
+                      )
+                    else
+                      FindOnTmdbLink(onTap: () => onFindOnTmdb(recommendation)),
                     if (notes.isNotEmpty)
                       Padding(
                         padding: const EdgeInsets.only(top: 4),

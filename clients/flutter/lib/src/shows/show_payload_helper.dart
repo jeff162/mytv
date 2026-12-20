@@ -1114,6 +1114,24 @@ class ShowPayloadHelper {
     return a == b;
   }
 
+  /// The id and the title's fields a show takes from [bundle].
+  static Map<String, Object?> titleFieldsFrom(TmdbShowBundle bundle) {
+    final details = bundle.rawDetails;
+    return {
+      'tmdbId': bundle.tmdbId,
+      'posterUrl': bundle.posterUrl,
+      'tmdbData': details,
+      'totalSeasons': asIntValue(details['number_of_seasons']),
+      'totalEpisodes': asIntValue(details['number_of_episodes']),
+      'nextEpisodeReleaseDate': asStringValue(
+        (details['next_episode_to_air'] as Map?)?['air_date'],
+      ),
+      'lastAiredDate': asStringValue(
+        (details['last_episode_to_air'] as Map?)?['air_date'],
+      ),
+    };
+  }
+
   static Map<String, Object?> buildShowPayload({
     required String id,
     required String profileId,
@@ -1140,24 +1158,7 @@ class ShowPayloadHelper {
     payload['currentSeason'] = currentSeason;
     payload['currentEpisode'] = currentEpisode;
 
-    if (tmdbBundle != null) {
-      payload['tmdbId'] = tmdbBundle.tmdbId;
-      payload['posterUrl'] = tmdbBundle.posterUrl;
-      payload['tmdbData'] = tmdbBundle.rawDetails;
-      payload['totalSeasons'] = asIntValue(
-        tmdbBundle.rawDetails['number_of_seasons'],
-      );
-      payload['totalEpisodes'] = asIntValue(
-        tmdbBundle.rawDetails['number_of_episodes'],
-      );
-      payload['nextEpisodeReleaseDate'] = asStringValue(
-        (tmdbBundle.rawDetails['next_episode_to_air'] as Map?)?['air_date'],
-      );
-      payload['lastAiredDate'] = asStringValue(
-        (tmdbBundle.rawDetails['last_episode_to_air'] as Map?)?['air_date'],
-      );
-    }
-
+    if (tmdbBundle != null) payload.addAll(titleFieldsFrom(tmdbBundle));
     payload.addAll(payloadUpdates);
 
     final remaining = estimateEpisodesRemaining(payload);
