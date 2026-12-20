@@ -16,6 +16,11 @@
 // - Nothing from the environment that would reach outside: `.env` is not
 //   read, and no TMDB key is set, so no route calls TMDB.
 // - The database is removed on exit, whether the test passed or not.
+// - A failed run says whether the system clock stepped back during it, as it
+//   does repeatedly under WSL (clockSteps.ts). If it did not, the failure is
+//   a real one. If it did, run the test again; when the same test fails that
+//   way a second time, stop it depending on the clock, for example by
+//   passing the edit's time in, so the clock is ruled out from then on.
 
 import fs from "node:fs";
 import type { AddressInfo } from "node:net";
@@ -25,6 +30,7 @@ import { fileURLToPath } from "node:url";
 
 import express from "express";
 
+import { clockStepMessage, watchClock } from "./clockSteps";
 import { spawnToolAsync } from "./spawnTool.js";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -53,6 +59,7 @@ function cleanUp() {
   fs.rmSync(tempDir, { recursive: true, force: true });
 }
 
+const stopWatchingClock = watchClock();
 const flutter = spawnToolAsync(
   "flutter",
   [
@@ -76,5 +83,7 @@ const status = await new Promise<number>((resolve) => {
   });
   flutter.on("close", (code) => resolve(code ?? 1));
 });
+const clockSteps = stopWatchingClock();
+if (status !== 0) console.error(`\n${clockStepMessage(clockSteps)}`);
 cleanUp();
 process.exit(status);
