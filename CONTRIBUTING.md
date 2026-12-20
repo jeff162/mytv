@@ -22,6 +22,8 @@ npm run dev
 
 The app comes up at `http://localhost:3000`. Hot reload is on for both the React frontend and the Express server.
 
+Before your first commit, create `notes/personal-data-terms.txt` with your own names, email addresses and other details to keep out of the repository, one per line. Git ignores the file, and the pre-commit hook checks your changes against it. It can be empty, but commits fail without it.
+
 ## Conventions
 
 - **TypeScript everywhere**, including server code (executed via `tsx`). No JavaScript except in `.cjs` config files.

@@ -38,6 +38,11 @@ installed if pre-built binaries aren't available for the architecture.
    When adding a new server environment variable, add it to `.env.example`
    too, because that file is how a new setup discovers which settings exist.
 
+4. If you plan to commit changes, create `notes/personal-data-terms.txt`. It
+   lists your own names, email addresses and other details to keep out of
+   commits, one per line. It can be empty, but commits fail without it (see
+   [Verify changes](#verify-changes)).
+
 ### Getting a TMDB API Key
 
 1. Sign up for an account at [The Movie Database (TMDB)](https://www.themoviedb.org/).
@@ -437,14 +442,22 @@ and tests run only in CI, which also runs them before a release is packaged.
 `core.hooksPath`), unless the clone already has its own hooks.
 `git commit --no-verify` skips it.
 
-The personal-data check (`scripts/check-personal-data.js`) keeps the owner's
-names, email addresses, host names and home paths out of tracked files. Its
-terms are in `notes/personal-data-terms.txt`, one per line, and are not in the
-repository, since a committed list would publish what it protects; without
-that file the check does nothing. `notes/personal-data-allow.txt` lists the
-authorship phrases where the owner's name belongs, such as
-`SPDX-FileCopyrightText: 2026 Jeffrey Orlin`. Run it with no arguments to check
-every tracked file:
+The personal-data check (`scripts/check-personal-data.js`) keeps your own
+names, email addresses, host names and home paths out of tracked files. You
+keep the list of terms yourself, one per line, in
+`notes/personal-data-terms.txt`. Git ignores `notes/`, since a committed list
+would publish what it protects. The check fails until the file exists, so
+create an empty one if you don't want a list:
+
+```bash
+mkdir -p notes
+touch notes/personal-data-terms.txt
+```
+
+`notes/personal-data-allow.txt` is optional. It lists exact phrases where a
+term is allowed, such as `SPDX-FileCopyrightText: 2026 Jeffrey Orlin`, and
+`path:` lines for files to skip. Run the check with no arguments to read every
+tracked file:
 
 ```bash
 node scripts/check-personal-data.js

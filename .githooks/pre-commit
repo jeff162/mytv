@@ -42,11 +42,11 @@ fail() {
 }
 
 # Every staged file, not only source: a real name leaks the same from a
-# fixture, a comment or a doc. Does nothing without the owner's term list in
-# notes/ (see the script for why the list is not in the repository).
+# fixture, a comment or a doc. Fails without a list of terms in notes/, which
+# each clone keeps its own of (see the script).
 if staged .; then
   on_staged . node scripts/check-personal-data.js ||
-    fail "replace the personal details listed above with made-up values"
+    fail "fix what the personal-data check reports above"
 fi
 
 if [ -x "$bin/prettier" ]; then

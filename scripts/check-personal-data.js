@@ -1,38 +1,40 @@
-// Keeps the owner's personal details (household names, email addresses,
-// host names, home paths) out of tracked files. The pre-commit hook runs it
-// on the staged files; run with no arguments, it checks every tracked file.
+#!/usr/bin/env node
+// Copied from dev-notes/tools/check-personal-data.mjs; bring fixes back there.
 //
-// - The term list is not in the repository, because a committed list would
-//   itself publish everything it protects. It lives in notes/ (gitignored),
-//   so on any other clone, and in CI, the check does nothing.
-// - The list is kept by hand rather than read from a database: the only
-//   production database holds test data, so a list built from it would
-//   match nothing and pass while checking for the wrong names.
-// - The number of terms loaded is printed on every run, so a check that
-//   looked for nothing is visible rather than a clean pass, and an empty
-//   list fails.
-// - The owner's name is meant to appear in the authorship and copyright
-//   lines. notes/personal-data-allow.txt lists those exact phrases, which
-//   are removed from a line before it is checked, so the name anywhere
-//   else is still caught.
+// Fails when a tracked file contains a term from a private list, such as a
+// real name, email address or account number. With no arguments it checks
+// every file git tracks; a pre-commit hook passes the staged ones.
+//
+// - The lists are not in the repository, because a committed list would
+//   publish what it protects.
+// - Everyone with a clone keeps their own list, so a missing one fails. An
+//   empty one passes: that is how someone chooses not to have a list.
+// - The number of terms is printed on every run, so a check that looked for
+//   nothing is visible.
 
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const TERMS_FILE = "notes/personal-data-terms.txt";
-const ALLOW_FILE = "notes/personal-data-allow.txt";
+// An ignored folder, from the repository's root. It holds:
+// - personal-data-terms.txt: one term per line.
+// - personal-data-allow.txt (optional): exact phrases a term may appear in,
+//   such as a copyright line, and `path:` lines for files to skip.
+const LISTS_DIR = "notes";
+const TERMS_FILE = `${LISTS_DIR}/personal-data-terms.txt`;
+const ALLOW_FILE = `${LISTS_DIR}/personal-data-allow.txt`;
 
-// One entry per line; blank lines and lines starting with # are skipped.
-// Returns null when the file does not exist.
+const git = (...args) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 1 << 28 });
+const root = git("rev-parse", "--show-toplevel").trim();
+
+/** The list's entries, without blank and `#` lines, or null with no file. */
 function readList(file) {
   let text;
   try {
-    text = readFileSync(path.join(ROOT, file), "utf8");
-  } catch {
-    return null;
+    text = readFileSync(path.join(root, file), "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
   }
   return text
     .split(/\r?\n/)
@@ -40,71 +42,78 @@ function readList(file) {
     .filter((line) => line && !line.startsWith("#"));
 }
 
-// Case-insensitive, and bounded only where the term's own edge is a word
-// character: "Pat" must not match "path", but a term ending in punctuation,
-// such as a path, has no word edge to assert.
+// - Digits alone are an account number's ending, so they must not match
+//   inside a longer number.
+// - Other terms ignore case, and match whole words only where the term's own
+//   edge is a letter or digit: "Pat" must not match "path", but a term ending
+//   in punctuation has no word edge.
 function toPattern(term) {
   const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const left = /^\w/.test(term) ? "\\b" : "";
-  const right = /\w$/.test(term) ? "\\b" : "";
-  return new RegExp(`${left}${escaped}${right}`, "i");
+  if (/^\d+$/.test(term)) return new RegExp(`(?<!\\d)${escaped}(?!\\d)`);
+  const left = /^[\p{L}\p{N}_]/u.test(term) ? "(?<![\\p{L}\\p{N}_])" : "";
+  const right = /[\p{L}\p{N}_]$/u.test(term) ? "(?![\\p{L}\\p{N}_])" : "";
+  return new RegExp(`${left}${escaped}${right}`, "iu");
 }
 
 const terms = readList(TERMS_FILE);
 if (terms === null) {
-  console.log(`Personal-data check: no ${TERMS_FILE}, skipped.`);
-  process.exit(0);
-}
-if (terms.length === 0) {
   console.error(
-    `Personal-data check: ${TERMS_FILE} is empty, so nothing was checked. ` +
-      "Add terms, or delete the file to skip the check.",
+    `Personal data check: ${path.join(root, TERMS_FILE)} is missing, so nothing was checked.\n` +
+      "Restore it from your backup, or create it with one term per line: the real names, email\n" +
+      `addresses and account numbers to keep out. If you don't want a list, create an empty file.\n` +
+      `Git must ignore ${LISTS_DIR}/, so the list is never pushed.`,
   );
   process.exit(1);
 }
+if (terms.length === 0) {
+  console.log(`Personal data check: ${TERMS_FILE} is empty, so nothing was checked.`);
+  process.exit(0);
+}
 
-const allowed = readList(ALLOW_FILE) ?? [];
-const patterns = terms.map((term) => ({ term, re: toPattern(term) }));
+const allow = readList(ALLOW_FILE) ?? [];
+const skippedPaths = allow
+  .filter((entry) => entry.startsWith("path:"))
+  .map((entry) => entry.slice("path:".length).trim())
+  .filter(Boolean);
+const phrases = allow.filter((entry) => !entry.startsWith("path:"));
+const patterns = terms.map((term) => ({ term, pattern: toPattern(term) }));
 
-// Only tracked content can leak, so the full sweep lists git's files rather
-// than the directory, which also keeps the gitignored lists out of it.
 const named = process.argv.slice(2);
-const files = named.length
-  ? named
-  : execFileSync("git", ["ls-files"], { cwd: ROOT, encoding: "utf8" }).split("\n").filter(Boolean);
-
-console.log(`Personal-data check: ${terms.length} terms, ${files.length} files.`);
+const files = named.length ? named : git("-C", root, "ls-files", "-z").split("\0").filter(Boolean);
+console.log(`Personal data check: ${terms.length} terms, ${files.length} files.`);
 
 let found = 0;
 for (const file of files) {
+  const relative = path.relative(root, path.resolve(root, file)).replaceAll(path.sep, "/");
+  if (skippedPaths.some((prefix) => relative.startsWith(prefix))) continue;
   let bytes;
   try {
-    bytes = readFileSync(path.resolve(ROOT, file));
-  } catch {
-    continue;
+    bytes = readFileSync(path.join(root, relative));
+  } catch (error) {
+    // Deleted but still tracked, or a submodule.
+    if (error.code === "ENOENT" || error.code === "EISDIR") continue;
+    throw error;
   }
-  // Git's own test for binary, a NUL in the first 8 KB: a short term can turn
-  // up by chance in compressed bytes such as an image's pixels.
+  // Git's own test for binary: a short term can turn up by chance in an
+  // image's bytes.
   if (bytes.subarray(0, 8000).includes(0)) continue;
-  bytes
-    .toString("utf8")
-    .split(/\r?\n/)
-    .forEach((line, index) => {
-      let checked = line;
-      for (const phrase of allowed) checked = checked.split(phrase).join("");
-      for (const { term, re } of patterns) {
-        if (!re.test(checked)) continue;
-        console.error(`${file}:${index + 1}: "${term}"`);
-        console.error(`    ${line.trim().slice(0, 160)}`);
-        found++;
-      }
-    });
+  const lines = bytes.toString("utf8").split(/\r?\n/);
+  for (const [index, line] of lines.entries()) {
+    // Replaced rather than removed, so the text on each side can't join up.
+    const checked = phrases.reduce((text, phrase) => text.replaceAll(phrase, "\0"), line);
+    for (const { term, pattern } of patterns) {
+      if (!pattern.test(checked)) continue;
+      console.error(`${relative}:${index + 1}: "${term}"`);
+      console.error(`    ${line.trim().slice(0, 160)}`);
+      found += 1;
+    }
+  }
 }
 
 if (found > 0) {
   console.error(
-    `Personal-data check: ${found} found. Replace them with made-up values ` +
-      `(docs/agent-profile.md), or add an authorship phrase to ${ALLOW_FILE}.`,
+    `Personal data check: ${found} found. Replace them with made-up values ` +
+      `(docs/agent-profile.md), or add an allowed phrase or path to ${ALLOW_FILE}.`,
   );
   process.exit(1);
 }
