@@ -173,6 +173,8 @@ class ProfileSnapshot {
     this.sent = const [],
     this.recommenders = const [],
     this.episodeMarks = const [],
+    this.mergedShows = const {},
+    this.mergedRecommendations = const {},
   });
 
   final List<Map<String, Object?>> shows;
@@ -183,6 +185,12 @@ class ProfileSnapshot {
   final List<Map<String, Object?>> sent;
   final List<Map<String, Object?>> recommenders;
   final List<Map<String, Object?>> episodeMarks;
+
+  /// Ids of shows and recommendations the server combined into another copy
+  /// of the same title (server/services/titleCopies.ts). It applies changes
+  /// to one to the copy it kept.
+  final Set<String> mergedShows;
+  final Set<String> mergedRecommendations;
   final int cursor;
   final SyncGenerations generations;
 
@@ -194,6 +202,12 @@ class ProfileSnapshot {
       for (final row in (json[key] as List<dynamic>? ?? const []))
         if (row is Map) row.cast<String, Object?>(),
     ];
+    final merged = json['mergedCopies'];
+    Set<String> mergedIds(String key) => {
+      if (merged is Map)
+        for (final id in (merged[key] as List<dynamic>? ?? const []))
+          if (id is String) id,
+    };
     return ProfileSnapshot(
       shows: rows('shows'),
       sources: rows('sources'),
@@ -203,6 +217,8 @@ class ProfileSnapshot {
       sent: rows('sent'),
       recommenders: rows('recommenders'),
       episodeMarks: rows('episodeMarks'),
+      mergedShows: mergedIds('shows'),
+      mergedRecommendations: mergedIds('recommendations'),
       cursor: cursor.toInt(),
       generations: generations,
     );

@@ -27,9 +27,10 @@ import { repairDuplicates } from "./services/duplicateRepair";
 startCacheSweeps();
 
 const repaired = repairDuplicates();
-if (repaired.sources + repaired.shows > 0) {
+if (repaired.sources + repaired.shows + repaired.recommendations > 0) {
   console.log(
-    `[DB] Combined duplicates: ${repaired.sources} source(s) and ${repaired.shows} show(s) removed.`,
+    `[DB] Combined duplicates: ${repaired.sources} source(s), ${repaired.shows} show(s) and ` +
+      `${repaired.recommendations} recommendation(s) removed.`,
   );
 }
 

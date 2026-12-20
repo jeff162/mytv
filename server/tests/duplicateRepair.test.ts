@@ -184,7 +184,7 @@ test("keeps the copy of a show furthest along, though another was watched later"
   assert.ok(ops.some((op) => op.entityType === "recommender" && op.action === "create"));
 });
 
-test("keeps what the copy kept already has", () => {
+test("keeps the rating of the copy kept, and the notes of both", () => {
   show("behind", { currentEpisode: 1, rating: 1, comments: "Theirs" });
   show("ahead", { currentEpisode: 5, rating: 3, comments: "Mine" });
 
@@ -192,9 +192,12 @@ test("keeps what the copy kept already has", () => {
 
   assert.deepEqual(
     shows().map(({ id, rating, comments }) => ({ id, rating, comments })),
-    [{ id: "ahead", rating: 3, comments: "Mine" }],
+    [{ id: "ahead", rating: 3, comments: "Mine\n\nTheirs" }],
   );
-  assert.ok(!operations().some((op) => op.action === "update"));
+  // Run again, there is nothing to combine.
+  db.exec("DELETE FROM sync_operations");
+  repairDuplicates();
+  assert.equal(operations().length, 0);
 });
 
 test("leaves apart what is not one title", () => {
@@ -204,7 +207,7 @@ test("leaves apart what is not one title", () => {
   show("typed-2", { tmdbId: null });
   insertShow({ id: "theirs", profileId: OTHER, title: "Silo", mediaType: "tv", tmdbId: 125988 });
 
-  assert.deepEqual(repairDuplicates(), { sources: 0, shows: 0 });
+  assert.deepEqual(repairDuplicates(), { sources: 0, shows: 0, recommendations: 0 });
   assert.equal(shows().length, 4);
   assert.equal(shows(OTHER).length, 1);
   assert.equal(operations().length, 0);

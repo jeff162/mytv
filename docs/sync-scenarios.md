@@ -361,6 +361,23 @@ server is refused the same way and reported, rather than applied to the
 restored rows. A queued request that fails because the server is still down,
 or a proxy answers for it, stays queued.
 
+### 18. One title added in two places becomes one
+
+**Setup:** Two Flutter devices share a profile. Take one offline.
+
+**Action:** On the online device, add a TMDB show, set its progress to S2E3 and
+write notes. On the offline device, add the same show, write other notes and
+record who recommended it. Bring it back. Repeat with Find on TMDB on a show
+entered by hand, with accepting one recommendation on both, with adding one
+recommendation on both, and with the web app offline in place of the device.
+
+**Expected:** Once both have synced, each lists the show once, at S2E3, with
+both notes and everyone who recommended it. Nothing is held for the user and
+no message is shown. An edit made to the removed copy before its device
+learned of this arrives on the copy kept: a rating applies, notes are added,
+and an episode counts only if it is farther. Deleting the removed copy leaves
+the show. Two shows of one name entered by hand stay two.
+
 ## Useful diagnostics when a scenario fails
 
 1. Capture the active profile ID, Flutter device ID, server instance ID, and

@@ -530,6 +530,84 @@ void main() {
       },
     );
 
+    // Scenario 18 in docs/sync-scenarios.md.
+    group('a title added on both sides', () {
+      const title = 'Silo';
+      const tmdbId = 70010;
+      const bundle = TmdbShowBundle(
+        tmdbId: tmdbId,
+        rawDetails: {'id': tmdbId, 'name': title, 'watch_region': 'US'},
+        posterUrl: null,
+      );
+      Future<String> addOnWeb(String profileId) => web.addShow(
+        profileId,
+        title: title,
+        status: ShowStatus.watching,
+        currentSeason: 2,
+        currentEpisode: 3,
+        extra: {'tmdbId': tmdbId, 'comments': 'From the web'},
+      );
+      Future<void> addOnDevice(Device device) => device.showEdits.createShow(
+        title: title,
+        service: null,
+        status: ShowStatus.watching,
+        mediaType: MediaType.tv,
+        tmdbBundle: bundle,
+        payloadUpdates: const {'comments': 'From the phone'},
+      );
+      Future<void> expectOne(
+        Device device,
+        String profileId,
+        String webId, {
+        int? rating,
+      }) async {
+        final shows = await device.database.getShows(profileId: profileId);
+        expect(shows.map((show) => show.id), [webId]);
+        final shown = expectedShow(
+          status: ShowStatus.watching,
+          season: 2,
+          episode: 3,
+          comments: 'From the web\n\nFrom the phone',
+          rating: rating,
+        );
+        expect(await device.shows(), {title: shown});
+        expect(await web.shows(profileId), {title: shown});
+        expect(
+          await device.database.countQueuedOperations(profileId: profileId),
+          0,
+        );
+      }
+
+      test('is one show on both after the sync that sends it', () async {
+        final profileId = await web.createProfile('Added twice');
+        final device = await Device.joined(database(), profileId);
+        final webId = await addOnWeb(profileId);
+        await addOnDevice(device);
+        await device.sync();
+        await expectOne(device, profileId, webId);
+      });
+
+      test('keeps an edit of the copy combined before it was sent', () async {
+        final profileId = await web.createProfile('Combined meanwhile');
+        final device = await Device.joined(database(), profileId);
+        await addOnDevice(device);
+        await device.sync();
+
+        final show = await device.show(title);
+        await device.showEdits.updateShow(
+          show,
+          title: show.title,
+          service: show.service,
+          status: show.status,
+          isArchived: show.isArchived,
+          payloadUpdates: const {'rating': 2},
+        );
+        final webId = await addOnWeb(profileId);
+        await device.sync();
+        await expectOne(device, profileId, webId, rating: 2);
+      });
+    });
+
     test(
       'edits to different fields of one show on each side both survive',
       () async {

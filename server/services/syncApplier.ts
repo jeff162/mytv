@@ -42,6 +42,13 @@ import { readSourceType } from "../sourceType";
 import { insertRecommendation, insertShow, insertSource } from "../rowInserts";
 import { RECOMMENDATION_SELECT, SHOW_SELECT, withoutTitleFields } from "../titles";
 import { showSyncPayload } from "./profileSnapshot";
+import {
+  copyPayload,
+  editedFieldsOf,
+  editsForKeptCopy,
+  keptCopyOf,
+  type TitleCopyKind,
+} from "./titleCopies";
 import { clearSyncTombstone, isStaleAgainstTombstone, recordSyncTombstone } from "./syncTombstones";
 import {
   clearFieldEdits,
@@ -83,6 +90,8 @@ export interface ApplySyncOperationResult {
   status: "applied" | "skipped";
   reason?: string;
   canonicalPayload?: Record<string, unknown>;
+  /** The row it was applied to, when the one it names was combined into that. */
+  entityId?: string;
   /** Fields of an applied update that lost to newer edits made elsewhere. */
   lostFields?: string[];
 }
@@ -105,6 +114,8 @@ export interface ApplySyncOperationResult {
 //   create is ignored by id.
 // - A title's details (poster, dates, TMDB data) are no edit of a show or
 //   recommendation, and sync on their own (services/titleSync.ts).
+// - A change to a copy of a title that was combined into another goes to
+//   the copy kept (redirectToKeptCopy).
 // - canonicalPayload replaces the logged payload, so devices pull the row as
 //   the server resolved it.
 //
@@ -118,7 +129,75 @@ export function applySyncOperation(
   if (operation.profileId !== context.profileId) {
     return { status: "skipped", reason: "profile mismatch" };
   }
+  return redirectToKeptCopy(operation, context) ?? applyToNamedRow(operation, context);
+}
 
+// A device may still send changes to a copy of a title the server has since
+// combined into another (services/titleCopies.ts). Returns null when the
+// operation's row was not, and the operation applies as it is.
+// - A create brings the copy back, to be combined again with what it holds:
+//   it comes from a device adding a profile with its own copy of every row.
+// - A delete is dropped: the device removed a copy, not the title.
+function redirectToKeptCopy(
+  operation: ApplySyncOperationInput,
+  context: ApplySyncOperationContext,
+): ApplySyncOperationResult | null {
+  const { profileId } = context;
+  const { entityType, action } = operation;
+  const payload = objectPayload(operation.payload);
+  const applyTo = (entityId: string, changed: Record<string, unknown> | null) => ({
+    ...applyToNamedRow({ ...operation, entityId, payload: changed }, context),
+    entityId,
+  });
+
+  if (entityType === "show" || entityType === "recommendation") {
+    const id = stableEntityId(operation, payload);
+    const keptId = id && keptCopyOf(profileId, entityType, id);
+    if (!id || !keptId) return null;
+    if (action === "create") {
+      clearSyncTombstone({ profileId, entityType, entityId: id });
+      return null;
+    }
+    if (action === "delete") return { status: "applied" };
+    if (action !== "update" || !payload) return null;
+    const { edits, notesKept } = editsForKeptCopy(profileId, entityType, keptId, payload);
+    const result = edits && applyTo(keptId, edits);
+    if (result && (result.status === "applied" || !notesKept)) return result;
+    // The notes are in, or there was nothing to apply, so the change is not
+    // refused; what else it carried is reported as lost.
+    return {
+      status: "applied",
+      entityId: keptId,
+      canonicalPayload: copyPayload(profileId, entityType, keptId),
+      lostFields: edits ? editedFieldsOf(edits) : [],
+    };
+  }
+
+  if (entityType === "recommender" && operation.entityId) {
+    const parent = /^(show|recommendation):(.+?):(?:contact|name):/.exec(operation.entityId);
+    if (!parent) return null;
+    const [, parentKind, parentId] = parent;
+    const keptId = keptCopyOf(profileId, parentKind as TitleCopyKind, parentId);
+    if (!keptId) return null;
+    const rest = operation.entityId.slice(`${parentKind}:${parentId}`.length);
+    const id = `${parentKind}:${keptId}${rest}`;
+    return applyTo(id, payload && { ...payload, id, parentId: keptId });
+  }
+
+  if (entityType === "episode_mark") {
+    const mark = readEpisodeMark(payload);
+    const keptId = mark && keptCopyOf(profileId, "show", mark.showId);
+    if (!mark || !keptId) return null;
+    const id = episodeMarkId(keptId, mark.seasonNumber, mark.episodeNumber);
+    return applyTo(id, { ...mark, id, showId: keptId });
+  }
+  return null;
+}
+
+function applyToNamedRow(
+  operation: ApplySyncOperationInput,
+  context: ApplySyncOperationContext,
+): ApplySyncOperationResult {
   switch (operation.entityType) {
     case "show":
       return applyShowOperation(operation, context);

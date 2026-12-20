@@ -28,6 +28,7 @@ import {
   listShows,
   listSourceList,
 } from "../services/profileSnapshot";
+import { combineTitleCopies, listMergedCopies } from "../services/titleCopies";
 import { exchangeTitles, serverTitleHolder } from "../services/titleSync";
 import { listProfileTitles, withoutTitleFields } from "../titles";
 import { findInvalidTimestampField, isEpochMs } from "../timestamps";
@@ -387,6 +388,7 @@ router.get("/api/sync/snapshot", authMiddleware, (req: AuthedRequest, res) => {
     sent: listSent(profileId),
     recommenders: listRecommenders(profileId),
     episodeMarks: listEpisodeMarks(profileId),
+    mergedCopies: listMergedCopies(profileId),
     cursor: getLatestSequence(profileId),
     generations: getSyncGenerations(profileId),
   }))();
@@ -601,6 +603,7 @@ function applyOperations(
     conflicts: [],
     partial: [],
   };
+  let secondCopyPossible = false;
 
   for (const operation of operations) {
     const normalized = normalizeOperation(operation, log);
@@ -650,6 +653,14 @@ function applyOperations(
           fields: applyResult.lostFields,
         });
       }
+      secondCopyPossible ||= mayMakeSecondCopy(normalized.operation);
+      // Devices that pull it must find it under the row it went to.
+      if (applyResult.entityId) {
+        db.prepare("UPDATE sync_operations SET entityId = ? WHERE operationId = ?").run(
+          applyResult.entityId,
+          normalized.operation.operationId,
+        );
+      }
       const appliedAt = Date.now();
       if (applyResult.canonicalPayload) {
         db.prepare(
@@ -686,7 +697,19 @@ function applyOperations(
       );
     }
   }
+  // After the whole push, so edits that follow a create are on the copy
+  // before it is combined.
+  if (secondCopyPossible) combineTitleCopies(log.id);
   return counts;
+}
+
+/** Whether a change can leave the profile with two copies of a title. */
+function mayMakeSecondCopy({ entityType, action, payload }: NormalizedSyncOperation): boolean {
+  if (entityType !== "show" && entityType !== "recommendation") return false;
+  return (
+    action === "create" ||
+    (action === "update" && !!payload && typeof payload === "object" && "tmdbId" in payload)
+  );
 }
 
 // A change that collides with one made elsewhere which no rule settles: a
@@ -765,7 +788,9 @@ function getDevice(profileId: string, deviceId: string): SyncDeviceRow | null {
 //
 // Tombstones go with the log: one whose delete was purged protects
 // nothing, because any device that could still send a stale change to
-// that row has a cursor before the purge point.
+// that row has a cursor before the purge point. One that says which copy a
+// row was combined into stays while that copy does, because the web's offline
+// queue has no cursor and may name the old copy at any time.
 function purgeAcknowledgedSyncOperations(profileId: string): number {
   return db.transaction(() => {
     db.prepare("DELETE FROM sync_devices WHERE profileId = ? AND lastSeenAt < ?").run(
@@ -803,6 +828,13 @@ function purgeAcknowledgedSyncOperations(profileId: string): number {
           operationId IS NULL
           OR operationId NOT IN (
             SELECT operationId FROM sync_operations WHERE profileId = ?
+          )
+        )
+        AND NOT (
+          mergedInto IS NOT NULL
+          AND (
+            (entityType = 'show' AND mergedInto IN (SELECT id FROM shows))
+            OR (entityType = 'recommendation' AND mergedInto IN (SELECT id FROM recommendations))
           )
         )
     `,

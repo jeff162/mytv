@@ -26,6 +26,7 @@ import {
   recordFieldEdits,
   requestEditTime,
 } from "../services/fieldEdits";
+import { combineTitleCopies, editsForKeptCopy, keptCopyOf } from "../services/titleCopies";
 import type { ShowRow } from "../db/types";
 import { specialsWatched, type EpisodeMark } from "../../src/lib/episodeMarks";
 import { findInvalidTimestampField } from "../timestamps";
@@ -110,8 +111,8 @@ router.post("/api/shows", authMiddleware, (req: AuthedRequest, res) => {
 
   // The same create arriving again, from an offline replay whose first send
   // the server applied but never answered, is answered as before and
-  // changes nothing.
-  if (selectShowForSync(id, req.profileId)) {
+  // changes nothing. Nor does one whose show was combined with another copy.
+  if (selectShowForSync(id, req.profileId) || keptCopyOf(req.profileId, "show", id)) {
     return res.json({ id, ...req.body, mediaType, posterUrl: posterProxy });
   }
 
@@ -155,6 +156,7 @@ router.post("/api/shows", authMiddleware, (req: AuthedRequest, res) => {
     });
   }
   if (row && specials) recordEpisodeMarks(row.profileId, id, specials, req);
+  combineTitleCopies(req.profileId);
   res.json({ id, ...req.body, mediaType, posterUrl: posterProxy });
 });
 
@@ -162,8 +164,8 @@ router.post("/api/shows", authMiddleware, (req: AuthedRequest, res) => {
 // position refused as stale takes them with it: those cleared by moving back
 // would otherwise be lost with the position where it was. They may come alone.
 router.patch("/api/shows/:id", authMiddleware, (req: AuthedRequest, res) => {
-  const { id } = req.params;
-  const updates = req.body;
+  let { id } = req.params;
+  let updates = req.body;
   const invalidTimestamp = findInvalidTimestampField(updates ?? {});
   if (invalidTimestamp) {
     return res.status(400).json({ error: `${invalidTimestamp} must be epoch milliseconds` });
@@ -185,6 +187,13 @@ router.patch("/api/shows/:id", authMiddleware, (req: AuthedRequest, res) => {
   }
   if (updates.watchingSpecials !== undefined && ![0, 1].includes(updates.watchingSpecials)) {
     return res.status(400).json({ error: "watchingSpecials must be true or false" });
+  }
+
+  const keptId = keptCopyOf(req.profileId, "show", id);
+  if (keptId) {
+    updates = editsForKeptCopy(req.profileId!, "show", keptId, updates).edits;
+    if (!updates) return res.json({ success: true });
+    id = keptId;
   }
 
   // The server owns progressVersion; clients send the version they last
@@ -287,7 +296,9 @@ router.patch("/api/shows/:id", authMiddleware, (req: AuthedRequest, res) => {
         });
       }
     }
-    return recordEpisodeMarks(profileId, id, marks, req);
+    const refused = recordEpisodeMarks(profileId, id, marks, req);
+    if (updates.tmdbId !== undefined) combineTitleCopies(profileId);
+    return refused;
   })();
   if (refusedMarks > 0) return res.json({ success: true, refusedMarks });
   res.json({ success: true });

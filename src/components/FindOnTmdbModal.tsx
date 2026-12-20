@@ -8,8 +8,9 @@
 // - The search opens on the title as it was typed and lists only titles of
 //   its type. The type is the user's own choice, so a film is no match for a
 //   show.
-// - A title the profile already has is listed but can't be picked: combining
-//   two rows would mean guessing whose progress and notes to keep.
+// - A title the profile already has is listed but can't be picked, so a copy
+//   the user can see is theirs to sort out. One added elsewhere meanwhile is
+//   combined by the server (server/services/titleCopies.ts).
 // - A picked result is shown with what it changes before it is saved, and the
 //   save can be undone.
 

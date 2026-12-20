@@ -11,6 +11,7 @@ import { cleanupCachedImage } from "../imageCache";
 import { storeFetchedDetails } from "../services/fetchedTitles";
 import { fetchTitleDetailsWithProviders } from "../services/tmdb";
 import { parseTitleDetails } from "../titleDetails";
+import { combineTitleCopies, editsForKeptCopy, keptCopyOf } from "../services/titleCopies";
 import type { RecommendationRow, ShowRow } from "../db/types";
 import { recordServerSyncOperation } from "../services/syncLog";
 import { recommendersOf, recordRecommender } from "../services/recommenders";
@@ -46,7 +47,8 @@ router.get("/api/recommendations", authMiddleware, (req: AuthedRequest, res) => 
 // none yet. The scheduled refresh keeps them current after that.
 router.post("/api/recommendations/:id/details", authMiddleware, async (req: AuthedRequest, res) => {
   const activeProfileId = req.profileId || "default";
-  const rec = selectRecommendationForSync(req.params.id, activeProfileId);
+  const id = keptCopyOf(activeProfileId, "recommendation", req.params.id) ?? req.params.id;
+  const rec = selectRecommendationForSync(id, activeProfileId);
   if (!rec) return res.status(404).json({ error: "Recommendation not found" });
   if (rec.tmdbId == null) return res.status(400).json({ error: "Recommendation has no TMDB id" });
   const tmdbData = await fillRecommendationDetails(rec.mediaType, rec.tmdbId);
@@ -62,7 +64,10 @@ router.post("/api/recommendations", authMiddleware, (req: AuthedRequest, res) =>
   if (!mediaType) return res.status(400).json({ error: "mediaType must be tv or movie" });
   const id = typeof requestedId === "string" && requestedId ? requestedId : crypto.randomUUID();
   // The same create arriving again from an offline replay changes nothing.
-  if (selectRecommendationForSync(id, activeProfileId)) {
+  if (
+    selectRecommendationForSync(id, activeProfileId) ||
+    keptCopyOf(activeProfileId, "recommendation", id)
+  ) {
     return res.json({ id, ...req.body, mediaType });
   }
   insertRecommendation({
@@ -88,6 +93,7 @@ router.post("/api/recommendations", authMiddleware, (req: AuthedRequest, res) =>
       requestUrl: req.originalUrl,
     });
   }
+  combineTitleCopies(activeProfileId);
   res.json({ id, ...req.body, mediaType });
 });
 
@@ -96,13 +102,20 @@ router.post("/api/recommendations", authMiddleware, (req: AuthedRequest, res) =>
 // nobody has edited since, as PATCH /api/shows/:id does.
 router.patch("/api/recommendations/:id", authMiddleware, (req: AuthedRequest, res) => {
   const activeProfileId = req.profileId || "default";
-  const { id } = req.params;
-  const body = (req.body ?? {}) as Record<string, unknown>;
+  let { id } = req.params;
+  let body = (req.body ?? {}) as Record<string, unknown>;
   if (body.title !== undefined && (typeof body.title !== "string" || !body.title.trim())) {
     return res.status(400).json({ error: "title must be text" });
   }
   if (body.tmdbId != null && !(Number.isSafeInteger(body.tmdbId) && Number(body.tmdbId) > 0)) {
     return res.status(400).json({ error: "tmdbId must be a TMDB id" });
+  }
+  const keptId = keptCopyOf(activeProfileId, "recommendation", id);
+  if (keptId) {
+    const { edits } = editsForKeptCopy(activeProfileId, "recommendation", keptId, body);
+    if (!edits) return res.json({ success: true });
+    body = edits;
+    id = keptId;
   }
   if (!selectRecommendationForSync(id, activeProfileId)) {
     return res.status(404).json({ error: "Recommendation not found" });
@@ -133,6 +146,7 @@ router.patch("/api/recommendations/:id", authMiddleware, (req: AuthedRequest, re
       requestMethod: req.method,
       requestUrl: req.originalUrl,
     });
+    if (body.tmdbId !== undefined) combineTitleCopies(activeProfileId);
   })();
   res.json({ success: true });
 });
@@ -179,7 +193,7 @@ router.delete("/api/recommendations/:id", authMiddleware, (req: AuthedRequest, r
 // the client can list the show before the server answers, offline too.
 router.post("/api/recommendations/:id/accept", authMiddleware, async (req: AuthedRequest, res) => {
   const activeProfileId = req.profileId || "default";
-  const recId = req.params.id;
+  const recId = keptCopyOf(activeProfileId, "recommendation", req.params.id) ?? req.params.id;
   const requestedId = req.body?.id;
   const newShowId =
     typeof requestedId === "string" && requestedId ? requestedId : crypto.randomUUID();
@@ -189,9 +203,10 @@ router.post("/api/recommendations/:id/accept", authMiddleware, async (req: Authe
   // the TMDB lookup, since the first send may finish while this one waits.
   const alreadyMade = () =>
     newShowId === requestedId &&
-    db
+    (db
       .prepare("SELECT 1 FROM shows WHERE id = ? AND profileId = ?")
-      .get(newShowId, activeProfileId);
+      .get(newShowId, activeProfileId) ||
+      keptCopyOf(activeProfileId, "show", newShowId));
   if (alreadyMade()) return res.json({ success: true, showId: newShowId });
   const rec = selectRecommendationForSync(recId, activeProfileId);
   if (!rec) return res.status(404).json({ error: "Recommendation not found" });
@@ -272,6 +287,9 @@ router.post("/api/recommendations/:id/accept", authMiddleware, async (req: Authe
     requestMethod: req.method,
     requestUrl: req.originalUrl,
   });
+
+  // The title may have been added on another device meanwhile.
+  combineTitleCopies(activeProfileId);
 
   res.json({ success: true, showId: newShowId });
 });

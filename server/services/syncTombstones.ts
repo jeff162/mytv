@@ -11,6 +11,11 @@ export interface SyncTombstone {
   entityId: string;
   deletedAt: number;
   operationId: string | null;
+  /**
+   * The copy of the same title this row was combined into, when that is why
+   * it went (services/titleCopies.ts).
+   */
+  mergedInto: string | null;
 }
 
 export interface RecordSyncTombstoneInput {
@@ -19,6 +24,7 @@ export interface RecordSyncTombstoneInput {
   entityId: string;
   deletedAt: number;
   operationId?: string | null;
+  mergedInto?: string | null;
 }
 
 export function recordSyncTombstone(input: RecordSyncTombstoneInput): void {
@@ -29,13 +35,15 @@ export function recordSyncTombstone(input: RecordSyncTombstoneInput): void {
       entityType,
       entityId,
       deletedAt,
-      operationId
+      operationId,
+      mergedInto
     )
-    VALUES (?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?)
     ON CONFLICT(profileId, entityType, entityId)
     DO UPDATE SET
       deletedAt = excluded.deletedAt,
-      operationId = excluded.operationId
+      operationId = excluded.operationId,
+      mergedInto = excluded.mergedInto
     WHERE excluded.deletedAt >= sync_tombstones.deletedAt
   `,
   ).run(
@@ -44,6 +52,7 @@ export function recordSyncTombstone(input: RecordSyncTombstoneInput): void {
     input.entityId,
     input.deletedAt,
     input.operationId ?? null,
+    input.mergedInto ?? null,
   );
 }
 

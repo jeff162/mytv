@@ -147,6 +147,8 @@ class LocalSyncService {
   /// current rows (see `sync_collisions.dart`): a change that collides with
   /// one made elsewhere is held for the user, one the server already has is
   /// dropped, and a held change whose collision has gone is released.
+  /// A change to a copy of a title the server combined into another is sent
+  /// as it is, though the server no longer lists that row.
   /// Returns how many changes are held afterwards.
   Future<int> holdCollisions(ProfileSnapshot snapshot) async {
     final queued = await database.getQueuedOperations(
@@ -159,6 +161,10 @@ class LocalSyncService {
       'sources': _byId(snapshot.sources),
       'recommendations': _byId(snapshot.recommendations),
       'contacts': _byId(snapshot.contacts),
+    };
+    final merged = {
+      for (final id in snapshot.mergedShows) 'shows:$id',
+      for (final id in snapshot.mergedRecommendations) 'recommendations:$id',
     };
     final created = <String>{};
     final alreadyOnServer = <String>[];
@@ -173,7 +179,9 @@ class LocalSyncService {
       if (table == null || id == null) continue;
       final key = '$table:$id';
       final heldRow = heldRowCollisions[key];
-      final check = heldRow != null
+      final check = merged.contains(key)
+          ? const SendAsIs()
+          : heldRow != null
           ? HoldForUser(heldRow)
           : checkQueuedChange(
               item,
@@ -881,6 +889,16 @@ class LocalSyncService {
     ProfileSnapshot? snapshot,
   }) async {
     final rows = snapshot ?? await syncClient.fetchSnapshot();
+    // Copies of a title the server combined into another go even with a
+    // change still queued here, which the server applies to the copy kept.
+    for (final (table, ids) in [
+      ('shows', rows.mergedShows),
+      ('recommendations', rows.mergedRecommendations),
+    ]) {
+      for (final id in ids) {
+        await database.deleteEntity(table: table, id: id);
+      }
+    }
     // A row with a held change keeps this device's version, whatever the
     // server's: it is half of what the user is asked to choose between,
     // and keeping it sends it. That includes a row this device deleted,

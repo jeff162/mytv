@@ -117,16 +117,6 @@ so phones use that. Build it when a native Android install is wanted, for exampl
 
 ## Shows and library
 
-### A second copy of a TMDB title is accepted
-
-A profile should hold a TMDB title once, and Add Title, Accept and Find on TMDB check for it, but the server stores a
-second copy whatever path sends it, and two devices adding the same title while offline each send one.
-The server combines such copies at its next start (`server/services/duplicateRepair.ts`, keeping the
-copy furthest along), so until then both are listed. Refusing the second copy, as a second source of one
-name is refused, would also need the device that sent it to move its own edits (progress, rating, notes,
-marks) onto the server's copy, which is why it is not done yet. Found when an older device's library
-synced with two copies of some shows.
-
 ### Skip a special from its card
 
 Skipping is only in Update Progress, so dismissing a special that is Up Next takes a tap on the card's

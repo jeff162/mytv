@@ -37,7 +37,7 @@ export const BASELINE_SCHEMA_VERSION = 47;
  * bump the version in `shared/protocol.json` (see `src/lib/protocol.ts`)
  * and convert the sync log here along with the rows.
  */
-export const LATEST_SCHEMA_VERSION = 51;
+export const LATEST_SCHEMA_VERSION = 52;
 
 /**
  * Instants are stored as INTEGER UTC epoch milliseconds (see
@@ -250,6 +250,7 @@ export function buildBaseSchema(db: Database.Database): void {
       entityId TEXT NOT NULL,
       deletedAt INTEGER NOT NULL,
       operationId TEXT,
+      mergedInto TEXT,
       PRIMARY KEY (profileId, entityType, entityId)
     );
 
@@ -637,6 +638,12 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
         )
         WHERE entityType IN ('show', 'recommendation') AND json_valid(payload)
       `);
+    },
+
+    // A deleted copy of a title names the copy it was combined into
+    // (server/services/titleCopies.ts).
+    52: (db) => {
+      db.exec("ALTER TABLE sync_tombstones ADD COLUMN mergedInto TEXT");
     },
   };
 

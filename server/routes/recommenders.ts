@@ -13,7 +13,10 @@ import { db } from "../db";
 import { authMiddleware, type AuthedRequest } from "../auth";
 import { isRecommenderParentKind } from "../../src/lib/recommenders";
 import { listRecommenders } from "../services/profileSnapshot";
+import { keptCopyOf } from "../services/titleCopies";
 import {
+  recordRecommender,
+  recommendersOf,
   relinkRecommenders,
   setRecommenders,
   type RecommenderEntry,
@@ -49,6 +52,18 @@ router.put("/api/recommenders/:parentKind/:parentId", authMiddleware, (req: Auth
     return res.status(400).json({ error: "recommenders must be a list of { contactId, name }" });
   }
   const profileId = req.profileId || "default";
+  // The list is of the copy that was combined, so its people are added and
+  // none of the kept copy's are removed.
+  const keptId = keptCopyOf(profileId, parentKind, parentId);
+  if (keptId) {
+    const change = { profileId, requestMethod: req.method, requestUrl: req.originalUrl };
+    db.transaction(() => {
+      for (const entry of entries) {
+        recordRecommender({ ...change, parentKind, parentId: keptId, ...entry });
+      }
+    })();
+    return res.json(recommendersOf(profileId, parentKind, keptId));
+  }
   const table = parentKind === "show" ? "shows" : "recommendations";
   if (
     !db.prepare(`SELECT 1 FROM ${table} WHERE id = ? AND profileId = ?`).get(parentId, profileId)

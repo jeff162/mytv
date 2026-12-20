@@ -16,6 +16,8 @@ export interface RecordServerSyncOperationInput {
   action: "create" | "update" | "delete";
   payload: Record<string, unknown> | null;
   createdAt?: number;
+  /** For a delete: the copy the row was combined into (titleCopies.ts). */
+  mergedInto?: string;
   requestMethod?: string;
   requestUrl?: string;
 }
@@ -62,6 +64,7 @@ export function recordServerSyncOperation(input: RecordServerSyncOperationInput)
       entityId: input.entityId,
       deletedAt: createdAt,
       operationId,
+      mergedInto: input.mergedInto,
     });
   }
 }
