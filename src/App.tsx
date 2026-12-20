@@ -25,7 +25,7 @@ import CertificatePanel from "./components/CertificatePanel";
 import CertificateChangedNotice from "./components/CertificateChangedNotice";
 import DeviceSetupPanel from "./components/DeviceSetupPanel";
 import HouseholdSourcesDialog from "./components/HouseholdSourcesDialog";
-import { api, type ReplayRefusal, type ReplayRefusals } from "./lib/api";
+import { api, ServerSlowError, type ReplayRefusal, type ReplayRefusals } from "./lib/api";
 import { SHARED_MESSAGES } from "./lib/sharedMessages";
 import type { HttpsInfo, ServerCertificate } from "./lib/types";
 import {
@@ -284,7 +284,11 @@ function Settings() {
       toast.success("Watchlist updated with latest air dates!");
     } catch (e) {
       console.error(e);
-      toast.error("Refresh failed. Check your internet connection.");
+      toast.error(
+        e instanceof ServerSlowError
+          ? e.message
+          : "Refresh failed. Check your internet connection.",
+      );
     } finally {
       setRefreshing(false);
     }

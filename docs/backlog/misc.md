@@ -237,16 +237,6 @@ a small server machine such as a Raspberry Pi and on phones.
   startup, compare the free page count (`PRAGMA freelist_count`) with `page_count` and vacuum past a
   threshold. With this little data it may never trigger.
 
-### One slow server check shows the web app as offline
-
-The web app's server check (`checkServerPing` in `src/lib/api.ts`) gives up after 2 seconds and then
-reports the server offline, so a server busy for a moment (a Raspberry Pi 3 answering a new device's
-first sync, say) flashes the offline banner on other devices until the next check 5 seconds later.
-Seen opening Settings, whose data section checks the server. Treat the server as offline after two
-missed checks, or when a request fails outright, so a slow answer alone does not. A request
-that times out needs
-[the same rule](tmdb-usage.md#web-a-timeout-must-not-look-like-the-server-going-offline).
-
 ### Server test coverage gaps
 
 Server tests live under `server/tests/` using Node's built-in runner (`npm test`, also run in CI); the

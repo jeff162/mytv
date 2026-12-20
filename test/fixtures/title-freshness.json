@@ -123,5 +123,77 @@
       "due": true,
       "dueForAll": true
     }
+  ],
+  "refreshedWeekly": [
+    {
+      "name": "a show being watched",
+      "mediaType": "tv",
+      "uses": [{ "status": "watching", "isArchived": false }],
+      "details": { "status": "Returning Series" },
+      "weekly": false
+    },
+    {
+      "name": "a finished show that may return",
+      "mediaType": "tv",
+      "uses": [{ "status": "completed", "isArchived": true }],
+      "details": { "status": "Returning Series" },
+      "weekly": false
+    },
+    {
+      "name": "a show stopped early",
+      "mediaType": "tv",
+      "uses": [{ "status": "archived", "isArchived": true }],
+      "details": { "status": "Returning Series" },
+      "weekly": true
+    },
+    {
+      "name": "an ended show",
+      "mediaType": "tv",
+      "uses": [{ "status": "watching", "isArchived": false }],
+      "details": { "status": "Ended" },
+      "weekly": true
+    },
+    {
+      "name": "a canceled show, finished",
+      "mediaType": "tv",
+      "uses": [{ "status": "completed", "isArchived": true }],
+      "details": { "status": "Canceled" },
+      "weekly": true
+    },
+    {
+      "name": "a canceled show with an episode to come",
+      "mediaType": "tv",
+      "uses": [{ "status": "watching", "isArchived": false }],
+      "details": { "status": "Canceled", "next_episode_to_air": { "air_date": "2026-01-01" } },
+      "weekly": false
+    },
+    {
+      "name": "a movie not watched",
+      "mediaType": "movie",
+      "uses": [{ "status": "want-to-watch", "isArchived": false }],
+      "details": { "status": "Released" },
+      "weekly": false
+    },
+    {
+      "name": "a watched movie",
+      "mediaType": "movie",
+      "uses": [{ "status": "completed", "isArchived": true }],
+      "details": { "status": "Released" },
+      "weekly": true
+    },
+    {
+      "name": "a recommendation, even of an ended show",
+      "mediaType": "tv",
+      "uses": ["recommendation"],
+      "details": { "status": "Ended" },
+      "weekly": false
+    },
+    {
+      "name": "a show stopped early and recommended again",
+      "mediaType": "tv",
+      "uses": [{ "status": "archived", "isArchived": true }, "recommendation"],
+      "details": { "status": "Returning Series" },
+      "weekly": false
+    }
   ]
 }

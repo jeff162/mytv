@@ -23,7 +23,7 @@
 import { db } from "./db";
 import type { StoredRecommendationRow, StoredShowRow, TitleRow } from "./db/types";
 import { parseTitleDetails, titleFieldsFromDetails, withEpisodesFrom } from "./titleDetails";
-import type { TitleCopy } from "./titleFreshness";
+import type { TitleCopy, TitleUse } from "./titleFreshness";
 import type { MediaType } from "../src/lib/titleIdentity";
 
 // Listed through the row types, so a column added to one has to be added here.
@@ -220,6 +220,21 @@ export function listProfileTitles(profileId: string): ListedTitle[] {
     hasDetails: row.hasDetails === 1,
     hasPoster: row.hasPoster === 1,
   }));
+}
+
+/** A profile's rows for a title. */
+export function titleUses(profileId: string, mediaType: MediaType, tmdbId: number): TitleUse[] {
+  const key = [profileId, mediaType, tmdbId];
+  const where = "WHERE profileId = ? AND mediaType = ? AND tmdbId = ?";
+  const shows = db.prepare(`SELECT status, isArchived FROM shows ${where}`).all(key) as Array<{
+    status: string;
+    isArchived: number;
+  }>;
+  const recommended = db.prepare(`SELECT 1 FROM recommendations ${where}`).get(key);
+  return [
+    ...shows.map(({ status, isArchived }) => ({ status, isArchived: !!isArchived })),
+    ...(recommended ? (["recommendation"] as const) : []),
+  ];
 }
 
 /** [row] as sync carries it: its title's details travel apart from it. */

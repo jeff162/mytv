@@ -385,21 +385,6 @@ export interface TmdbSearchSuggestion {
   posterUrl: string | null;
 }
 
-// `/api/tmdb/show/:id` response (camelCase, server-mapped).
-export interface TmdbShowDetails {
-  title: string;
-  tmdbId: number;
-  year: string;
-  rating: number | null;
-  seasonsCount: number;
-  seasons: Array<{
-    seasonNumber: number;
-    episodeCount: number;
-    name: string;
-    airDate: string | null;
-  }>;
-}
-
 // `/api/tmdb/show/:id/season/:season` response.
 export interface TmdbSeasonDetails {
   episodes: Array<{

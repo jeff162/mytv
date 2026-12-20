@@ -12,15 +12,18 @@ import 'title_identity.dart';
 /// the age of each (`local/title_freshness.dart`). The server's
 /// `server/services/titleRefresh.ts` does the same there.
 ///
-/// - Opening the app fetches the titles that are out of date, and Settings'
-///   Refresh all but those just fetched.
+/// - Opening the app fetches the titles that are out of date, which some are
+///   after a day and some after a week, as the profile uses them, and
+///   Settings' Refresh all but those just fetched.
 /// - One refresh runs at a time, and each title is looked at again just
 ///   before it is fetched, so a title is fetched once however many ask for
 ///   it. One at a time also keeps under TMDB's rate limit.
 /// - Each title is stored as it is fetched, so a refresh that stops partway
 ///   goes on from there next time.
 /// - When TMDB is failing, the refresh stops, and nothing [isDue] for
-///   [retryAfterFailure].
+///   [retryAfterFailure], or longer when TMDB asks for it. A rate limit that
+///   ends within [longestRateLimitWait] is waited out instead, once for each
+///   title.
 class TitleRefresh {
   TitleRefresh({
     required this.database,
@@ -32,25 +35,24 @@ class TitleRefresh {
   final TmdbService tmdbService;
 
   static const retryAfterFailure = Duration(minutes: 15);
+  static const longestRateLimitWait = Duration(seconds: 10);
 
   // Only goes up, where the wall clock can step back.
   final Duration Function() _elapsed;
   static final _clock = Stopwatch()..start();
   static Duration _sinceStart() => _clock.elapsed;
 
-  Duration? _failedAt;
+  Duration? _waitUntil;
   Future<void> _last = Future<void>.value();
 
   /// Whether opening the app should refresh [profileId]'s titles.
   Future<bool> isDue(String profileId) async {
     if (!await tmdbService.isConfigured()) return false;
-    final failedAt = _failedAt;
-    if (failedAt != null && _elapsed() - failedAt < retryAfterFailure) {
-      return false;
-    }
+    final waitUntil = _waitUntil;
+    if (waitUntil != null && _elapsed() < waitUntil) return false;
     final copies = await database.getTitleCopies();
     for (final title in await database.getProfileTitles(profileId: profileId)) {
-      if (await _needsFetch(title, copies, maxTitleAge) != null) return true;
+      if (await _needsFetch(profileId, title, copies) != null) return true;
     }
     return false;
   }
@@ -67,24 +69,26 @@ class TitleRefresh {
     var updated = 0;
     for (final title in await database.getProfileTitles(profileId: profileId)) {
       final needed = await _needsFetch(
+        profileId,
         title,
         await database.getTitleCopies(only: title),
-        all ? justFetchedAge : maxTitleAge,
+        all: all,
       );
       if (needed == null) continue;
       final TmdbShowBundle bundle;
       try {
-        bundle = await tmdbService.fetchTitleForRefresh(
-          title.mediaType,
-          title.tmdbId,
-          needed.viewers,
-        );
+        bundle = await _fetch(title, needed.viewers);
       } catch (error) {
         if (TmdbServiceException.affectsOnlyThisTitle(error)) continue;
-        _failedAt = _elapsed();
+        final asked = error is TmdbServiceException ? error.retryAfter : null;
+        _waitUntil =
+            _elapsed() +
+            (asked != null && asked > retryAfterFailure
+                ? asked
+                : retryAfterFailure);
         rethrow;
       }
-      _failedAt = null;
+      _waitUntil = null;
       final stored = await storeFetchedDetails(
         database,
         mediaType: title.mediaType,
@@ -97,14 +101,36 @@ class TitleRefresh {
     return updated;
   }
 
+  Future<TmdbShowBundle> _fetch(
+    ({MediaType mediaType, int tmdbId}) title,
+    List<int>? viewers,
+  ) async {
+    final stored = await database.usedTitle(title.mediaType, title.tmdbId);
+    Future<TmdbShowBundle> fetchOnce() => tmdbService.fetchTitleForRefresh(
+      title.mediaType,
+      title.tmdbId,
+      viewers,
+      stored: stored?.details,
+    );
+    try {
+      return await fetchOnce();
+    } on TmdbServiceException catch (error) {
+      final wait = error.statusCode == 429 ? error.retryAfter : null;
+      if (wait == null || wait > longestRateLimitWait) rethrow;
+      await Future<void>.delayed(wait);
+      return fetchOnce();
+    }
+  }
+
   /// The seasons to fetch [title] for (its viewers', null when it is only
   /// recommended), or null when it is up to date, or its last row was
   /// deleted while the refresh ran.
   Future<({List<int>? viewers})?> _needsFetch(
+    String profileId,
     ({MediaType mediaType, int tmdbId}) title,
-    Map<String, TitleCopy> copies,
-    Duration maxAge,
-  ) async {
+    Map<String, TitleCopy> copies, {
+    bool all = false,
+  }) async {
     final copy = copies[tmdbTitleKey(title.mediaType, title.tmdbId)];
     if (copy == null) return null;
     final region = await tmdbService.watchRegion();
@@ -118,7 +144,12 @@ class TitleRefresh {
       title.mediaType,
       title.tmdbId,
     );
-    if (isOlderThan(maxAge)) return (viewers: viewers);
+    if (all) return isOlderThan(justFetchedAge) ? (viewers: viewers) : null;
+    if (isOlderThan(maxWeeklyTitleAge) ||
+        (isOlderThan(maxTitleAge) &&
+            !await _isRefreshedWeekly(profileId, title, copy.fetchedAt))) {
+      return (viewers: viewers);
+    }
     // Not when just fetched: a season TMDB lists and cannot give would
     // otherwise be asked for at every opening.
     if (title.mediaType == MediaType.tv &&
@@ -129,6 +160,24 @@ class TitleRefresh {
     }
     return null;
   }
+
+  Future<bool> _isRefreshedWeekly(
+    String profileId,
+    ({MediaType mediaType, int tmdbId}) title,
+    int? fetchedAt,
+  ) async => isRefreshedWeekly(
+    title.mediaType,
+    await database.getTitleUses(
+      title.mediaType,
+      title.tmdbId,
+      profileId: profileId,
+    ),
+    ended:
+        title.mediaType == MediaType.tv &&
+        (_ended['${title.tmdbId} $fetchedAt'] ??= hasEnded(
+          (await database.usedTitle(title.mediaType, title.tmdbId))?.details,
+        )),
+  );
 
   Future<bool> _lacksEpisodes(
     int tmdbId,
@@ -146,4 +195,7 @@ class TitleRefresh {
   /// The shows found to have their viewers' episodes, so opening the app
   /// does not read every show's details each time.
   final _hasEpisodes = <String>{};
+
+  /// Whether each show has ended, for the same reason.
+  final _ended = <String, bool>{};
 }

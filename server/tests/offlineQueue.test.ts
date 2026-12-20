@@ -52,7 +52,7 @@ globalThis.fetch = (input: string | URL | Request, init: RequestInit = {}) => {
 const { db } = await import("../db");
 const { buildApi } = await import("../api");
 const { raiseSyncGeneration } = await import("../services/syncGenerations");
-const { api } = await import("../../src/lib/api");
+const { api, ServerSlowError } = await import("../../src/lib/api");
 const { API_PROTOCOL_HEADER, API_PROTOCOL_VERSION } = await import("../../src/lib/protocol");
 const { claimQueue, queuedRequestProtocol, readOfflineQueue, releaseQueue, upgradeQueuedRequest } =
   await import("../../src/lib/offlineQueue");
@@ -235,6 +235,101 @@ test("a request applied but not answered is harmless sent again", async () => {
   );
   assert.equal(showRow(watched).currentEpisode, 2);
   assert.equal(showRow(watched).progressVersion, 2);
+});
+
+// A request that gets no answer until its time limit aborts it.
+const unanswered = (init: RequestInit) =>
+  new Promise<Response>((_, reject) => {
+    const signal = init.signal!;
+    const abort = () => reject(signal.reason);
+    if (signal.aborted) abort();
+    else signal.addEventListener("abort", abort);
+  });
+
+async function until(condition: () => boolean, what: string) {
+  for (let i = 0; i < 2000 && !condition(); i++) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.ok(condition(), what);
+}
+
+test("an edit the server is slow to answer is sent again without going offline", async (t) => {
+  const id = await addShow("Slow");
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let sends = 0;
+  let applied = false;
+  intercept = (url, init) => {
+    if (init.method !== "PATCH") return null;
+    sends += 1;
+    if (sends === 1) {
+      // Applied, with its answer too late.
+      void realFetch(url, { ...init, signal: undefined }).then(() => (applied = true));
+      return unanswered(init);
+    }
+    return sends === 2 ? unanswered(init) : null;
+  };
+
+  const edit = api.updateShow(id, { currentSeason: 1, currentEpisode: 2 }, 1);
+  await until(() => applied, "the first send arrived");
+  t.mock.timers.tick(5000);
+  assert.equal(((await edit) as { offline?: boolean }).offline, true);
+
+  // The resend is slow too, so it waits in the queue and goes again later.
+  await until(() => sends === 2, "sent again at once");
+  t.mock.timers.tick(6000);
+  await until(() => !localStorage.getItem("mytv_sync_queue_claim"), "the replay stopped");
+  assert.equal(readOfflineQueue().length, 1);
+  for (let i = 0; i < 50 && sends < 3; i++) {
+    await realFetch(`${baseUrl}/api/config`);
+    t.mock.timers.tick(1000);
+  }
+  await until(() => readOfflineQueue().length === 0, "sent in the end");
+  assert.equal(api.isServerReachable(), true);
+  assert.equal(showRow(id).currentEpisode, 2);
+  assert.equal(showRow(id).progressVersion, 2, "applied once");
+});
+
+test("the server counts as offline after two slow checks, not one", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let pings = 0;
+  let slowPings = 1;
+  intercept = (url, init) => {
+    if (init.method !== "HEAD") return null;
+    pings += 1;
+    return pings <= slowPings ? unanswered(init) : null;
+  };
+  const once = api.recheckServer();
+  t.mock.timers.tick(2000);
+  assert.equal(await once, true);
+  assert.equal(pings, 2);
+
+  pings = 0;
+  slowPings = 2;
+  const twice = api.recheckServer();
+  t.mock.timers.tick(2000);
+  await until(() => pings === 2, "asked again");
+  t.mock.timers.tick(2000);
+  assert.equal(await twice, false);
+  assert.equal(api.isServerReachable(), false);
+});
+
+test("a slow read with no saved copy, or a slow online-only request, says so", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let slow = false;
+  intercept = (_url, init) => (slow && init.method !== "HEAD" ? unanswered(init) : null);
+  const timeOut = async (request: Promise<unknown>) => {
+    t.mock.timers.tick(20_000);
+    return request;
+  };
+
+  slow = true;
+  await assert.rejects(timeOut(api.getShows()), ServerSlowError);
+  await assert.rejects(timeOut(api.searchSuggestions("slow")), ServerSlowError);
+  slow = false;
+  assert.deepEqual(await api.getShows(), []);
+  slow = true;
+  assert.deepEqual(await timeOut(api.getShows()), [], "the saved copy answers");
+  assert.equal(api.isServerReachable(), true);
 });
 
 test("a live edit made elsewhere after the queued one wins its field", async () => {

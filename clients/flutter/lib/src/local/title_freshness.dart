@@ -11,9 +11,19 @@
 //   each device set for themselves. A holder that asks TMDB itself keeps
 //   copies for its own region. One without a TMDB key has no other way to
 //   learn of new episodes, so it takes the newest from any region.
+// - Opening the app fetches a title again after about a day, or about a week
+//   when nothing its profile is shown is likely to change
+//   ([isRefreshedWeekly]). Each profile decides for itself: whoever follows a
+//   show keeps the shared copy fresh for one that stopped.
+
+import '../shows/show_status.dart';
+import '../shows/title_identity.dart';
 
 /// How old details may be before opening the app fetches them again.
 const maxTitleAge = Duration(hours: 20);
+
+/// The same for a title refreshed weekly.
+const maxWeeklyTitleAge = Duration(hours: 7 * 24 - 4);
 
 /// Settings' Refresh fetches everything but titles fetched this recently.
 const justFetchedAge = Duration(minutes: 5);
@@ -32,6 +42,27 @@ class TitleCopy {
   final String? watchRegion;
   final int? fetchedAt;
 }
+
+/// A profile's row for a title: a show with what decides its refreshing, or
+/// null for a recommendation.
+typedef TitleUse = ({String? status, bool isArchived})?;
+
+/// Whether a title is refreshed weekly, going by all of one profile's [uses]
+/// of it: a show that [hasEnded], a show stopped early or a watched movie.
+bool isRefreshedWeekly(
+  MediaType mediaType,
+  List<TitleUse> uses, {
+  required bool ended,
+}) => uses.every((use) {
+  if (use == null) return false;
+  if (mediaType == MediaType.movie) return use.isArchived;
+  return ended || (use.isArchived && use.status != ShowStatus.completed);
+});
+
+/// Whether a show is over: a canceled one can have episodes left to air.
+bool hasEnded(Map<String, Object?>? details) =>
+    (details?['status'] == 'Ended' || details?['status'] == 'Canceled') &&
+    details?['next_episode_to_air'] == null;
 
 /// The server or a device, as a keeper of titles.
 class TitleHolder {

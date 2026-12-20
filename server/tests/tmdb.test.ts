@@ -38,75 +38,102 @@ for (const fixtureCase of movieFixture.cases) {
   });
 }
 
-test("a show's details with providers take one request, plus each season once", async () => {
+// A show as TMDB answers it, with the seasons appended that exist, and the
+// seasons each request asked for.
+async function withShow<T>(
+  seasonNumbers: number[],
+  extra: object,
+  run: (asked: number[][]) => Promise<T>,
+): Promise<T> {
   const realFetch = globalThis.fetch;
   const previousKey = process.env.TMDB_API_KEY;
   process.env.TMDB_API_KEY = "test-key";
-  const seasonRequests: string[] = [];
-  const otherRequests: string[] = [];
+  const asked: number[][] = [];
   globalThis.fetch = (async (input: string | URL | Request) => {
-    const { pathname } = new URL(String(input instanceof Request ? input.url : input));
-    if (pathname.includes("/season/")) {
-      seasonRequests.push(pathname);
-      return Response.json({
-        episodes: [{ id: 4567, episode_number: 1, name: "One", air_date: "2024-01-01" }],
-      });
-    }
-    otherRequests.push(pathname);
+    const { pathname, searchParams } = new URL(String(input));
+    assert.equal(pathname, "/3/tv/7");
+    const appended = searchParams.get("append_to_response")!.split(",");
+    if (appended.length > 20) return new Response("{}", { status: 400 });
+    const seasons = appended
+      .filter((name) => name.startsWith("season/"))
+      .map((name) => Number(name.split("/")[1]));
+    asked.push(seasons);
     return Response.json({
-      "watch/providers": { results: { US: { flatrate: [{ provider_name: "Netflix" }] } } },
       id: 7,
       name: "Example",
-      last_episode_to_air: { season_number: 2 },
-      seasons: [{ season_number: 1 }, { season_number: 2 }],
+      seasons: seasonNumbers.map((season_number) => ({ season_number, episode_count: 1 })),
+      ...extra,
+      ...(appended.includes("watch/providers")
+        ? {
+            "watch/providers": { results: { US: { flatrate: [{ provider_name: "Netflix" }] } } },
+          }
+        : {}),
+      ...Object.fromEntries(
+        seasons
+          .filter((season) => seasonNumbers.includes(season))
+          .map((season) => [
+            `season/${season}`,
+            {
+              episodes: [
+                { id: 4567, episode_number: 1, name: "One", air_date: "2024-01-01", crew: [1] },
+              ],
+            },
+          ]),
+      ),
     });
   }) as typeof fetch;
   try {
-    const details = await fetchShowDetailsWithProviders(7, "US", [1]);
-    assert.equal(details.seasons[1].episodes[0].air_date, "2024-01-01");
-    assert.equal(details.seasons[1].episodes[0].id, 4567, "kept for episode marks");
-    assert.deepEqual(seasonRequests.sort(), ["/3/tv/7/season/1", "/3/tv/7/season/2"]);
-    assert.deepEqual(otherRequests, ["/3/tv/7"]);
+    return await run(asked);
+  } finally {
+    globalThis.fetch = realFetch;
+    if (previousKey === undefined) delete process.env.TMDB_API_KEY;
+    else process.env.TMDB_API_KEY = previousKey;
+  }
+}
+
+const datedSeasons = (details: any) =>
+  details.seasons.filter((s: any) => s.episodes).map((s: any) => s.season_number);
+
+test("a show with stored details takes one request, its seasons picked from them", () =>
+  withShow([0, 1, 2, 3, 4, 5], { last_episode_to_air: { season_number: 5 } }, async (asked) => {
+    const stored = {
+      last_episode_to_air: { season_number: 5 },
+      seasons: [0, 1, 2, 3, 4, 5].map((season_number) => ({ season_number })),
+    };
+    const details = await fetchShowDetailsWithProviders(7, "US", [1], stored);
+    // The viewer's season and the next, the latest, the specials, and one that
+    // may have been announced since.
+    assert.deepEqual(asked, [[1, 2, 5, 0, 6]]);
+    assert.deepEqual(datedSeasons(details), [0, 1, 2, 5]);
+    assert.deepEqual(details.seasons[1].episodes, [
+      { id: 4567, episode_number: 1, name: "One", air_date: "2024-01-01" },
+    ]);
     assert.deepEqual(details.watch_providers, { flatrate: [{ provider_name: "Netflix" }] });
     assert.equal(details.service, "Netflix");
-    assert.equal("watch/providers" in details, false, "stored once, for the region");
-  } finally {
-    globalThis.fetch = realFetch;
-    if (previousKey === undefined) delete process.env.TMDB_API_KEY;
-    else process.env.TMDB_API_KEY = previousKey;
-  }
-});
-
-test("season 0's dates are fetched too, without taking a regular season's place", async () => {
-  const realFetch = globalThis.fetch;
-  const previousKey = process.env.TMDB_API_KEY;
-  process.env.TMDB_API_KEY = "test-key";
-  const seasonRequests: string[] = [];
-  globalThis.fetch = (async (input: string | URL | Request) => {
-    const { pathname } = new URL(String(input instanceof Request ? input.url : input));
-    if (pathname.includes("/season/")) {
-      seasonRequests.push(pathname);
-      return Response.json({ episodes: [{ id: 1, episode_number: 1, air_date: "2024-01-01" }] });
-    }
-    return Response.json({
-      id: 7,
-      last_episode_to_air: { season_number: 5 },
-      next_episode_to_air: { season_number: 6 },
-      seasons: [0, 1, 2, 3, 4, 5, 6].map((season_number) => ({ season_number })),
-    });
-  }) as typeof fetch;
-  try {
-    const details = await fetchShowDetailsWithProviders(7, "US", [1]);
     assert.deepEqual(
-      seasonRequests.sort(),
-      [0, 1, 2, 5, 6].map((n) => `/3/tv/7/season/${n}`),
+      Object.keys(details).filter((key) => key.includes("/")),
+      [],
+      "nothing appended is stored as it came",
     );
-    assert.equal(details.seasons[0].episodes[0].air_date, "2024-01-01");
-  } finally {
-    globalThis.fetch = realFetch;
-    if (previousKey === undefined) delete process.env.TMDB_API_KEY;
-    else process.env.TMDB_API_KEY = previousKey;
-  }
+  }));
+
+test("seasons the answer calls for that were not asked for take one more request", () =>
+  withShow([0, 1, 2, 3], { last_episode_to_air: { season_number: 3 } }, async (asked) => {
+    const details = await fetchShowDetailsWithProviders(7, "US", []);
+    assert.deepEqual(asked, [[], [3, 0]]);
+    assert.deepEqual(datedSeasons(details), [0, 3]);
+  }));
+
+test("more seasons than TMDB takes in one request are split", () => {
+  const all = Array.from({ length: 50 }, (_, i) => i + 1);
+  return withShow(all, {}, async (asked) => {
+    const details = await fetchShowDetailsWithProviders(7, "US", all);
+    assert.deepEqual(
+      asked.map((seasons) => seasons.length),
+      [19, 20, 11],
+    );
+    assert.deepEqual(datedSeasons(details), all);
+  });
 });
 
 test("a failed TMDB request is logged without the key", async () => {

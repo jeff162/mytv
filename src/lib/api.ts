@@ -47,7 +47,6 @@ import type {
   TmdbSearchSuggestion,
   TmdbSeasonDetails,
   TmdbShowData,
-  TmdbShowDetails,
 } from "./types";
 import type { RecommenderEntry, RecommenderParentKind, RecommenderRow } from "./recommenders";
 import type { EpisodeMarkEdit } from "./episodeMarks";
@@ -69,6 +68,11 @@ let protocolRefusal: "client" | "server" | null = null;
 const MUTATING_METHODS = ["POST", "PATCH", "PUT", "DELETE"];
 // For requests the server can take minutes over: backups and restores.
 const SLOW_REQUEST_TIMEOUT_MS = 120_000;
+// For requests the server asks TMDB about before it answers: at least two
+// TMDB requests in a row at the server's limit for one
+// (TMDB_REQUEST_TIMEOUT_MS in server/services/tmdb.ts).
+const TMDB_REQUEST_TIMEOUT_MS = 20_000;
+const PING_TIMEOUT_MS = 2000;
 const SERVER_UNREACHABLE = "Can't reach the MyTV server. Check your connection and try again.";
 
 // Thrown by an `onlineOnly` request while the server can't be reached, so
@@ -80,23 +84,59 @@ export class ServerUnreachableError extends Error {
   }
 }
 
-// Resolves whether the server answered. Anything but a success, including
-// no answer and a proxy's error page, marks it unreachable, so a check run on
-// entering an online-only step updates the offline bar too.
-async function checkServerPing(): Promise<boolean> {
+// Thrown when a request hit its time limit while the server answers others.
+// It may still be carried out.
+export class ServerSlowError extends Error {
+  constructor(isRead: boolean) {
+    super(
+      "The MyTV server is taking too long to answer. " +
+        (isRead
+          ? "Try again in a moment."
+          : "This may still go through, so check before trying again."),
+    );
+    this.name = "ServerSlowError";
+  }
+}
+
+let runningCheck: Promise<boolean> | null = null;
+
+// Resolves whether the server answers, and updates the offline bar to match,
+// so a check run on entering an online-only step updates it too. A failed
+// connection or anything but a success, such as a proxy's error page, marks
+// the server unreachable. A slow answer alone does not: a server busy for a
+// moment is asked once more. Checks asked for at the same time share one.
+function checkServerPing(): Promise<boolean> {
+  runningCheck ??= checkServer().finally(() => {
+    runningCheck = null;
+  });
+  return runningCheck;
+}
+
+async function checkServer(): Promise<boolean> {
   if (!navigator.onLine) return false;
-  let ok = false;
+  let answer = await pingServer();
+  if (answer === "slow" && isServerReachable) answer = await pingServer();
+  if (answer !== "ok" || protocolRefusal) {
+    setServerReachable(false);
+    return false;
+  }
+  if (!isServerReachable) {
+    console.log("Server is reachable again!");
+    setServerReachable(true);
+  }
+  return true;
+}
+
+async function pingServer(): Promise<"ok" | "slow" | "failed"> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), PING_TIMEOUT_MS);
   try {
-    const pingController = new AbortController();
-    const pingTimeout = setTimeout(() => pingController.abort(), 2000);
     const res = await fetch("/api/config?t=" + Date.now(), {
       method: "HEAD",
-      signal: pingController.signal,
+      signal: controller.signal,
       cache: "no-store",
     });
-    clearTimeout(pingTimeout);
-    ok = res.ok;
-    if (ok) {
+    if (res.ok) {
       // A server from before the protocol header counts as older.
       const served = Number(res.headers.get(API_PROTOCOL_HEADER));
       setProtocolRefusal(
@@ -107,18 +147,12 @@ async function checkServerPing(): Promise<boolean> {
             : "server",
       );
     }
+    return res.ok ? "ok" : "failed";
   } catch {
-    ok = false;
+    return controller.signal.aborted ? "slow" : "failed";
+  } finally {
+    clearTimeout(timeoutId);
   }
-  if (!ok || protocolRefusal) {
-    setServerReachable(false);
-    return false;
-  }
-  if (!isServerReachable) {
-    console.log("Server is reachable again!");
-    setServerReachable(true);
-  }
-  return true;
 }
 
 window.addEventListener("online", () => {
@@ -217,6 +251,15 @@ function serializeOfflineOptions(
 // answer would be stale or for a different request. Those throw
 // ServerUnreachableError instead. `timeoutMs` is for requests the server
 // takes a while over, such as a restore.
+//
+// A request that hits its time limit does not mean the server is offline;
+// checkServerPing decides that.
+// - A write is queued at once, so it is safe whatever the check finds, and
+//   sent again if the server answers. It may have been applied the first
+//   time, which the queue allows for (offlineQueue.ts).
+// - A read answers from the saved copy. With none it throws, since an empty
+//   list would read as having nothing.
+// - An `onlineOnly` request throws ServerSlowError.
 async function fetchWithAuth(
   url: string,
   options: RequestInit = {},
@@ -246,6 +289,10 @@ async function fetchWithAuth(
       window.dispatchEvent(new CustomEvent("offline-action-queued"));
       return { success: true, offline: true, id: item.id };
     }
+    return savedAnswer(throwUncached);
+  };
+
+  const savedAnswer = (throwUncached: boolean) => {
     const cached = localStorage.getItem(fallbackKey);
     if (cached) {
       try {
@@ -256,6 +303,20 @@ async function fetchWithAuth(
     }
     if (throwUncached) throw new Error("Offline and no cached response available");
     return [];
+  };
+
+  const timedOutResult = async () => {
+    if (!onlineOnly && isMutatingRequest(options.method)) {
+      const item = queueRequest();
+      void checkServerPing().then((answers) => {
+        if (answers) void api.processSyncQueue();
+        else window.dispatchEvent(new CustomEvent("offline-action-queued"));
+      });
+      return { success: true, offline: true, id: item.id };
+    }
+    if (!(await checkServerPing())) return unreachableResult();
+    if (!onlineOnly && localStorage.getItem(fallbackKey)) return savedAnswer(true);
+    throw new ServerSlowError(isGet);
   };
 
   const queueRequest = () =>
@@ -282,6 +343,7 @@ async function fetchWithAuth(
     clearTimeout(timeoutId);
   } catch (e: any) {
     clearTimeout(timeoutId);
+    if (controller.signal.aborted && navigator.onLine) return timedOutResult();
     if (!navigator.onLine || e instanceof TypeError || e.name === "AbortError") {
       console.log("Fetch failed, entering unreachable state");
       setServerReachable(false);
@@ -356,11 +418,23 @@ async function fetchWithAuth(
   }
 }
 
-// How long one queued request may take on replay before the server counts
-// as unreachable again. A tab holds the queue for twice that, renewed per
+// How long one queued request may take on replay before the replay stops and
+// the server is checked. A tab holds the queue for twice that, renewed per
 // request, so a tab closed mid-replay frees it soon after.
 const REPLAY_TIMEOUT_MS = 6000;
 const QUEUE_CLAIM_MS = REPLAY_TIMEOUT_MS * 2;
+// When to go on with a replay stopped by a slow answer. Nothing else would
+// start it: the server never counted as unreachable.
+const SLOW_REPLAY_RETRY_MS = 5000;
+let slowReplayRetry: ReturnType<typeof setTimeout> | null = null;
+
+async function retrySlowReplay() {
+  if (slowReplayRetry || !(await checkServerPing()) || slowReplayRetry) return;
+  slowReplayRetry = setTimeout(() => {
+    slowReplayRetry = null;
+    if (isServerReachable) void api.processSyncQueue();
+  }, SLOW_REPLAY_RETRY_MS);
+}
 
 // Set while this tab replays; claimQueue keeps other tabs out.
 let isProcessingQueue = false;
@@ -377,9 +451,9 @@ let isProcessingQueue = false;
 export type ReplayRefusal = "stale" | "staleSource" | "restored" | "outdated" | "refused";
 
 // What became of one replayed request: sent (or already applied before),
-// refused, or left queued, because the server can't be reached or wants an
-// update first.
-type ReplayOutcome = "sent" | "unreachable" | "held" | ReplayRefusal;
+// refused, or left queued, because the server can't be reached, took too
+// long or wants an update first.
+type ReplayOutcome = "sent" | "unreachable" | "slow" | "held" | ReplayRefusal;
 
 // What `offline-sync-complete` carries: how many queued changes were
 // refused, by reason.
@@ -410,7 +484,7 @@ async function replayQueuedRequest(item: QueuedOfflineRequest): Promise<ReplayOu
     });
     text = await response.text();
   } catch {
-    return "unreachable";
+    return controller.signal.aborted ? "slow" : "unreachable";
   } finally {
     clearTimeout(timeoutId);
   }
@@ -496,6 +570,7 @@ export const api = {
     isProcessingQueue = true;
     const refused: ReplayRefusals = {};
     let answered = 0;
+    let slow = false;
     try {
       const tried = new Set<string>();
       for (let item = readOfflineQueue()[0]; item; item = readOfflineQueue()[0]) {
@@ -506,6 +581,10 @@ export const api = {
         const outcome = await replayQueuedRequest(item);
         if (outcome === "unreachable") {
           setServerReachable(false);
+          break;
+        }
+        if (outcome === "slow") {
+          slow = true;
           break;
         }
         if (outcome === "held") break;
@@ -519,6 +598,7 @@ export const api = {
       isProcessingQueue = false;
       releaseQueue();
     }
+    if (slow) void retrySlowReplay();
     if (answered > 0) {
       window.dispatchEvent(new CustomEvent("offline-sync-complete", { detail: { refused } }));
     }
@@ -573,7 +653,7 @@ export const api = {
     return fetchWithAuth(
       `/api/recommendations/${id}/details`,
       { method: "POST" },
-      { onlineOnly: true },
+      { onlineOnly: true, timeoutMs: TMDB_REQUEST_TIMEOUT_MS },
     );
   },
   async deleteRecommendation(id: string): Promise<ApiSuccess> {
@@ -598,18 +678,22 @@ export const api = {
     return fetchWithAuth(
       "/api/search",
       { method: "POST", body: JSON.stringify({ title }) },
-      { onlineOnly: true },
+      { onlineOnly: true, timeoutMs: TMDB_REQUEST_TIMEOUT_MS },
     );
   },
   // The suggestion the user picked, by its media type and TMDB id.
   async getSearchResult(mediaType: MediaType, tmdbId: number): Promise<SearchResult> {
-    return fetchWithAuth(`/api/search/${mediaType}/${tmdbId}`, {}, { onlineOnly: true });
+    return fetchWithAuth(
+      `/api/search/${mediaType}/${tmdbId}`,
+      {},
+      { onlineOnly: true, timeoutMs: TMDB_REQUEST_TIMEOUT_MS },
+    );
   },
   async searchSuggestions(query: string): Promise<{ results: TmdbSearchSuggestion[] }> {
     return fetchWithAuth(
       `/api/tmdb/search?q=${encodeURIComponent(query)}`,
       {},
-      { onlineOnly: true },
+      { onlineOnly: true, timeoutMs: TMDB_REQUEST_TIMEOUT_MS },
     );
   },
   // Slow when many titles are out of date, or while another refresh runs.
@@ -624,10 +708,11 @@ export const api = {
     tmdbId: number | string,
     seasonNumber: number | string,
   ): Promise<TmdbSeasonDetails> {
-    return fetchWithAuth(`/api/tmdb/show/${tmdbId}/season/${seasonNumber}`);
-  },
-  async getShowDetails(tmdbId: number | string): Promise<TmdbShowDetails> {
-    return fetchWithAuth(`/api/tmdb/show/${tmdbId}`);
+    return fetchWithAuth(
+      `/api/tmdb/show/${tmdbId}/season/${seasonNumber}`,
+      {},
+      { timeoutMs: TMDB_REQUEST_TIMEOUT_MS },
+    );
   },
 
   async getSources(): Promise<Source[]> {

@@ -2177,9 +2177,9 @@ test("TMDB show and season ids that aren't numbers are refused before TMDB is as
   }) as typeof fetch;
   try {
     for (const route of [
-      "/api/tmdb/show/..%2F..%2Fconfiguration",
-      "/api/tmdb/show/0",
-      "/api/tmdb/show/7.5",
+      "/api/tmdb/show/..%2F..%2Fconfiguration/season/1",
+      "/api/tmdb/show/0/season/1",
+      "/api/tmdb/show/7.5/season/1",
       "/api/tmdb/show/7/season/..%2F..%2Fconfiguration",
       "/api/tmdb/show/7/season/-1",
     ]) {
@@ -2188,45 +2188,6 @@ test("TMDB show and season ids that aren't numbers are refused before TMDB is as
     assert.deepEqual(tmdbRequests, []);
     assert.equal((await fetch(`${baseUrl}/api/tmdb/show/7/season/0`)).status, 200);
     assert.equal(tmdbRequests.length, 1);
-  } finally {
-    globalThis.fetch = realFetch;
-    if (previousKey === undefined) delete process.env.TMDB_API_KEY;
-    else process.env.TMDB_API_KEY = previousKey;
-    await new Promise<void>((resolve, reject) =>
-      server.close((error) => (error ? reject(error) : resolve())),
-    );
-  }
-});
-
-test("Update Progress's season list is one TMDB request", async () => {
-  const { server, baseUrl } = await startApp([tmdbRoutes]);
-  const realFetch = globalThis.fetch;
-  const previousKey = process.env.TMDB_API_KEY;
-  process.env.TMDB_API_KEY = "test-key";
-  const tmdbRequests: string[] = [];
-  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
-    const url = String(input instanceof Request ? input.url : input);
-    if (!url.startsWith("https://api.themoviedb.org/")) return realFetch(input, init);
-    tmdbRequests.push(new URL(url).pathname);
-    return Response.json({
-      id: 7,
-      name: "Example",
-      last_episode_to_air: { season_number: 2 },
-      seasons: [
-        { season_number: 1, episode_count: 8 },
-        { season_number: 2, episode_count: 10 },
-      ],
-    });
-  }) as typeof fetch;
-  try {
-    const response = await fetch(`${baseUrl}/api/tmdb/show/7`);
-    assert.equal(response.status, 200);
-    const body = (await response.json()) as { seasons: Array<{ episodeCount: number }> };
-    assert.deepEqual(
-      body.seasons.map((season) => season.episodeCount),
-      [8, 10],
-    );
-    assert.deepEqual(tmdbRequests, ["/3/tv/7"]);
   } finally {
     globalThis.fetch = realFetch;
     if (previousKey === undefined) delete process.env.TMDB_API_KEY;

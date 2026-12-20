@@ -13,116 +13,130 @@ import 'support/test_database.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test("a show's bundle takes one request, plus each season once", () async {
-    final database = await initializeTestDatabase();
-    final requests = <String>[];
-    final client = MockClient((request) async {
-      requests.add(request.url.path);
-      if (request.url.path.contains('/season/')) {
-        return http.Response(
-          jsonEncode({
-            'episodes': [
-              {'id': 4567, 'episode_number': 1},
-            ],
-          }),
-          200,
-        );
-      }
-      return http.Response(
-        jsonEncode({
-          'id': 7,
-          'name': 'Example',
-          'last_episode_to_air': {'season_number': 2},
-          'seasons': [
-            {'season_number': 1},
-            {'season_number': 2},
-          ],
-          'watch/providers': {
-            'results': {
-              'US': {
-                'flatrate': [
-                  {'provider_name': 'Netflix'},
-                ],
-              },
-            },
-          },
-        }),
-        200,
-      );
-    });
-    final service = TmdbService(
-      httpClient: client,
-      database: database,
-      secureSettings: _KeyedSettings(database),
-    );
+  // The server's cases are in server/tests/tmdb.test.ts.
+  group('a show', () {
+    late TmdbService service;
+    late List<List<int>> asked;
+    late List<int> seasonNumbers;
+    int? latest;
 
-    final bundle = await service.fetchShowBundle(7, currentSeasons: [1]);
-
-    expect(requests..sort(), [
-      '/3/tv/7',
-      '/3/tv/7/season/1',
-      '/3/tv/7/season/2',
-    ]);
-    // Kept for episode marks.
-    final season = (bundle.rawDetails['seasons'] as List).first as Map;
-    expect(((season['episodes'] as List).single as Map)['id'], 4567);
-    expect(bundle.rawDetails['watch_providers'], {
-      'flatrate': [
-        {'provider_name': 'Netflix'},
-      ],
-    });
-    expect(bundle.rawDetails['service'], 'Netflix');
-    expect(bundle.rawDetails.containsKey('watch/providers'), isFalse);
-  });
-
-  test(
-    "season 0's dates are fetched too, without taking a regular season's place",
-    () async {
+    setUp(() async {
       final database = await initializeTestDatabase();
-      final requests = <String>[];
-      final client = MockClient((request) async {
-        if (request.url.path.contains('/season/')) {
-          requests.add(request.url.path);
+      asked = [];
+      service = TmdbService(
+        database: database,
+        secureSettings: _KeyedSettings(database),
+        httpClient: MockClient((request) async {
+          expect(request.url.path, '/3/tv/7');
+          final appended = request.url.queryParameters['append_to_response']!
+              .split(',');
+          if (appended.length > 20) return http.Response('{}', 400);
+          final seasons = [
+            for (final name in appended)
+              if (name.startsWith('season/')) int.parse(name.split('/')[1]),
+          ];
+          asked.add(seasons);
           return http.Response(
             jsonEncode({
-              'episodes': [
-                {'id': 1, 'episode_number': 1, 'air_date': '2024-01-01'},
+              'id': 7,
+              'name': 'Example',
+              'last_episode_to_air': {'season_number': latest},
+              'seasons': [
+                for (final number in seasonNumbers) {'season_number': number},
               ],
+              if (appended.contains('watch/providers'))
+                'watch/providers': {
+                  'results': {
+                    'US': {
+                      'flatrate': [
+                        {'provider_name': 'Netflix'},
+                      ],
+                    },
+                  },
+                },
+              for (final season in seasons)
+                if (seasonNumbers.contains(season))
+                  'season/$season': {
+                    'episodes': [
+                      {
+                        'id': 4567,
+                        'episode_number': 1,
+                        'name': 'One',
+                        'air_date': '2024-01-01',
+                        'crew': [1],
+                      },
+                    ],
+                  },
             }),
             200,
           );
-        }
-        return http.Response(
-          jsonEncode({
-            'id': 7,
-            'last_episode_to_air': {'season_number': 5},
-            'next_episode_to_air': {'season_number': 6},
-            'seasons': [
-              for (var number = 0; number <= 6; number++)
-                {'season_number': number},
-            ],
-          }),
-          200,
-        );
-      });
-      final service = TmdbService(
-        httpClient: client,
-        database: database,
-        secureSettings: _KeyedSettings(database),
+        }),
       );
+    });
 
-      final bundle = await service.fetchShowBundle(7, currentSeasons: [1]);
+    List<Object?> datedSeasons(Map<String, Object?> details) => [
+      for (final season in (details['seasons'] as List).cast<Map>())
+        if (season['episodes'] != null) season['season_number'],
+    ];
 
-      expect(requests..sort(), [
-        for (final number in [0, 1, 2, 5, 6]) '/3/tv/7/season/$number',
+    test('with stored details takes one request, its seasons picked from '
+        'them', () async {
+      seasonNumbers = [0, 1, 2, 3, 4, 5];
+      latest = 5;
+      final bundle = await service.fetchShowBundle(
+        7,
+        currentSeasons: [1],
+        stored: {
+          'last_episode_to_air': {'season_number': 5},
+          'seasons': [
+            for (final number in seasonNumbers) {'season_number': number},
+          ],
+        },
+      );
+      expect(asked, [
+        [1, 2, 5, 0, 6],
       ]);
-      final specials = (bundle.rawDetails['seasons'] as List).first as Map;
-      expect(
-        ((specials['episodes'] as List).single as Map)['air_date'],
-        '2024-01-01',
+      final details = bundle.rawDetails;
+      expect(datedSeasons(details), [0, 1, 2, 5]);
+      expect(((details['seasons'] as List)[1] as Map)['episodes'], [
+        {
+          'id': 4567,
+          'episode_number': 1,
+          'name': 'One',
+          'air_date': '2024-01-01',
+        },
+      ]);
+      expect(details['watch_providers'], {
+        'flatrate': [
+          {'provider_name': 'Netflix'},
+        ],
+      });
+      expect(details['service'], 'Netflix');
+      expect(details.keys.where((key) => key.contains('/')), isEmpty);
+    });
+
+    test('gets seasons the answer calls for in one more request', () async {
+      seasonNumbers = [0, 1, 2, 3];
+      latest = 3;
+      final bundle = await service.fetchShowBundle(7);
+      expect(asked, [
+        <int>[],
+        [3, 0],
+      ]);
+      expect(datedSeasons(bundle.rawDetails), [0, 3]);
+    });
+
+    test('has more seasons than TMDB takes in one request split', () async {
+      seasonNumbers = [for (var number = 1; number <= 50; number++) number];
+      latest = null;
+      final bundle = await service.fetchShowBundle(
+        7,
+        currentSeasons: seasonNumbers,
       );
-    },
-  );
+      expect(asked.map((seasons) => seasons.length), [19, 20, 11]);
+      expect(datedSeasons(bundle.rawDetails), seasonNumbers);
+    });
+  });
 
   for (final fixtureCase in _cases('tmdb-search.json')) {
     test('tmdb search fixture: ${fixtureCase['id']}', () {

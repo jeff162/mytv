@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mytv_flutter/src/local/title_freshness.dart';
+import 'package:mytv_flutter/src/shows/title_identity.dart';
 
 // server/tests/titleFreshness.test.ts reads the same cases.
 void main() {
@@ -56,6 +57,24 @@ void main() {
       );
       expect(isDue(maxTitleAge), fixtureCase['due']);
       expect(isDue(justFetchedAge), fixtureCase['dueForAll']);
+    });
+  }
+
+  for (final fixtureCase
+      in (fixture['refreshedWeekly'] as List).cast<Map<String, dynamic>>()) {
+    test('which titles are refreshed weekly: ${fixtureCase['name']}', () {
+      expect(
+        isRefreshedWeekly(readMediaType(fixtureCase['mediaType'])!, [
+          for (final use in fixtureCase['uses'] as List)
+            use is Map
+                ? (
+                    status: use['status'] as String?,
+                    isArchived: use['isArchived'] as bool,
+                  )
+                : null,
+        ], ended: hasEnded(fixtureCase['details'] as Map<String, dynamic>)),
+        fixtureCase['weekly'],
+      );
     });
   }
 }

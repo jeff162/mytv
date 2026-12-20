@@ -19,19 +19,26 @@ void main() {
   late TitleRefresh refresh;
   late Duration elapsed;
 
-  // The TMDB paths asked for, and what TMDB answers to each.
+  // The TMDB paths asked for, the seasons appended to them, and what TMDB
+  // answers to each path.
   late List<String> asked;
+  late Set<int> askedSeasons;
+  late Map<String, String> refusalHeaders;
   late int Function(String path) answer;
   late Future<void> Function(String path) beforeAnswer;
   Map<String, Object?> providers = const {};
+  int? latestSeason;
 
   setUpAll(() async => database = await initializeTestDatabase());
   setUp(() async {
     await database.resetAllData();
     asked = [];
+    askedSeasons = {};
+    refusalHeaders = const {};
     answer = (_) => 200;
     beforeAnswer = (_) async {};
     providers = const {};
+    latestSeason = null;
     elapsed = Duration.zero;
     refresh = TitleRefresh(
       database: database,
@@ -45,23 +52,29 @@ void main() {
           await beforeAnswer(path);
           final status = answer(path);
           if (status == 0) throw http.ClientException('Connection refused');
-          if (status != 200) return http.Response('{}', status);
-          if (path.contains('/season/')) {
-            return http.Response(
-              jsonEncode({
-                'episodes': [
-                  {'episode_number': 1},
-                ],
-              }),
-              200,
-            );
+          if (status != 200) {
+            return http.Response('{}', status, headers: refusalHeaders);
           }
+          final seasons = RegExp(r'season/(\d+)')
+              .allMatches(
+                request.url.queryParameters['append_to_response'] ?? '',
+              )
+              .map((match) => int.parse(match[1]!))
+              .toList();
+          askedSeasons.addAll(seasons);
           final id = int.parse(path.split('/')[2]);
           return http.Response(
             jsonEncode({
               'id': id,
               'name': 'Title $id',
               'title': 'Title $id',
+              for (final season in seasons)
+                'season/$season': {
+                  'episodes': [
+                    {'episode_number': 1},
+                  ],
+                },
+              'last_episode_to_air': {'season_number': latestSeason},
               if (path.startsWith('/tv/'))
                 'seasons': [
                   for (var number = 1; number <= 6; number++)
@@ -153,10 +166,8 @@ void main() {
     await addTitle(1, mediaType: MediaType.tv);
     await addTitle(1, mediaType: MediaType.tv, season: 4, profileId: 'b');
     await refresh.refresh('a');
-    expect(asks(), [
-      '/tv/1',
-      for (final season in [1, 2, 4, 5]) '/tv/1/season/$season',
-    ]);
+    expect(asks(), ['/tv/1']);
+    expect(askedSeasons, containsAll([1, 2, 4, 5]));
 
     await database.updateTitle(MediaType.tv, 1, {
       'fetchedAt': DateTime.now()
@@ -257,10 +268,13 @@ void main() {
     });
   }
 
-  test('a season TMDB is too busy for leaves the title as it was, due '
+  test('seasons TMDB is too busy for leave the title as it was, due '
       'again', () async {
+    // The answer says a season is airing that nothing stored told of, and the
+    // request for it is refused.
+    latestSeason = 6;
     await addTitle(1, mediaType: MediaType.tv);
-    answer = (path) => path.contains('/season/') ? 429 : 200;
+    answer = (_) => asked.length > 1 ? 429 : 200;
     await expectLater(
       refresh.refresh('a'),
       throwsA(isA<TmdbServiceException>()),
@@ -272,6 +286,67 @@ void main() {
     expect(await refresh.refresh('a', all: true), 1);
     await addTitle(2);
     expect(await refresh.isDue('a'), isTrue);
+  });
+
+  test('a short rate limit is waited out once, and a long one stops the '
+      'refresh for as long', () async {
+    await addTitle(1);
+    refusalHeaders = const {'retry-after': '0'};
+    answer = (_) => asked.length == 1 ? 429 : 200;
+    expect(await refresh.refresh('a'), 1);
+    expect(asks(), ['/movie/1', '/movie/1']);
+
+    await addTitle(2);
+    answer = (_) => 429;
+    await expectLater(refresh.refresh('a'), throwsA(isA<Exception>()));
+    expect(asks(), ['/movie/2', '/movie/2']);
+
+    const longWait = Duration(hours: 1);
+    refusalHeaders = {'retry-after': '${longWait.inSeconds}'};
+    await expectLater(refresh.refresh('a'), throwsA(isA<Exception>()));
+    expect(asks(), ['/movie/2']);
+    elapsed += TitleRefresh.retryAfterFailure;
+    expect(await refresh.isDue('a'), isFalse);
+    elapsed += longWait;
+    expect(await refresh.isDue('a'), isTrue);
+  });
+
+  test('a title refreshed weekly waits for a week, as the profile that opens '
+      'the app uses it', () async {
+    await addTitle(1, fetched: const Duration(hours: 48));
+    await addTitle(1, profileId: 'b', fetched: const Duration(hours: 48));
+    final movie = (await database.getShow(profileId: 'a', id: 'a1'))!;
+    await database.upsertShow(
+      LocalShow(
+        id: movie.id,
+        profileId: movie.profileId,
+        title: movie.title,
+        status: 'completed',
+        isArchived: true,
+        updatedAt: 2000,
+        rawJson: movie.rawJson,
+      ),
+    );
+    expect(await refresh.isDue('a'), isFalse);
+    expect(await refresh.refresh('a'), 0);
+    // Another profile has not watched it.
+    expect(await refresh.isDue('b'), isTrue);
+    expect(await refresh.refresh('a', all: true), 1);
+    await age(1, const Duration(days: 7));
+    expect(await refresh.isDue('a'), isTrue);
+
+    await addTitle(
+      2,
+      profileId: 'c',
+      mediaType: MediaType.tv,
+      tmdbData: {'id': 2, 'status': 'Ended', 'watch_region': 'US'},
+    );
+    await database.updateTitle(MediaType.tv, 2, {
+      'fetchedAt': DateTime.now()
+          .subtract(const Duration(hours: 48))
+          .millisecondsSinceEpoch,
+    });
+    expect(await refresh.isDue('c'), isFalse);
   });
 }
 

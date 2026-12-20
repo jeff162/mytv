@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // SPDX-FileCopyrightText: 2026 Jeffrey Orlin
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
@@ -16,6 +17,7 @@ class TmdbServiceException implements Exception {
   TmdbServiceException(
     this.message, {
     this.statusCode,
+    this.retryAfter,
     this.keyMissing = false,
   });
 
@@ -23,6 +25,9 @@ class TmdbServiceException implements Exception {
 
   /// TMDB's HTTP status, when it answered with an error.
   final int? statusCode;
+
+  /// How long TMDB asked to be left alone, when it said.
+  final Duration? retryAfter;
 
   /// This device has no TMDB API key, so nothing was sent to TMDB.
   final bool keyMissing;
@@ -59,6 +64,13 @@ class TmdbService {
   final DevEnv _devEnv;
   static const String _tmdbBase = 'https://api.themoviedb.org/3';
   static const String _tmdbImageBase = 'https://image.tmdb.org/t/p';
+
+  /// How long TMDB may take over one request.
+  static const requestTimeout = Duration(seconds: 8);
+
+  /// The most `append_to_response` takes; TMDB refuses the whole request,
+  /// with a 400, when it names more.
+  static const _maxAppended = 20;
 
   Future<String?> _apiKey() async {
     final persisted = (await _secureSettings.readTmdbApiKey())?.trim();
@@ -189,26 +201,33 @@ class TmdbService {
     };
   }
 
-  /// A title's details with its providers, as a show stores them.
-  Future<TmdbShowBundle> fetchTitleBundle(MediaType mediaType, int tmdbId) =>
-      mediaType == MediaType.movie
+  /// A title's details with its providers, as a show stores them. [stored]
+  /// are the details held already, if any.
+  Future<TmdbShowBundle> fetchTitleBundle(
+    MediaType mediaType,
+    int tmdbId, {
+    Map<String, Object?>? stored,
+  }) => mediaType == MediaType.movie
       ? fetchMovieBundle(tmdbId)
-      : fetchShowBundle(tmdbId);
+      : fetchShowBundle(tmdbId, stored: stored);
 
   /// A title's details for a refresh of many. [currentSeasons] are its
   /// viewers' positions, or null when it is only recommended, whose cards
-  /// show no episodes. A season TMDB is too busy for fails the title, so it
-  /// is not stored as fetched without its dates.
+  /// show no episodes. [stored] are the details held already, if any. Seasons
+  /// TMDB is too busy for fail the title, so it is not stored as fetched
+  /// without their dates.
   Future<TmdbShowBundle> fetchTitleForRefresh(
     MediaType mediaType,
     int tmdbId,
-    List<int>? currentSeasons,
-  ) async {
+    List<int>? currentSeasons, {
+    Map<String, Object?>? stored,
+  }) async {
     if (mediaType == MediaType.movie) return fetchMovieBundle(tmdbId);
     if (currentSeasons != null) {
       return fetchShowBundle(
         tmdbId,
         currentSeasons: currentSeasons,
+        stored: stored,
         stopWhenFailing: true,
       );
     }
@@ -285,49 +304,117 @@ class TmdbService {
     };
   }
 
-  /// [currentSeasons] are its viewers' positions, each profile that has the
-  /// show being one. A season that cannot be read is left without its dates,
-  /// unless [stopWhenFailing] and TMDB would fail every title the same way.
+  /// A show's details with its providers, and with the episodes of the seasons
+  /// its viewers need ([currentSeasons] are their positions, each profile that
+  /// has the show being one). TMDB's details give a season only an episode
+  /// count, so the seasons are appended to the same request, as the server's
+  /// `requestShowDetails` does.
+  /// - Which seasons are needed depends on the details, so they are picked
+  ///   from the [stored] ones, with the season after the last known in case it
+  ///   was announced since. A season that does not exist is left out of the
+  ///   answer.
+  /// - The answer is checked with the same rule, and seasons it calls for
+  ///   that were not asked for take one more request. A show with nothing
+  ///   stored, one being added, always takes it.
+  /// - If that request fails the seasons are left without their dates, unless
+  ///   [stopWhenFailing] and TMDB would fail every title the same way.
   Future<TmdbShowBundle> fetchShowBundle(
     int tmdbId, {
     List<int> currentSeasons = const [],
+    Map<String, Object?>? stored,
     bool stopWhenFailing = false,
   }) async {
     final apiKey = await _requireApiKey();
     final region = await watchRegion();
-    // Providers come appended to the details: one request, not two.
-    final details = await _getJson(
+    Future<Map<String, dynamic>> request(Iterable<String> appended) => _getJson(
       '/tv/$tmdbId',
       queryParameters: {
         'api_key': apiKey,
         'language': 'en-US',
-        'append_to_response': 'watch/providers',
+        'append_to_response': appended.join(','),
       },
     );
+
+    final episodes = <int, List<Map<String, Object?>>>{};
+    void readEpisodes(Map<String, dynamic> answer, Iterable<int> seasons) {
+      for (final season in seasons) {
+        final answered = answer[_seasonKey(season)];
+        if (answered is Map && answered['episodes'] is List) {
+          episodes[season] = _storedEpisodes(answered['episodes'] as List);
+        }
+      }
+    }
+
+    final asked = {
+      ..._episodeDateSeasonTargets(stored ?? const {}, currentSeasons),
+      ..._seasonAfterLast(stored),
+    }.take(_maxAppended - 1).toSet();
+    final details = await request([
+      'watch/providers',
+      ...asked.map(_seasonKey),
+    ]);
+    readEpisodes(details, asked);
+    details.removeWhere((key, _) => key.startsWith('season/'));
     final providersValue = details.remove('watch/providers');
     final providers = providersValue is Map<String, dynamic>
         ? providersValue
         : <String, dynamic>{};
-    final suggestedService = _getSuggestedService(details, providers, region);
-    final posterPath = details['poster_path']?.toString();
 
-    final rawDetails = await _withEpisodeDates(
-      Map<String, Object?>.from(details),
-      currentSeasons,
-      stopWhenFailing: stopWhenFailing,
-    );
-    rawDetails['service'] = suggestedService;
-    rawDetails['watch_region'] = region;
-    rawDetails['watch_providers'] = _extractRegionalProviders(
-      providers,
-      region,
-    );
+    final listed = _seasonNumbers(details).toSet();
+    final missing = [
+      for (final season in _episodeDateSeasonTargets(details, currentSeasons))
+        if (listed.contains(season) && !asked.contains(season)) season,
+    ];
+    for (var start = 0; start < missing.length; start += _maxAppended) {
+      final seasons = missing.skip(start).take(_maxAppended);
+      try {
+        readEpisodes(await request(seasons.map(_seasonKey)), seasons);
+      } catch (error) {
+        if (stopWhenFailing &&
+            !TmdbServiceException.affectsOnlyThisTitle(error)) {
+          rethrow;
+        }
+      }
+    }
 
+    final seasons = details['seasons'];
     return TmdbShowBundle(
       tmdbId: tmdbId,
-      rawDetails: rawDetails,
-      posterUrl: posterUrlForPath(posterPath),
+      rawDetails: {
+        ...details,
+        if (seasons is List<dynamic>)
+          'seasons': [
+            for (final season in seasons)
+              if (season is Map && episodes[_seasonNumber(season)] != null)
+                <String, Object?>{
+                  ...season.cast<String, Object?>(),
+                  'episodes': episodes[_seasonNumber(season)],
+                }
+              else
+                season,
+          ],
+        'service': _getSuggestedService(details, providers, region),
+        'watch_region': region,
+        'watch_providers': _extractRegionalProviders(providers, region),
+      },
+      posterUrl: posterUrlForPath(details['poster_path']?.toString()),
     );
+  }
+
+  static String _seasonKey(int season) => 'season/$season';
+
+  static int? _seasonNumber(Map<dynamic, dynamic> season) =>
+      (season['season_number'] as num?)?.toInt();
+
+  static List<int> _seasonNumbers(Map<String, Object?>? details) {
+    final seasons = details?['seasons'];
+    if (seasons is! List<dynamic>) return const [];
+    return seasons.whereType<Map>().map(_seasonNumber).nonNulls.toList();
+  }
+
+  static List<int> _seasonAfterLast(Map<String, Object?>? details) {
+    final numbers = _seasonNumbers(details);
+    return numbers.isEmpty ? const [] : [numbers.reduce(math.max) + 1];
   }
 
   /// One season's episodes, in the shape stored under a season's
@@ -341,61 +428,19 @@ class TmdbService {
       queryParameters: {'api_key': await _requireApiKey(), 'language': 'en-US'},
     );
     final episodes = seasonDetails['episodes'];
-    if (episodes is! List<dynamic>) return const [];
-    return episodes
-        .whereType<Map<String, dynamic>>()
-        .map(
-          (episode) => <String, Object?>{
-            'id': episode['id'],
-            'episode_number': episode['episode_number'],
-            'name': episode['name'],
-            'air_date': episode['air_date'],
-          },
-        )
-        .toList();
+    return episodes is List<dynamic> ? _storedEpisodes(episodes) : const [];
   }
 
-  Future<Map<String, Object?>> _withEpisodeDates(
-    Map<String, Object?> details,
-    List<int> currentSeasons, {
-    required bool stopWhenFailing,
-  }) async {
-    final tmdbId = (details['id'] as num?)?.toInt();
-    final seasonsValue = details['seasons'];
-    if (tmdbId == null || seasonsValue is! List<dynamic>) {
-      return details;
-    }
-
-    final targets = _episodeDateSeasonTargets(details, currentSeasons);
-    if (targets.isEmpty) return details;
-
-    final episodesBySeason = <int, List<Map<String, Object?>>>{};
-    for (final seasonNumber in targets) {
-      try {
-        episodesBySeason[seasonNumber] = await fetchSeasonEpisodes(
-          tmdbId,
-          seasonNumber,
-        );
-      } catch (error) {
-        // Missing season details should not prevent the show itself from saving.
-        if (stopWhenFailing &&
-            !TmdbServiceException.affectsOnlyThisTitle(error)) {
-          rethrow;
-        }
-      }
-    }
-
-    if (episodesBySeason.isEmpty) return details;
-    details['seasons'] = seasonsValue.map((season) {
-      if (season is! Map) return season;
-      final seasonMap = season.cast<String, Object?>();
-      final seasonNumber = (seasonMap['season_number'] as num?)?.toInt();
-      final episodes = episodesBySeason[seasonNumber];
-      if (episodes == null) return seasonMap;
-      return <String, Object?>{...seasonMap, 'episodes': episodes};
-    }).toList();
-    return details;
-  }
+  /// Without the cast and crew, which are most of a season's answer.
+  static List<Map<String, Object?>> _storedEpisodes(List<dynamic> episodes) => [
+    for (final episode in episodes.whereType<Map<String, dynamic>>())
+      {
+        'id': episode['id'],
+        'episode_number': episode['episode_number'],
+        'name': episode['name'],
+        'air_date': episode['air_date'],
+      },
+  ];
 
   /// Whether stored [details] list a season they would be fetched with the
   /// episodes of and lack them, as when they were fetched for a
@@ -431,7 +476,6 @@ class TmdbService {
       add(season);
       add(season + 1);
     }
-    final most = 2 * math.max<int>(currentSeasons.length, 1) + 2;
     add((details['last_episode_to_air'] as Map?)?['season_number']);
     add((details['next_episode_to_air'] as Map?)?['season_number']);
 
@@ -475,14 +519,13 @@ class TmdbService {
     }
 
     // Specials have a timeline of their own, so which have aired, and which
-    // is newest, needs all their dates. One more request, which takes no
-    // regular season's place, as on the server.
+    // is newest, needs all their dates.
     final hasSpecials =
         seasonsValue is List<dynamic> &&
         seasonsValue.whereType<Map>().any(
           (season) => ((season['season_number']) as num?)?.toInt() == 0,
         );
-    return [...targets.take(most), if (hasSpecials) 0];
+    return [...targets, if (hasSpecials) 0];
   }
 
   String? posterUrlForPath(String? posterPath, {String size = 'w500'}) {
@@ -510,11 +553,17 @@ class TmdbService {
     final uri = Uri.parse(
       '$_tmdbBase$path',
     ).replace(queryParameters: queryParameters);
-    final response = await _httpClient.get(uri);
+    final http.Response response;
+    try {
+      response = await _httpClient.get(uri).timeout(requestTimeout);
+    } on TimeoutException {
+      throw TmdbServiceException('TMDB took too long to answer.');
+    }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw TmdbServiceException(
         'TMDB request failed: ${response.statusCode} ${response.reasonPhrase}',
         statusCode: response.statusCode,
+        retryAfter: _readRetryAfter(response.headers['retry-after']),
       );
     }
 
@@ -524,6 +573,13 @@ class TmdbService {
     }
 
     return decoded;
+  }
+
+  /// A `Retry-After` header in seconds. Its other form, a date, is not read:
+  /// the wait after any failure covers it.
+  static Duration? _readRetryAfter(String? value) {
+    final seconds = int.tryParse(value ?? '');
+    return seconds == null || seconds < 0 ? null : Duration(seconds: seconds);
   }
 
   Map<String, dynamic>? _extractRegionalProviders(

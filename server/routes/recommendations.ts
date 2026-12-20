@@ -10,6 +10,7 @@ import { authMiddleware, type AuthedRequest } from "../auth";
 import { cleanupCachedImage } from "../imageCache";
 import { storeFetchedDetails } from "../services/fetchedTitles";
 import { fetchTitleDetailsWithProviders } from "../services/tmdb";
+import { parseTitleDetails } from "../titleDetails";
 import type { RecommendationRow, ShowRow } from "../db/types";
 import { recordServerSyncOperation } from "../services/syncLog";
 import { recommendersOf, recordRecommender } from "../services/recommenders";
@@ -20,6 +21,10 @@ import { RECOMMENDATION_SELECT, SHOW_SELECT, withoutTitleFields } from "../title
 import { readMediaType } from "../../src/lib/titleIdentity";
 
 const router = apiRouter();
+
+// How long accepting waits for TMDB. Shorter than the web app waits for an
+// answer (`fetchWithAuth` in src/lib/api.ts).
+const ACCEPT_TMDB_WAIT_MS = 3000;
 
 router.get("/api/recommendations", authMiddleware, (req: AuthedRequest, res) => {
   res.json(listRecommendations(req.profileId));
@@ -136,8 +141,14 @@ router.post("/api/recommendations/:id/accept", authMiddleware, async (req: Authe
   const service = rec.mediaType === "movie" || !requestedService ? null : requestedService;
 
   // Fresh details come with a show's episode dates, which a recommendation's
-  // lack; those it has are the fallback when TMDB can't be reached.
-  const fresh = rec.tmdbId ? await fetchTitleDetailsWithProviders(rec.mediaType, rec.tmdbId) : null;
+  // lack; those it has are the fallback when TMDB can't be reached in time,
+  // and the next refresh then fetches the dates.
+  const fresh = rec.tmdbId
+    ? await Promise.race([
+        fetchTitleDetailsWithProviders(rec.mediaType, rec.tmdbId, parseTitleDetails(rec.tmdbData)),
+        new Promise<null>((resolve) => setTimeout(resolve, ACCEPT_TMDB_WAIT_MS, null)),
+      ])
+    : null;
   if (alreadyMade()) return res.json({ success: true, showId: newShowId });
   if (fresh && rec.tmdbId) storeFetchedDetails(rec.mediaType, rec.tmdbId, fresh);
 

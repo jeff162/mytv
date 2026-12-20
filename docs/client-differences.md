@@ -15,8 +15,8 @@ The Flutter app keeps its own database and works offline; the web app needs the 
 ([architecture.md](architecture.md#local-first-sync-model)). So where the web turns a page or action off
 while the server cannot be reached, Flutter does the work on the device and syncs it later:
 
-- Add Title searches TMDB directly, and Update Progress and Add Title take seasons and episodes from the
-  stored TMDB data, where the web asks TMDB each time.
+- Add Title searches TMDB directly, and it and Update Progress also fetch directly the episodes of a
+  season stored without them.
 - Friends share codes are built on the device.
 - Profile and Shows-Only backups, Merge & Update, Import as Recommendations, and Replace and Delete All
   My Data for a profile only on the device, run on the device.

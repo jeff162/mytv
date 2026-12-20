@@ -16,7 +16,6 @@ import {
   airedSpecials,
   cn,
   getProgressRecord,
-  hasAiredByDate,
   getProgressOpening,
   hasAiredSeasonData,
   getLatestEpisodeFromData,
@@ -39,8 +38,9 @@ import ServicePicker from "./ServicePicker";
 //   newly aired season or an episode set back to Not watched; with nothing up
 //   next, at the position. A show with no seasons known has no episode list,
 //   so its position is typed.
-// - TMDB's seasons and episodes are used when they can be had, and otherwise
-//   the stored ones, which for some seasons are only a count.
+// - The seasons and episodes are the stored ones. A season stored as only a
+//   count has its episodes fetched when it is listed, and is listed by the
+//   count when they can't be had.
 // - The unwatched specials that have aired are counted from the stored ones,
 //   whatever season is open, so the count, the line that opens Specials and
 //   Skip all agree. Skip all is a choice like the others; one not yet aired
@@ -77,7 +77,7 @@ export default function UpdateProgressModal({
   // The page holds the show as it was when the dialog opened.
   const current = shows.find((s) => s.id === show.id) ?? show;
   const data = useMemo(() => parseTmdbData(show.tmdbData), [show.tmdbData]);
-  const storedSeasons = useMemo<Season[]>(
+  const seasons = useMemo<Season[]>(
     () =>
       (data?.seasons ?? []).flatMap((s) =>
         s.season_number === undefined
@@ -98,18 +98,16 @@ export default function UpdateProgressModal({
   // a card's line naming them.
   const opening = useMemo(() => getProgressOpening(show), [show]);
   const [season, setSeason] = useState(() => {
-    const listed = (n: number) => storedSeasons.some((s) => s.seasonNumber === n);
+    const listed = (n: number) => seasons.some((s) => s.seasonNumber === n);
     if (atSpecials && listed(0)) return 0;
     return listed(opening.season) ? opening.season : (show.currentSeason ?? 1);
   });
   const [choices, setChoices] = useState<EpisodeChoice[]>([]);
   const [service, setService] = useState(show.service ?? "");
-  const [fetchedSeasons, setFetchedSeasons] = useState<Season[]>([]);
   const [fetchedEpisodes, setFetchedEpisodes] = useState<Episodes>([]);
   const [loadingEpisodes, setLoadingEpisodes] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  const seasons = fetchedSeasons.length > 0 ? fetchedSeasons : storedSeasons;
   const draft = applyChoices(current, choices);
   const caughtUp =
     choices.some(({ kind }) => kind === "caught-up") && choices.at(-1)?.kind !== "not-watched";
@@ -144,29 +142,14 @@ export default function UpdateProgressModal({
     );
   };
 
+  const storedEpisodes = useMemo(() => storedSeasonEpisodes(data, season), [data, season]);
+  const fetchesEpisodes = isOpen && !!show.tmdbId && seasons.length > 0 && !storedEpisodes;
   useEffect(() => {
-    if (!isOpen || !show.tmdbId) return;
-    let closed = false;
-    const fetchShowDetails = async () => {
-      try {
-        const result = await api.getShowDetails(show.tmdbId!);
-        if (!closed) setFetchedSeasons((result.seasons as Season[]) || []);
-      } catch (error) {
-        console.error("Failed to fetch show details", error);
-      }
-    };
-    fetchShowDetails();
-    return () => {
-      closed = true;
-    };
-  }, [isOpen, show.tmdbId]);
-
-  useEffect(() => {
-    if (!isOpen || !show.tmdbId) return;
+    setFetchedEpisodes([]);
+    setLoadingEpisodes(fetchesEpisodes);
+    if (!fetchesEpisodes) return;
     let replaced = false;
     const fetchEpisodes = async () => {
-      setLoadingEpisodes(true);
-      setFetchedEpisodes([]);
       try {
         const details = await api.getSeasonDetails(show.tmdbId!, season);
         if (!replaced) setFetchedEpisodes(details.episodes || []);
@@ -180,34 +163,25 @@ export default function UpdateProgressModal({
     return () => {
       replaced = true;
     };
-  }, [isOpen, show.tmdbId, season]);
+  }, [fetchesEpisodes, show.tmdbId, season]);
 
   const episodes = useMemo<Episodes>(() => {
+    if (storedEpisodes) return storedEpisodes;
     if (fetchedEpisodes.length > 0) return fetchedEpisodes;
     if (loadingEpisodes) return [];
     const count = seasons.find((s) => s.seasonNumber === season)?.episodeCount ?? 0;
-    return (
-      storedSeasonEpisodes(data, season) ??
-      Array.from({ length: count }, (_, index) => ({
-        episodeNumber: index + 1,
-        name: `Episode ${index + 1}`,
-        airDate: null,
-      }))
-    );
-  }, [fetchedEpisodes, loadingEpisodes, data, seasons, season]);
+    return Array.from({ length: count }, (_, index) => ({
+      episodeNumber: index + 1,
+      name: `Episode ${index + 1}`,
+      airDate: null,
+    }));
+  }, [storedEpisodes, fetchedEpisodes, loadingEpisodes, seasons, season]);
 
   const markCaughtUp = () => {
     const latest = getLatestEpisodeFromData(show.tmdbData);
-    const lastAired = seasons
-      .filter((s) => s.seasonNumber > 0 && (!s.airDate || hasAiredByDate(s.airDate)))
-      .at(-1);
     let position = { season: draft.currentSeason, episode: draft.currentEpisode };
-    if (latest) {
-      // A position is never in the specials.
-      if (latest.season > 0) position = latest;
-    } else if (!show.tmdbData && lastAired) {
-      position = { season: lastAired.seasonNumber, episode: lastAired.episodeCount || 0 };
-    }
+    // A position is never in the specials.
+    if (latest && latest.season > 0) position = latest;
     choose({ kind: "caught-up", ...position });
     setSeason(position.season);
   };

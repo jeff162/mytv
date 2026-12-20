@@ -723,6 +723,35 @@ class LocalDatabase {
     ];
   }
 
+  /// A profile's rows for a title.
+  Future<List<TitleUse>> getTitleUses(
+    MediaType mediaType,
+    int tmdbId, {
+    required String profileId,
+  }) async {
+    final db = await _requireDb();
+    const where = 'profileId = ? AND mediaType = ? AND tmdbId = ?';
+    final key = [profileId, mediaType.name, tmdbId];
+    final shows = await db.query(
+      'shows',
+      columns: ['status', 'isArchived'],
+      where: where,
+      whereArgs: key,
+    );
+    final recommended = await db.query(
+      'recommendations',
+      columns: ['id'],
+      where: where,
+      whereArgs: key,
+      limit: 1,
+    );
+    return [
+      for (final row in shows)
+        (status: row['status'] as String?, isArchived: row['isArchived'] == 1),
+      for (final _ in recommended) null,
+    ];
+  }
+
   /// The season each profile with the show is on, since the stored episode
   /// dates serve them all. Null when the title is only recommended.
   Future<List<int>?> getViewerSeasons(MediaType mediaType, int tmdbId) async {

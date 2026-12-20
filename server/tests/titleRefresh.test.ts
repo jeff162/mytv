@@ -20,29 +20,39 @@ const { TmdbFailure } = await import("../services/tmdb");
 const HOUR = 60 * 60 * 1000;
 const realFetch = globalThis.fetch;
 
-// The TMDB paths asked for, and what TMDB answers to each: a status, or the
-// seasons of a title found.
+// The TMDB paths asked for, the seasons appended to them, and what TMDB
+// answers to each path: a status, or a title found with those seasons.
 let asked: string[] = [];
+let askedSeasons: number[] = [];
+let retryAfter: string | null = null;
 let answer: (path: string) => number | "offline";
 let beforeAnswer: () => Promise<void> | void;
 
 globalThis.fetch = (async (input: string | URL | Request) => {
-  const { pathname } = new URL(String(input));
+  const { pathname, searchParams } = new URL(String(input));
   const tmdbPath = pathname.replace("/3/", "/");
   asked.push(tmdbPath);
   await beforeAnswer();
   const status = answer(tmdbPath);
   if (status === "offline") throw new TypeError("fetch failed");
-  if (status !== 200) return new Response("{}", { status });
-  const season = tmdbPath.match(/\/season\/(\d+)$/)?.[1];
-  if (season) {
-    return Response.json({ season_number: Number(season), episodes: [{ episode_number: 1 }] });
+  if (status !== 200) {
+    return new Response("{}", {
+      status,
+      headers: retryAfter === null ? {} : { "retry-after": retryAfter },
+    });
   }
+  const seasons = [
+    ...(searchParams.get("append_to_response") ?? "").matchAll(/season\/(\d+)/g),
+  ].map((match) => Number(match[1]));
+  askedSeasons.push(...seasons);
   const id = Number(tmdbPath.split("/")[2]);
   return Response.json({
     id,
     name: `Title ${id}`,
     title: `Title ${id}`,
+    ...Object.fromEntries(
+      seasons.map((n) => [`season/${n}`, { episodes: [{ episode_number: 1 }] }]),
+    ),
     ...(tmdbPath.startsWith("/tv/")
       ? { seasons: [1, 2, 3, 4, 5, 6].map((n) => ({ season_number: n, episode_count: 1 })) }
       : {}),
@@ -58,6 +68,8 @@ test.after(() => {
 test.beforeEach(() => {
   db.exec("DELETE FROM shows; DELETE FROM recommendations;");
   asked = [];
+  askedSeasons = [];
+  retryAfter = null;
   answer = () => 200;
   beforeAnswer = () => {};
 });
@@ -114,9 +126,8 @@ test("a show gets the episodes of the season each profile is on, and the next", 
   addTitle(1, { mediaType: "tv", season: 1 });
   addTitle(1, { mediaType: "tv", season: 4, profileId: "b" });
   await refreshTitles("a");
-  for (const season of [1, 2, 4, 5])
-    assert.ok(asked.includes(`/tv/1/season/${season}`), `${season}`);
-  asks();
+  assert.deepEqual(asks(), ["/tv/1"]);
+  for (const season of [1, 2, 4, 5]) assert.ok(askedSeasons.includes(season), `${season}`);
 
   // A profile that has moved on to a season without them has it fetched again,
   // though the details are not old.
@@ -192,4 +203,53 @@ test("Settings' Refresh does not wait after a failure, and its success ends the 
   assert.equal(await refreshTitles("a", { all: true }), 1);
   addTitle(2);
   assert.equal(await refreshTitles("a"), 1);
+});
+
+test("a short rate limit is waited out once, and a long one stops the refresh for as long", async (t) => {
+  let now = performance.now();
+  t.mock.method(performance, "now", () => now);
+  addTitle(1);
+  retryAfter = "0";
+  let refusals = 1;
+  answer = () => (refusals-- > 0 ? 429 : 200);
+  assert.equal(await refreshTitles("a"), 1);
+  assert.deepEqual(asks(), ["/movie/1", "/movie/1"]);
+
+  addTitle(2);
+  refusals = 2;
+  await assert.rejects(refreshTitles("a"), TmdbFailure);
+  assert.deepEqual(asks(), ["/movie/2", "/movie/2"]);
+
+  now += RETRY_AFTER_FAILURE_MS;
+  refusals = 1;
+  retryAfter = String((2 * RETRY_AFTER_FAILURE_MS) / 1000);
+  await assert.rejects(refreshTitles("a"), TmdbFailure);
+  assert.deepEqual(asks(), ["/movie/2"]);
+  now += RETRY_AFTER_FAILURE_MS;
+  await assert.rejects(refreshTitles("a"), TmdbFailure);
+  assert.deepEqual(asks(), []);
+  now += RETRY_AFTER_FAILURE_MS;
+  assert.equal(await refreshTitles("a"), 1);
+});
+
+test("a title refreshed weekly waits for a week, as the profile that opens the app uses it", async () => {
+  addTitle(1, { ageHours: 48, mediaType: "tv" });
+  addTitle(1, { mediaType: "tv", profileId: "b" });
+  db.exec("UPDATE shows SET isArchived = 1, status = 'archived' WHERE profileId = 'a'");
+  assert.equal(await refreshTitles("a"), 0);
+  assert.equal(await refreshTitles("a", { all: true }), 1, "Refresh covers it");
+
+  const age = (hours: number) =>
+    db.prepare("UPDATE titles SET fetchedAt = ?").run(Date.now() - hours * HOUR);
+  age(48);
+  assert.equal(await refreshTitles("a"), 0);
+  assert.equal(await refreshTitles("b"), 1, "another profile still follows it");
+  age(7 * 24);
+  assert.equal(await refreshTitles("a"), 1);
+
+  db.exec(
+    "UPDATE shows SET isArchived = 0, status = 'watching'; UPDATE titles SET tmdbData = json_set(tmdbData, '$.status', 'Ended')",
+  );
+  age(48);
+  assert.equal(await refreshTitles("a"), 0, "an ended show");
 });

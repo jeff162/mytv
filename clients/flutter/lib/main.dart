@@ -1907,7 +1907,11 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     }
     try {
       return await _tmdbService
-          .fetchTitleBundle(ShowPayloadHelper.mediaTypeOf(raw), tmdbId)
+          .fetchTitleBundle(
+            ShowPayloadHelper.mediaTypeOf(raw),
+            tmdbId,
+            stored: ShowPayloadHelper.extractTmdbData(raw),
+          )
           .timeout(_acceptTmdbWait);
     } catch (_) {
       return null;

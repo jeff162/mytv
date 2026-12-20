@@ -3,12 +3,16 @@ import test from "node:test";
 
 import fixture from "../../test/fixtures/title-freshness.json";
 import {
+  hasEnded,
   isNewerCopy,
   isOutOfDate,
+  isRefreshedWeekly,
   JUST_FETCHED_MS,
   MAX_TITLE_AGE_MS,
   type TitleCopy,
+  type TitleUse,
 } from "../titleFreshness";
+import type { MediaType } from "../../src/lib/titleIdentity";
 
 // clients/flutter/test/title_freshness_test.dart reads the same cases.
 
@@ -36,5 +40,14 @@ for (const { name, title, due, dueForAll } of fixture.outOfDate) {
       isOutOfDate(copy({ ...rest, fetchedAt }), { watchRegion: "US", maxAge, now });
     assert.equal(isDue(MAX_TITLE_AGE_MS), due);
     assert.equal(isDue(JUST_FETCHED_MS), dueForAll);
+  });
+}
+
+for (const { name, mediaType, uses, details, weekly } of fixture.refreshedWeekly) {
+  test(`which titles are refreshed weekly: ${name}`, () => {
+    assert.equal(
+      isRefreshedWeekly(mediaType as MediaType, uses as TitleUse[], hasEnded(details)),
+      weekly,
+    );
   });
 }

@@ -18,6 +18,11 @@ import { TMDB_IMAGE_BASE } from "../../src/lib/posterUrl";
 
 export { TMDB_IMAGE_BASE };
 export const TMDB_BASE = "https://api.themoviedb.org/3";
+/** How long TMDB may take over one request. */
+export const TMDB_REQUEST_TIMEOUT_MS = 8000;
+// The most `append_to_response` takes; TMDB refuses the whole request, with
+// a 400, when it names more.
+const MAX_APPENDED = 20;
 
 export function tmdbApiKey(): string | undefined {
   return process.env.TMDB_API_KEY;
@@ -54,11 +59,15 @@ async function fetchTmdb<T = any>(pathAndQuery: string): Promise<T | null> {
   }
 }
 
-/** TMDB did not answer a request; [status] is its HTTP status when it refused. */
+/**
+ * TMDB did not answer a request. [status] is its HTTP status when it refused,
+ * and [retryAfterMs] how long it asked to be left alone, when it said.
+ */
 export class TmdbFailure extends Error {
   constructor(
     message: string,
     readonly status?: number,
+    readonly retryAfterMs?: number,
   ) {
     super(message);
     this.name = "TmdbFailure";
@@ -71,9 +80,23 @@ async function requestTmdb<T = any>(pathAndQuery: string): Promise<T | null> {
   const separator = pathAndQuery.includes("?") ? "&" : "?";
   const res = await fetch(
     `${TMDB_BASE}${pathAndQuery}${separator}api_key=${encodeURIComponent(key)}`,
+    { signal: AbortSignal.timeout(TMDB_REQUEST_TIMEOUT_MS) },
   );
-  if (!res.ok) throw new TmdbFailure(`TMDB answered ${res.status}`, res.status);
+  if (!res.ok) {
+    throw new TmdbFailure(
+      `TMDB answered ${res.status}`,
+      res.status,
+      readRetryAfter(res.headers.get("retry-after")),
+    );
+  }
   return (await res.json()) as T;
+}
+
+// A `Retry-After` header is a number of seconds or a date.
+function readRetryAfter(value: string | null): number | undefined {
+  if (!value) return undefined;
+  const ms = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - Date.now();
+  return Number.isFinite(ms) ? Math.max(ms, 0) : undefined;
 }
 
 // For a refresh of many titles. Null when TMDB answered about this one
@@ -94,59 +117,84 @@ async function stopWhenFailing<T = any>(pathAndQuery: string): Promise<T | null>
 
 type TmdbRequest = typeof fetchTmdb;
 
-// Just the `/tv/:id` response, one request, without providers or the
-// per-season episode dates `fetchShowDetailsWithProviders` adds. Enough
-// for Update Progress's season list.
-export async function fetchBasicShowDetails(tmdbId: number): Promise<any | null> {
-  return fetchTmdb(`/tv/${tmdbId}?language=en-US`);
-}
-
-async function enrichShowDetailsWithEpisodeDates(
-  details: any | null,
+// A show's details with the providers, and with the episodes of the seasons
+// its viewers need. TMDB's details give a season only an episode count, so
+// the seasons are appended to the same request.
+// - Which seasons are needed depends on the details, so they are picked from
+//   the [stored] ones, with the season after the last known in case it was
+//   announced since. A season that does not exist is left out of the answer.
+// - The answer is checked with the same rule, and seasons it calls for that
+//   were not asked for take one more request. A show with nothing stored,
+//   one being added, always takes it.
+async function requestShowDetails(
+  tmdbId: number | string,
   currentSeasons: number[],
+  stored: any | null,
   request: TmdbRequest,
 ): Promise<any | null> {
-  if (!details || !Array.isArray(details.seasons)) return details;
+  const asked = [
+    ...new Set([...episodeDateSeasonTargets(stored, currentSeasons), ...seasonAfterLast(stored)]),
+  ].slice(0, MAX_APPENDED - 1);
+  const response = await request(showPath(tmdbId, ["watch/providers", ...asked.map(seasonKey)]));
+  if (!response) return null;
 
-  const seasonNumbers = episodeDateSeasonTargets(details, currentSeasons);
-  if (seasonNumbers.length === 0) return details;
-
-  const seasonDetails = await Promise.all(
-    seasonNumbers.map(async (seasonNumber) => ({
-      seasonNumber,
-      details: await fetchSeasonDetails(details.id, seasonNumber, request),
-    })),
-  );
-  const episodesBySeason = new Map<number, any[]>();
-  for (const entry of seasonDetails) {
-    if (Array.isArray(entry.details?.episodes)) {
-      episodesBySeason.set(entry.seasonNumber, entry.details.episodes);
+  const details: any = {};
+  const episodes = new Map<number, any[]>();
+  const readEpisodes = (answer: any, seasons: number[]) => {
+    for (const season of seasons) {
+      const list = answer?.[seasonKey(season)]?.episodes;
+      if (Array.isArray(list)) episodes.set(season, list.map(storedEpisode));
     }
+  };
+  for (const [key, value] of Object.entries(response)) {
+    if (!key.startsWith("season/")) details[key] = value;
   }
-  if (episodesBySeason.size === 0) return details;
+  readEpisodes(response, asked);
+  if (!Array.isArray(details.seasons)) return details;
+
+  const listed = new Set(details.seasons.map((season: any) => season?.season_number));
+  const missing = episodeDateSeasonTargets(details, currentSeasons).filter(
+    (season) => listed.has(season) && !asked.includes(season),
+  );
+  for (let i = 0; i < missing.length; i += MAX_APPENDED) {
+    const seasons = missing.slice(i, i + MAX_APPENDED);
+    readEpisodes(await request(showPath(tmdbId, seasons.map(seasonKey))), seasons);
+  }
 
   return {
     ...details,
-    seasons: details.seasons.map((season: any) => {
-      const episodes = episodesBySeason.get(season.season_number);
-      if (!episodes) return season;
-      return {
-        ...season,
-        episodes: episodes.map((episode: any) => ({
-          id: episode.id,
-          episode_number: episode.episode_number,
-          name: episode.name,
-          air_date: episode.air_date ?? null,
-        })),
-      };
-    }),
+    seasons: details.seasons.map((season: any) =>
+      episodes.has(season?.season_number)
+        ? { ...season, episodes: episodes.get(season.season_number) }
+        : season,
+    ),
   };
+}
+
+const seasonKey = (season: number) => `season/${season}`;
+
+const showPath = (tmdbId: number | string, appended: string[]) =>
+  `/tv/${tmdbId}?language=en-US&append_to_response=${appended.join(",")}`;
+
+// Without the cast and crew, which are most of a season's answer.
+const storedEpisode = (episode: any) => ({
+  id: episode.id,
+  episode_number: episode.episode_number,
+  name: episode.name,
+  air_date: episode.air_date ?? null,
+});
+
+function seasonAfterLast(details: any | null): number[] {
+  const numbers = (Array.isArray(details?.seasons) ? details.seasons : [])
+    .map((season: any) => season?.season_number)
+    .filter((number: unknown) => typeof number === "number");
+  return numbers.length > 0 ? [Math.max(...numbers) + 1] : [];
 }
 
 // The seasons a show's details carry episode dates for: the one each viewer is
 // on and the next, then those airing around now. [currentSeasons] are the
 // viewers', each profile that has the show being one.
-function episodeDateSeasonTargets(details: any, currentSeasons: number[]): number[] {
+function episodeDateSeasonTargets(details: any | null, currentSeasons: number[]): number[] {
   const targets = new Set<number>();
   const add = (value: unknown) => {
     const number = typeof value === "number" ? value : Number(value);
@@ -157,11 +205,10 @@ function episodeDateSeasonTargets(details: any, currentSeasons: number[]): numbe
     add(season);
     add(season + 1);
   }
-  const most = 2 * Math.max(currentSeasons.length, 1) + 2;
-  add(details.last_episode_to_air?.season_number);
-  add(details.next_episode_to_air?.season_number);
+  add(details?.last_episode_to_air?.season_number);
+  add(details?.next_episode_to_air?.season_number);
 
-  const seasons = Array.isArray(details.seasons) ? details.seasons : [];
+  const seasons = Array.isArray(details?.seasons) ? details.seasons : [];
   const now = Date.now();
   const regularSeasons = seasons
     .map((season: any) => ({
@@ -179,10 +226,9 @@ function episodeDateSeasonTargets(details: any, currentSeasons: number[]): numbe
   add(upcomingSeasons[0]?.seasonNumber);
 
   // Specials have a timeline of their own, so which have aired, and which is
-  // newest, needs all their dates (src/lib/utils.ts). One more request, which
-  // takes no regular season's place.
+  // newest, needs all their dates (src/lib/utils.ts).
   const hasSpecials = seasons.some((season: any) => season.season_number === 0);
-  return [...[...targets].slice(0, most), ...(hasSpecials ? [0] : [])];
+  return [...targets, ...(hasSpecials ? [0] : [])];
 }
 
 /**
@@ -229,35 +275,31 @@ export function getSuggestedService(
   return null;
 }
 
+/** [stored] are the details held already, if any (requestShowDetails). */
 export async function fetchShowDetailsWithProviders(
   tmdbId: number | string,
   region = tmdbWatchRegion(),
   currentSeasons: number[] = [],
+  stored: any | null = null,
   request: TmdbRequest = fetchTmdb,
 ): Promise<any | null> {
-  // Providers come appended to the details: one request, not two.
-  const response = await request(`/tv/${tmdbId}?language=en-US&append_to_response=watch/providers`);
+  const response = await requestShowDetails(tmdbId, currentSeasons, stored, request);
   if (!response) return null;
   const { "watch/providers": watchProviders, ...details } = response;
-  const enrichedDetails = await enrichShowDetailsWithEpisodeDates(details, currentSeasons, request);
 
   const regionalProviders = watchProviders?.results?.[region] ?? null;
-  const service = getSuggestedService(enrichedDetails, watchProviders, region);
+  const service = getSuggestedService(details, watchProviders, region);
 
   return {
-    ...enrichedDetails,
+    ...details,
     service,
     watch_region: region,
     watch_providers: regionalProviders,
   };
 }
 
-export async function fetchSeasonDetails(
-  tmdbId: number,
-  season: number,
-  request: TmdbRequest = fetchTmdb,
-): Promise<any | null> {
-  return request(`/tv/${tmdbId}/season/${season}?language=en-US`);
+export async function fetchSeasonDetails(tmdbId: number, season: number): Promise<any | null> {
+  return fetchTmdb(`/tv/${tmdbId}/season/${season}?language=en-US`);
 }
 
 // TV and movies in one list, as TMDB ranks them. `/search/multi` also
@@ -341,30 +383,34 @@ function withRegionalReleaseDates(details: any, region: string): any {
   };
 }
 
-// A title's details with providers, as a show stores them.
+// A title's details with providers, as a show stores them. [stored] are the
+// details held already, if any.
 export function fetchTitleDetailsWithProviders(
   mediaType: MediaType,
   tmdbId: number | string,
+  stored: any | null = null,
 ): Promise<any | null> {
   return mediaType === "movie"
     ? fetchMovieDetailsWithProviders(tmdbId)
-    : fetchShowDetailsWithProviders(tmdbId);
+    : fetchShowDetailsWithProviders(tmdbId, undefined, [], stored);
 }
 
 /**
  * A title's details for a refresh, which stops when this throws
  * (`stopWhenFailing`). Null when TMDB does not know the title.
  * [currentSeasons] are its viewers' positions, or null when it is only
- * recommended, whose cards show no episodes.
+ * recommended, whose cards show no episodes. [stored] are the details held
+ * already, if any.
  */
 export function fetchTitleForRefresh(
   mediaType: MediaType,
   tmdbId: number,
   currentSeasons: number[] | null,
+  stored: any | null,
 ): Promise<any | null> {
   return mediaType === "movie" || currentSeasons === null
     ? fetchRecommendationDetails(mediaType, tmdbId, undefined, stopWhenFailing)
-    : fetchShowDetailsWithProviders(tmdbId, undefined, currentSeasons, stopWhenFailing);
+    : fetchShowDetailsWithProviders(tmdbId, undefined, currentSeasons, stored, stopWhenFailing);
 }
 
 // A title's details in one request, as a recommendation stores them: a

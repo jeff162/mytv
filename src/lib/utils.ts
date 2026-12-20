@@ -766,7 +766,7 @@ export type LibraryBadgeStatus = "new" | Show["status"];
 // episode was watched; any other status was stopped partway. Decided from
 // the stored status, not from episodes, so it does not change as new ones
 // air.
-export function isCompletedArchive(show: Pick<Show, "status">): boolean {
+export function isCompletedArchive(show: { status: string }): boolean {
   return show.status === "completed";
 }
 
