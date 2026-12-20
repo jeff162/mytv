@@ -55,7 +55,7 @@ let pendingWindowState: {
   detailUrl?: string | null;
 } = {
   heading: "MyTV starting...",
-  dataFolder: "Loading data directory...",
+  dataFolder: "Loading data folder...",
   detailLabel: "Accessible from:",
   detailUrl: null,
 };
@@ -233,8 +233,9 @@ function createWindow() {
     title: "MyTV Server",
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     webPreferences: {
-      nodeIntegration: true,
-      contextIsolation: false,
+      // Electron's defaults keep the page sandboxed, with no Node; this is all it can call. The
+      // path resolves in dev and in a packaged app, as the icon's does.
+      preload: path.join(__dirname, "..", "electron", "preload.cjs"),
     },
     resizable: true,
     autoHideMenuBar: true,
@@ -258,7 +259,7 @@ function createWindow() {
 
   const logContextMenu = Menu.buildFromTemplate([{ role: "copy" }, { role: "selectAll" }]);
 
-  // The window runs with Node available, so it shows only the page built here. Anything else it
+  // Whatever the window shows can call the preload, so it shows only the page built here. Anything else it
   // would open (a file dropped on it, a link) is refused; links meant for the browser go through
   // `open-external-url`.
   mainWindow.webContents.on("will-navigate", (event) => event.preventDefault());
@@ -283,8 +284,6 @@ function createWindow() {
       <html style="background: #09090b; color: #fafafa; font-family: system-ui, sans-serif; height: 100%; margin: 0;">
         <body style="margin: 0; height: 100vh; display: flex; flex-direction: column; overflow: hidden;">
         <script>
-          const { ipcRenderer } = require('electron');
-
           // Only one of the Settings panel and the debug log is open at a time; they share the space
           // below the buttons with the QR code.
           function togglePanel(name) {
@@ -310,7 +309,7 @@ function createWindow() {
             document.getElementById('certificate-changed').style.display = deviceSetup?.changed ? 'block' : 'none';
           }
           async function refreshDeviceSetup() {
-            deviceSetup = await ipcRenderer.invoke('device-setup');
+            deviceSetup = await mytv.deviceSetup();
             if (deviceSetup?.address) {
               // The SVG is drawn in the main process from the address alone.
               document.getElementById('device-setup-code').innerHTML = deviceSetup.svg;
@@ -324,7 +323,7 @@ function createWindow() {
             const button = document.getElementById('certificate-changed-acknowledge');
             const error = document.getElementById('certificate-changed-error');
             button.disabled = true;
-            error.textContent = await ipcRenderer.invoke('acknowledge-certificate', deviceSetup?.sha256);
+            error.textContent = await mytv.acknowledgeCertificate(deviceSetup?.sha256);
             button.disabled = false;
             await refreshDeviceSetup();
           }
@@ -365,7 +364,7 @@ function createWindow() {
             const line = document.querySelector('[data-test="TMDB_API_KEY"]');
             line.style.color = '#a1a1aa';
             line.textContent = 'Checking with TMDB...';
-            const outcome = await ipcRenderer.invoke('tmdb-test-key', input.value.trim());
+            const outcome = await mytv.testTmdbKey(input.value.trim());
             line.style.color = TEST_COLORS[outcome.result];
             line.textContent = outcome.message;
           }
@@ -442,7 +441,7 @@ function createWindow() {
                 link.style.cssText = 'display: inline-block; font-size: 12px; color: #93c5fd; margin-top: 4px;';
                 link.onclick = (event) => {
                   event.preventDefault();
-                  ipcRenderer.send('open-external-url', setting.link.url);
+                  mytv.openExternalUrl(setting.link.url);
                 };
                 row.append(link);
               }
@@ -467,7 +466,7 @@ function createWindow() {
             }
             for (const el of document.querySelectorAll('[data-error]')) el.textContent = '';
             const status = document.getElementById('settings-status');
-            const result = await ipcRenderer.invoke('settings-save', updates);
+            const result = await mytv.saveSettings(updates);
             if (result.errors) {
               const keys = Object.keys(result.errors);
               for (const [key, message] of Object.entries(result.errors)) {
@@ -495,7 +494,7 @@ function createWindow() {
             const dataFolder = document.getElementById('data-folder');
             const detailLabel = document.getElementById('detail-label');
             const detailLink = document.getElementById('detail-link');
-            ipcRenderer.on('startup-log', (_event, payload) => {
+            mytv.onStartupLog((payload) => {
               if (!logRoot || !payload) return;
               const el = document.createElement('div');
               el.textContent = '[' + payload.type + '] ' + payload.message;
@@ -503,7 +502,7 @@ function createWindow() {
               logRoot.appendChild(el);
               logRoot.scrollTop = logRoot.scrollHeight;
             });
-            ipcRenderer.on('startup-state', (_event, payload) => {
+            mytv.onStartupState((payload) => {
               if (!payload) return;
               if (heading && payload.heading) heading.textContent = payload.heading;
               if (dataFolder && payload.dataFolder) dataFolder.textContent = payload.dataFolder;
@@ -512,7 +511,7 @@ function createWindow() {
                 if (payload.detailUrl) {
                   detailLink.style.display = 'inline';
                   detailLink.textContent = payload.detailUrl;
-                  detailLink.onclick = () => ipcRenderer.send('open-external-url', payload.detailUrl);
+                  detailLink.onclick = () => mytv.openExternalUrl(payload.detailUrl);
                 } else {
                   detailLink.style.display = 'inline';
                   detailLink.textContent = 'Starting server...';
@@ -521,7 +520,7 @@ function createWindow() {
               }
               if (payload.detailUrl) refreshDeviceSetup();
             });
-            const state = await ipcRenderer.invoke('settings-load');
+            const state = await mytv.loadSettings();
             renderSettings(state);
             // A first run with no TMDB key opens Settings, since search does not work until it is set.
             if (!state.values.TMDB_API_KEY && !state.locked.includes('TMDB_API_KEY')) togglePanel('settings');
@@ -529,7 +528,7 @@ function createWindow() {
         </script>
         <div style="padding: 28px 20px 16px; text-align: center; flex: 0 0 auto; user-select: none; display: flex; flex-direction: column; justify-content: center; align-items: center;">
           <h2 id="heading" style="margin: 0 0 12px 0; font-size: 24px; font-weight: 600;">MyTV starting...</h2>
-          <p style="margin: 0 0 10px 0; font-size: 14px; color: #a1a1aa; line-height: 1.45;">Data folder:<br/><span id="data-folder" style="color: #fafafa;">Loading data directory...</span></p>
+          <p style="margin: 0 0 10px 0; font-size: 14px; color: #a1a1aa; line-height: 1.45;">Data folder:<br/><a id="data-folder" href="#" onclick="mytv.openDataDir(); return false;" title="Open data folder" style="color: #93c5fd; text-decoration: underline; cursor: pointer; overflow-wrap: anywhere;">Loading data folder...</a></p>
           <p style="margin: 0 0 14px 0; font-size: 14px; color: #a1a1aa; line-height: 1.45;"><span id="detail-label">Accessible from:</span><br/><a id="detail-link" href="#" style="color: #93c5fd; text-decoration: underline; cursor: pointer;">Starting server...</a></p>
           <div id="certificate-changed" role="alert" style="display: none; margin: 0 0 16px 0; padding: 12px 14px; max-width: 560px; text-align: left; font-size: 12px; line-height: 1.45; color: #fde68a; background: #2a1d05; border: 1px solid #92400e; border-radius: 6px; user-select: text;">
             <div style="font-size: 13px; font-weight: 600; color: #fef3c7; margin-bottom: 4px;">${escapeHtml(messages.certificateChangedTitle)}</div>
@@ -539,7 +538,6 @@ function createWindow() {
           </div>
           <p id="tmdb-missing" style="display: none; margin: 0 0 14px 0; font-size: 13px; color: #fbbf24;">Add TMDB key to enable searching for shows and movies.</p>
           <div style="display: flex; gap: 10px;">
-            <button onclick="require('electron').ipcRenderer.send('open-data-dir')" style="${BUTTON_STYLE}">Open Data Directory</button>
             <button id="settings-button" onclick="togglePanel('settings')" style="${BUTTON_STYLE}">Settings</button>
             <button id="log-button" onclick="togglePanel('log')" style="${BUTTON_STYLE}">Show Debug Log</button>
           </div>
@@ -568,7 +566,7 @@ function createWindow() {
             <div id="settings-tab-advanced" style="display: none;"></div>
             <div style="display: flex; gap: 10px; align-items: center; margin-top: 16px;">
               <button id="settings-save" onclick="saveSettings()" style="${PRIMARY_BUTTON_STYLE}">Save</button>
-              <button id="settings-restart" onclick="require('electron').ipcRenderer.send('restart-app')" style="${BUTTON_STYLE} display: none;">Restart MyTV</button>
+              <button id="settings-restart" onclick="mytv.restartApp()" style="${BUTTON_STYLE} display: none;">Restart MyTV</button>
               <span id="settings-status" style="font-size: 12px; color: #a1a1aa;"></span>
             </div>
             <p id="settings-path" style="margin: 14px 0 0 0; font-size: 11px; color: #71717a; word-break: break-all;"></p>

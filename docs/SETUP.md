@@ -43,7 +43,7 @@ The installed version acts like a standard application and keeps its data in `%A
 
 The installer configures the Windows Firewall for MyTV and for Caddy. Both are allowed on private networks and blocked on public ones. You can verify in **Settings → Network & internet** that your Wi-Fi or Ethernet connection is configured as a **Private network**.
 
-**Location of database and settings:** `%APPDATA%\mytv` (for example `C:\Users\<user>\AppData\Roaming\mytv`). The **Open Data Directory** button in MyTV's window opens it.
+**Location of database and settings:** `%APPDATA%\mytv` (for example `C:\Users\<user>\AppData\Roaming\mytv`). The **Data folder** link in MyTV's window opens it.
 
 **Upgrading:** run the new installer.
 
@@ -108,11 +108,11 @@ MyTV runs on Macs with Apple silicon.
 6. Click **Settings** to close the panel and the window changes to display a QR code.
 7. Continue with [Set Up Phones and Tablets](#set-up-phones-and-tablets).
 
-**Location of database and settings:** `~/Library/Application Support/mytv`. Press the **Open Data Directory** button in MyTV's window to open it in Finder.
+**Location of database and settings:** `~/Library/Application Support/mytv`. Click the **Data folder** link in MyTV's window to open it in Finder.
 
 **Upgrading:** drag the new version to Applications and replace the old one.
 
-**Uninstalling:** drag MyTV from Applications to the Trash. To remove the data, delete `~/Library/Application Support/mytv` (open it in Finder from **Open Data Directory** before deleting the app).
+**Uninstalling:** drag MyTV from Applications to the Trash. To remove the data, delete `~/Library/Application Support/mytv` (open it in Finder from the **Data folder** link before deleting the app).
 
 ## Linux Desktop (.deb)
 
@@ -130,7 +130,7 @@ The desktop app needs a desktop (virtual or physical) for its display. To run My
 4. Click **Settings** to close the panel and the window changes to display a QR code.
 5. Continue with [Set Up Phones and Tablets](#set-up-phones-and-tablets).
 
-**Location of database and settings:** `~/.config/mytv`. The **Open Data Directory** button in MyTV's window displays it in the file manager.
+**Location of database and settings:** `~/.config/mytv`. The **Data folder** link in MyTV's window displays it in the file manager.
 
 **Upgrading:** `sudo apt install ./mytv_<version>_amd64.deb` with the new file.
 

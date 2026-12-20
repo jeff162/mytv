@@ -69,13 +69,23 @@ function removePidfile(): void {
   }
 }
 
-// Graceful shutdown to clean up WAL and SHM files. Registered once
-// at module load so any process termination signal closes the
-// connection cleanly.
+// Closing the database folds the WAL file into it and removes the WAL and
+// SHM files, so `mytv.db` alone is the whole database for someone copying
+// it. Done as the process exits, because it ends in more ways than a signal:
+// the desktop app quits when its window closes, or restarts. Nothing may be
+// thrown here, or the exit handlers after this one (the one that stops Caddy)
+// would not run.
+process.on("exit", () => {
+  removePidfile();
+  try {
+    db.close();
+  } catch (error) {
+    console.error("Failed to close the database:", error);
+  }
+});
+
 const handleGracefulShutdown = () => {
   console.log("Shutting down cleanly, closing database...");
-  removePidfile();
-  db.close();
   process.exit(0);
 };
 

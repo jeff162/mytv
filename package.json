@@ -59,6 +59,7 @@
       "LICENSE",
       "dist/**/*",
       "dist-electron/**/*",
+      "electron/preload.cjs",
       "!node_modules/better-sqlite3/{deps,src,build}/**/*",
       "!node_modules/better-sqlite3/binding.gyp",
       "!node_modules/better-sqlite3/prebuilds/*.node",
