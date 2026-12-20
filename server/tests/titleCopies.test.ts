@@ -15,11 +15,12 @@ process.env.DB_NAME = path.join(tempDir, "test.db");
 const { db } = await import("../db");
 const { insertRecommendation, insertShow } = await import("../rowInserts");
 const { combineTitleCopies } = await import("../services/titleCopies");
+const { storeEpisodeMark } = await import("../services/episodeMarks");
 const { insertRecommender } = await import("../services/recommenders");
 
 const app = express();
 app.use(express.json());
-for (const name of ["shows", "recommendations", "recommenders", "sync"]) {
+for (const name of ["shows", "recommendations", "recommenders", "sync", "dataIO"]) {
   app.use((await import(`../routes/${name}`)).default);
 }
 const server = await new Promise<import("node:http").Server>((resolve) => {
@@ -38,7 +39,7 @@ test.after(async () => {
 
 test.beforeEach(() => {
   db.exec(
-    "DELETE FROM shows; DELETE FROM recommendations; DELETE FROM recommenders; DELETE FROM episode_marks; DELETE FROM sync_operations; DELETE FROM sync_tombstones; DELETE FROM sync_field_edits; DELETE FROM sync_devices; DELETE FROM sync_log_floors; DELETE FROM profiles;",
+    "DELETE FROM shows; DELETE FROM recommendations; DELETE FROM recommenders; DELETE FROM episode_marks; DELETE FROM sync_operations; DELETE FROM sync_tombstones; DELETE FROM combined_copies; DELETE FROM sync_field_edits; DELETE FROM sync_devices; DELETE FROM sync_log_floors; DELETE FROM profiles;",
   );
   db.prepare("INSERT INTO profiles (id, name) VALUES (?, 'A')").run(PROFILE);
 });
@@ -287,6 +288,70 @@ test("copies of a recommendation are combined, and accepting the removed one acc
   await request("POST", "/api/recommendations/rec-2/accept", { id: "show-1", service: null });
   assert.equal(shows()[0].comments, "Pat loved it\n\nLee too");
   assert.equal(db.prepare("SELECT COUNT(*) FROM recommendations").pluck().get(), 0);
+});
+
+test("both copies are recorded as they were, until the profile's data is deleted", async () => {
+  silo("kept", { currentEpisode: 5, comments: "Ours" });
+  silo("gone", { currentEpisode: 2, rating: 2, comments: "Theirs" });
+  for (const [id, name] of [
+    ["kept", "Pat"],
+    ["gone", "Lee"],
+  ]) {
+    insertRecommender({
+      profileId: PROFILE,
+      parentKind: "show",
+      parentId: id,
+      contactId: null,
+      name,
+    });
+    storeEpisodeMark(PROFILE, {
+      showId: id,
+      seasonNumber: 1,
+      episodeNumber: 8,
+      state: "skipped",
+      tmdbEpisodeId: null,
+      updatedAt: 1000,
+    });
+  }
+  combineTitleCopies(PROFILE);
+  combineTitleCopies(PROFILE);
+
+  const records = db.prepare("SELECT * FROM combined_copies").all() as Array<
+    Record<string, string>
+  >;
+  assert.equal(records.length, 1);
+  const [record] = records;
+  assert.deepEqual(
+    [record.profileId, record.entityType, record.removedId, record.keptId],
+    [PROFILE, "show", "gone", "kept"],
+  );
+  const held = (json: string) => {
+    const { currentEpisode, rating, comments, episodeMarks, recommenders } = JSON.parse(json);
+    return {
+      currentEpisode,
+      rating,
+      comments,
+      marks: episodeMarks.map((mark: any) => mark.id),
+      recommenders: recommenders.map((row: any) => row.name),
+    };
+  };
+  assert.deepEqual(held(record.removedCopy), {
+    currentEpisode: 2,
+    rating: 2,
+    comments: "Theirs",
+    marks: ["gone:1:8"],
+    recommenders: ["Lee"],
+  });
+  assert.deepEqual(held(record.keptCopy), {
+    currentEpisode: 5,
+    rating: null,
+    comments: "Ours",
+    marks: ["kept:1:8"],
+    recommenders: ["Pat"],
+  });
+
+  await request("DELETE", "/api/data");
+  assert.equal(db.prepare("SELECT COUNT(*) FROM combined_copies").pluck().get(), 0);
 });
 
 test("the kept copy is remembered once the log is purged, until it is deleted", async () => {

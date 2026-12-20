@@ -67,6 +67,10 @@ so TV 1234 and movie 1234 are unrelated: a TMDB id names a title only together w
     the notes and recommenders of all.
   - Combining is not refusing: a refused copy would leave its device to move its own progress, notes and
     marks to a row it may not have yet.
+  - Both rows as they were just before, with their episode marks and recommenders, are kept in
+    `combined_copies`, because the sync log is purged and the progress of the copy removed would leave no
+    trace. It is for explaining or putting right a combine by hand: no screen reads it, and it is neither
+    synced nor in backups. It goes with the profile or Delete All My Data.
   - The user isn't told, because the one show left is plain to see and easy to put right.
   - Titles entered by hand without a TMDB id are left alone, since two titles can share a name.
 - **Missing reads as TV.** Nothing before movies could hold one, so a row, sync payload, share code,

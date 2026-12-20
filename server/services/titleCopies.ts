@@ -20,6 +20,8 @@
 //   still hold edits of the removed one, made before it learned of this: they
 //   go to the kept row (`keptCopyOf`, `editsForKeptCopy`) rather than being
 //   lost or asked about as edits of a deleted show.
+// - `combined_copies` keeps both rows as they were, to explain or put right a
+//   combine by hand. Nothing in the app reads it.
 // - Titles entered by hand with no TMDB id are left alone, since two titles
 //   can share a name.
 
@@ -27,6 +29,7 @@ import { db } from "../db";
 import type { RecommendationRow, ShowRow } from "../db/types";
 import { RECOMMENDATION_SELECT, SHOW_SELECT, withoutTitleFields } from "../titles";
 import type { MediaType } from "../../src/lib/titleIdentity";
+import { listEpisodeMarks } from "./episodeMarks";
 import { fieldEditTimes, recordFieldEdits } from "./fieldEdits";
 import { showSyncPayload } from "./profileSnapshot";
 import { recommendersOf, recordRecommender } from "./recommenders";
@@ -106,6 +109,8 @@ function combine<Row extends ShowRow | RecommendationRow>(
     recordFieldEdits(profileId, kind, kept.id, [field], editedAt);
   };
 
+  recordCombined(kind, kept, extra, now);
+
   let notes = kept[notesField] as string | null;
   for (const copy of extra) {
     const times = fieldEditTimes(profileId, kind, copy.id);
@@ -156,6 +161,33 @@ function combine<Row extends ShowRow | RecommendationRow>(
       createdAt: now,
       mergedInto: kept.id,
     });
+  }
+}
+
+// Called before anything changes. Of more than two copies, each removed one
+// is recorded with the kept row as it was before any was added to it.
+function recordCombined(
+  kind: TitleCopyKind,
+  kept: ShowRow | RecommendationRow,
+  extra: Array<ShowRow | RecommendationRow>,
+  now: number,
+): void {
+  const { profileId } = kept;
+  const marks = kind === "show" ? listEpisodeMarks(profileId) : [];
+  const asStored = (row: ShowRow | RecommendationRow) =>
+    JSON.stringify({
+      ...withoutTitleFields(row),
+      episodeMarks: marks.filter((mark) => mark.showId === row.id),
+      recommenders: recommendersOf(profileId, kind, row.id),
+    });
+  const insert = db.prepare(
+    `INSERT INTO combined_copies
+       (profileId, entityType, removedId, keptId, combinedAt, removedCopy, keptCopy)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  );
+  const keptCopy = asStored(kept);
+  for (const copy of extra) {
+    insert.run(profileId, kind, copy.id, kept.id, now, asStored(copy), keptCopy);
   }
 }
 

@@ -41,6 +41,7 @@ export function deleteProfileRows(profileId: string): void {
     ).run(profileId, profileId);
     db.prepare("DELETE FROM sync_operations WHERE profileId = ?").run(profileId);
     db.prepare("DELETE FROM sync_tombstones WHERE profileId = ?").run(profileId);
+    db.prepare("DELETE FROM combined_copies WHERE profileId = ?").run(profileId);
     db.prepare("DELETE FROM sync_devices WHERE profileId = ?").run(profileId);
     db.prepare("DELETE FROM sync_log_floors WHERE profileId = ?").run(profileId);
     db.prepare("DELETE FROM sync_field_edits WHERE profileId = ?").run(profileId);

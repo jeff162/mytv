@@ -37,7 +37,7 @@ export const BASELINE_SCHEMA_VERSION = 47;
  * bump the version in `shared/protocol.json` (see `src/lib/protocol.ts`)
  * and convert the sync log here along with the rows.
  */
-export const LATEST_SCHEMA_VERSION = 52;
+export const LATEST_SCHEMA_VERSION = 53;
 
 /**
  * Instants are stored as INTEGER UTC epoch milliseconds (see
@@ -252,6 +252,17 @@ export function buildBaseSchema(db: Database.Database): void {
       operationId TEXT,
       mergedInto TEXT,
       PRIMARY KEY (profileId, entityType, entityId)
+    );
+
+    CREATE TABLE IF NOT EXISTS combined_copies (
+      id INTEGER PRIMARY KEY,
+      profileId TEXT NOT NULL,
+      entityType TEXT NOT NULL,
+      removedId TEXT NOT NULL,
+      keptId TEXT NOT NULL,
+      combinedAt INTEGER NOT NULL,
+      removedCopy TEXT NOT NULL,
+      keptCopy TEXT NOT NULL
     );
 
     CREATE TABLE IF NOT EXISTS sync_generations (
@@ -644,6 +655,22 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
     // (server/services/titleCopies.ts).
     52: (db) => {
       db.exec("ALTER TABLE sync_tombstones ADD COLUMN mergedInto TEXT");
+    },
+
+    // What each combined pair of copies held (server/services/titleCopies.ts).
+    53: (db) => {
+      db.exec(`
+        CREATE TABLE combined_copies (
+          id INTEGER PRIMARY KEY,
+          profileId TEXT NOT NULL,
+          entityType TEXT NOT NULL,
+          removedId TEXT NOT NULL,
+          keptId TEXT NOT NULL,
+          combinedAt INTEGER NOT NULL,
+          removedCopy TEXT NOT NULL,
+          keptCopy TEXT NOT NULL
+        )
+      `);
     },
   };
 

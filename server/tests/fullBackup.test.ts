@@ -22,6 +22,7 @@ test.after(() => {
 // first test until it is in FULL_BACKUP_TABLES or here, so a full backup
 // cannot silently lose one.
 const NOT_IN_FULL_BACKUP: Record<string, string> = {
+  combined_copies: "a record of what this server combined, not the household's data",
   titles: "its details are exported inside the shows and recommendations that use them",
   instance: "this server's identity; a Replace from another system makes a new one",
   server_starts: "this server's own start record",

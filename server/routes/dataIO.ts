@@ -728,6 +728,7 @@ router.delete("/api/data", authMiddleware, (req: AuthedRequest, res) => {
       db.prepare("DELETE FROM recommendations WHERE profileId = ?").run(req.profileId);
       // Contacts are profile-scoped (v12+), so wiping this
       // profile's data includes its friends list.
+      db.prepare("DELETE FROM combined_copies WHERE profileId = ?").run(req.profileId);
       db.prepare("DELETE FROM contacts WHERE profileId = ?").run(req.profileId);
       // Devices learn of the wipe through the raised generations.
       raiseSyncGeneration(req.profileId!);
