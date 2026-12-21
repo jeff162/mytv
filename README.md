@@ -76,6 +76,8 @@ The following are the instructions for installing the various configurations:
 | Linux server | [`mytv-server_<version>_amd64.deb`](./docs/SETUP.md#linux-server-deb) | [`mytv-server-<version>-linux-x64.tar.gz`](./docs/SETUP.md#linux-server-tarball) |
 | Raspberry Pi (64-bit OS) | [`mytv-server_<version>_arm64.deb`](./docs/SETUP.md#linux-server-deb) | [`mytv-server-<version>-linux-arm64.tar.gz`](./docs/SETUP.md#linux-server-tarball) |
 
+Only the installed Windows and macOS versions can start MyTV automatically when you log in. The portable Windows version and the Linux desktop versions run only when you start them. The Linux server versions start when the machine boots (the tarball once it is set up as a service).
+
 ## Getting Started
 
 Once the app is on your phone ([Set Up Phones and Tablets](./docs/SETUP.md#set-up-phones-and-tablets)):

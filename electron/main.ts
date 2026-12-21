@@ -3,7 +3,17 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-import { app, BrowserWindow, shell, dialog, Menu, ipcMain } from "electron";
+import {
+  app,
+  BrowserWindow,
+  shell,
+  dialog,
+  Menu,
+  ipcMain,
+  Tray,
+  nativeImage,
+  Notification,
+} from "electron";
 import path from "path";
 import net from "net";
 import { fileURLToPath } from "url";
@@ -73,15 +83,95 @@ function getPreferredPort() {
   return process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 }
 
+// The tray icon (the Windows notification area, the macOS menu bar). The window is only a control
+// panel for the household server, so on Windows and macOS closing it hides it and the server keeps
+// running; the tray brings it back and is where MyTV is quit.
+// - `quitting` is what lets the window close for real: set by Quit, by the system logging off or
+//   shutting down, and by any other path through `before-quit`. Without it, a hidden window would
+//   stop Windows from shutting down.
+// - On macOS the Dock icon goes while the window is hidden, so MyTV lives in the menu bar only.
+// - The first hide in each run says where MyTV went, because Windows puts a new tray icon in the
+//   hidden overflow area and a closed window otherwise looks like a quit.
+// - Linux keeps closing as quitting: tray support differs between desktops.
+const usesTray = process.platform === "win32" || process.platform === "darwin";
+let tray: Tray | null = null;
+let quitting = false;
+let hideNoticeShown = false;
+// The address the window links to, which the tray's Open MyTV opens too. Null until the server runs.
+let accessUrl: string | null = null;
+
 function focusMainWindow() {
   if (!mainWindow || mainWindow.isDestroyed()) {
     return;
   }
+  if (process.platform === "darwin") void app.dock?.show();
   if (mainWindow.isMinimized()) {
     mainWindow.restore();
   }
   mainWindow.show();
   mainWindow.focus();
+}
+
+function hideMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.hide();
+  if (process.platform === "darwin") app.dock?.hide();
+  if (hideNoticeShown) return;
+  hideNoticeShown = true;
+  const title = "MyTV is still running";
+  if (process.platform === "win32") {
+    tray?.displayBalloon({
+      iconType: "info",
+      title,
+      content:
+        "Devices can still connect. Use the MyTV icon in the notification area to open MyTV or quit it. If you don't see the icon, click ^ next to the clock.",
+    });
+  } else if (Notification.isSupported()) {
+    new Notification({
+      title,
+      body: "Devices can still connect. Use the MyTV icon in the menu bar to open MyTV or quit it.",
+    }).show();
+  }
+}
+
+function createTray() {
+  // The packaged app carries these in build/ (`build.files` in package.json), as it does icon.png.
+  // macOS draws a template image in the menu bar's own color; Windows takes the .ico, whose
+  // small sizes are made for it (scripts/gen-icons.js).
+  const iconFile = process.platform === "darwin" ? "trayTemplate.png" : "icon.ico";
+  const image = nativeImage.createFromPath(path.join(__dirname, "..", "build", iconFile));
+  if (process.platform === "darwin") image.setTemplateImage(true);
+  tray = new Tray(image);
+  tray.setToolTip("MyTV");
+  // On Windows a click on a tray icon opens its program and the menu is on right-click; on macOS
+  // any click opens the menu.
+  if (process.platform === "win32") tray.on("click", focusMainWindow);
+  updateTrayMenu();
+}
+
+function updateTrayMenu() {
+  if (!tray) return;
+  const status = !accessUrl
+    ? "MyTV is starting"
+    : isTravelMode()
+      ? "Running on this computer only (travel mode)"
+      : `Running at ${accessUrl}`;
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: status, enabled: false },
+      { type: "separator" },
+      {
+        label: "Open MyTV",
+        enabled: Boolean(accessUrl),
+        click: () => {
+          if (accessUrl) shell.openExternal(accessUrl).catch(() => {});
+        },
+      },
+      { label: "Show MyTV Window", click: focusMainWindow },
+      { type: "separator" },
+      { label: "Quit MyTV", click: () => app.quit() },
+    ]),
+  );
 }
 
 function getDbIdentity() {
@@ -584,6 +674,18 @@ function createWindow() {
     mainWindow?.webContents.send("startup-state", pendingWindowState);
     flushPendingLogs();
   });
+  mainWindow.on("close", (event) => {
+    if (!usesTray || quitting) return;
+    event.preventDefault();
+    hideMainWindow();
+  });
+  // Windows ending the session closes the window too; it must close, or logging off waits on MyTV.
+  mainWindow.on("query-session-end", () => {
+    quitting = true;
+  });
+  mainWindow.on("session-end", () => {
+    quitting = true;
+  });
   mainWindow.on("closed", () => {
     startupViewReady = false;
     pendingStartupLogs = [];
@@ -686,6 +788,9 @@ ipcMain.on("restart-app", () => {
   const launchedFile =
     process.env.PORTABLE_EXECUTABLE_FILE ?? (portableFolder() ? process.env.APPIMAGE : undefined);
   app.relaunch(launchedFile ? { execPath: launchedFile } : undefined);
+  // app.exit skips the normal quit, and Windows would otherwise leave this instance's icon in the
+  // tray until the pointer passes over it.
+  tray?.destroy();
   app.exit(0);
 });
 
@@ -830,6 +935,7 @@ async function startApp() {
 
     await app.whenReady();
     createWindow();
+    if (usesTray) createTray();
 
     try {
       const PORT = await getPort();
@@ -845,12 +951,14 @@ async function startApp() {
       // In travel mode the network name answers nothing, so the window gives the address that
       // works.
       const travelMode = isTravelMode();
+      accessUrl = travelMode ? `http://localhost:${PORT}` : `http://${getMdnsHost()}:${PORT}`;
       sendWindowState({
         heading: "MyTV running",
         dataFolder: userDataPath,
         detailLabel: travelMode ? "This computer only (travel mode):" : "Accessible from:",
-        detailUrl: travelMode ? `http://localhost:${PORT}` : `http://${getMdnsHost()}:${PORT}`,
+        detailUrl: accessUrl,
       });
+      updateTrayMenu();
     } catch (err: any) {
       console.error(err);
       dialog.showErrorBox("MyTV could not start", err.message);
@@ -868,8 +976,22 @@ async function startApp() {
 
 startApp();
 
+// Every way of quitting passes here (the tray's Quit, Cmd+Q, the system logging off), so the window
+// then closes instead of hiding.
+app.on("before-quit", () => {
+  quitting = true;
+});
+
+// Opening MyTV on macOS while it runs (from Finder, Launchpad or Spotlight) activates the running
+// app rather than starting another, so it shows the hidden window as a second start does elsewhere.
+app.on("activate", focusMainWindow);
+
+app.on("will-quit", () => {
+  tray?.destroy();
+});
+
 // --- 4. EXPLICIT SHUTDOWN ---
-// Ensures the server stops when the UI is closed
+// The server stops when the window closes for real: on quitting, or on Linux, which has no tray.
 app.on("window-all-closed", () => {
   releaseInstance();
   app.quit();

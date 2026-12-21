@@ -173,6 +173,42 @@ fs.writeFileSync(
 );
 console.log(`[gen-icons] Wrote build/portable-splash.bmp (${SPLASH_WIDTH}x${SPLASH_HEIGHT})`);
 
+// --- macOS menu bar icon (build/trayTemplate.png, @2x) ---
+// The menu bar wants a "template" image: black on transparent, which macOS recolors for a light or
+// dark menu bar. A colored icon there looks out of place and can vanish on a dark bar. This is the
+// icon's silhouette with the screen cut out, so it still reads as a TV at 16 px. Electron picks the
+// @2x file on a Retina display by its name.
+const { data: iconPixels, info: iconInfo } = await sharp(SOURCE)
+  .ensureAlpha()
+  .raw()
+  .toBuffer({ resolveWithObject: true });
+const silhouette = Buffer.alloc(iconInfo.width * iconInfo.height * 4);
+for (let i = 0; i < iconInfo.width * iconInfo.height; i++) {
+  const [r, g, b, a] = iconPixels.subarray(i * 4, i * 4 + 4);
+  const screen = g > r + 40 && b > r + 20;
+  silhouette[i * 4 + 3] = a > 128 && !screen ? 255 : 0;
+}
+const trimmedSilhouette = await sharp(silhouette, {
+  raw: { width: iconInfo.width, height: iconInfo.height, channels: 4 },
+})
+  .trim()
+  .png()
+  .toBuffer();
+for (const [size, name] of [
+  [16, "trayTemplate.png"],
+  [32, "trayTemplate@2x.png"],
+]) {
+  await sharp(trimmedSilhouette)
+    .resize(size, size, {
+      fit: "contain",
+      kernel: "lanczos3",
+      background: { r: 0, g: 0, b: 0, alpha: 0 },
+    })
+    .png()
+    .toFile(path.join(PROJECT_ROOT, "build", name));
+  console.log(`[gen-icons] Wrote build/${name} (${size}x${size})`);
+}
+
 // --- Cache-bust the icon URLs in manifest.json and index.html ---
 // On iOS / Safari, the PWA "Add to Home Screen" flow caches the
 // fetched icon at the URL level. Without a content-keyed query

@@ -43,6 +43,8 @@ The installed version acts like a standard application and keeps its data in `%A
 
 The installer configures the Windows Firewall for MyTV and for Caddy. Both are allowed on private networks and blocked on public ones. You can verify in **Settings → Network & internet** that your Wi-Fi or Ethernet connection is configured as a **Private network**.
 
+**Closing the window:** MyTV keeps running, so devices can still connect. Its icon in the notification area next to the clock opens the window again (click it) or quits MyTV (right-click, then **Quit MyTV**). Windows may put a new icon in the hidden icons behind **^**; drag it onto the taskbar to keep it in view.
+
 **Location of database and settings:** `%APPDATA%\mytv` (for example `C:\Users\<user>\AppData\Roaming\mytv`). The **Data folder** link in MyTV's window opens it.
 
 **Upgrading:** run the new installer.
@@ -74,6 +76,8 @@ There is no installation process. Place the executable into a folder of your cho
 
 6. Click **Settings** to close the panel and the window now displays a QR code.
 7. Continue with [Set Up Phones and Tablets](#set-up-phones-and-tablets).
+
+**Closing the window:** MyTV keeps running, so devices can still connect. Its icon in the notification area next to the clock opens the window again (click it) or quits MyTV (right-click, then **Quit MyTV**). Windows may put a new icon in the hidden icons behind **^**; drag it onto the taskbar to keep it in view.
 
 **Location of database and settings:** the `mytv-data` folder next to the `.exe`.
 
@@ -107,6 +111,8 @@ MyTV runs on Macs with Apple silicon.
 
 6. Click **Settings** to close the panel and the window changes to display a QR code.
 7. Continue with [Set Up Phones and Tablets](#set-up-phones-and-tablets).
+
+**Closing the window:** MyTV keeps running, so devices can still connect, and its icon leaves the Dock. The MyTV icon in the menu bar opens the window again or quits MyTV.
 
 **Location of database and settings:** `~/Library/Application Support/mytv`. Click the **Data folder** link in MyTV's window to open it in Finder.
 

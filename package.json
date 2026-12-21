@@ -64,7 +64,10 @@
       "!node_modules/better-sqlite3/binding.gyp",
       "!node_modules/better-sqlite3/prebuilds/*.node",
       "node_modules/better-sqlite3/prebuilds/${platform}-${arch}.node",
-      "build/icon.png"
+      "build/icon.png",
+      "build/icon.ico",
+      "build/trayTemplate.png",
+      "build/trayTemplate@2x.png"
     ],
     "extraResources": [
       {
