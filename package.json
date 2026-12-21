@@ -67,7 +67,12 @@
       "build/icon.png",
       "build/icon.ico",
       "build/trayTemplate.png",
-      "build/trayTemplate@2x.png"
+      "build/trayTemplate@2x.png",
+      "build/trayConnectedTemplate.png",
+      "build/trayConnectedTemplate@2x.png",
+      "build/trayConnected.png",
+      "build/trayConnected@1.5x.png",
+      "build/trayConnected@2x.png"
     ],
     "extraResources": [
       {

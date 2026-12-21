@@ -209,6 +209,60 @@ for (const [size, name] of [
   console.log(`[gen-icons] Wrote build/${name} (${size}x${size})`);
 }
 
+// --- Tray icons with the "devices can connect" badge ---
+// The tray icon carries a dot in its lower right corner while other devices can connect (travel
+// mode off; `updateTray` in electron/main.ts). On Windows it is the icon with a green dot; on macOS
+// it is the template silhouette with a dot, which macOS colors like the rest, so a clear ring cuts
+// the dot away from the TV and keeps it a separate shape. Drawn at 512 px and scaled down, so the
+// dot's edge is smoothed like the icon's. Windows has the @1.5x size too, for 150% scaling.
+const BADGE_CANVAS = 512;
+const BADGE_RADIUS = 0.22 * BADGE_CANVAS;
+const BADGE_GAP = 0.08 * BADGE_CANVAS;
+async function badged(sourcePng, color) {
+  const { data } = await sharp(sourcePng)
+    .resize(BADGE_CANVAS, BADGE_CANVAS, {
+      fit: "contain",
+      kernel: "lanczos3",
+      background: { r: 0, g: 0, b: 0, alpha: 0 },
+    })
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const centre = BADGE_CANVAS - BADGE_RADIUS;
+  for (let y = 0; y < BADGE_CANVAS; y++) {
+    for (let x = 0; x < BADGE_CANVAS; x++) {
+      const distance = Math.hypot(x + 0.5 - centre, y + 0.5 - centre);
+      const i = (y * BADGE_CANVAS + x) * 4;
+      if (distance <= BADGE_RADIUS) {
+        data[i] = color.r;
+        data[i + 1] = color.g;
+        data[i + 2] = color.b;
+        data[i + 3] = 255;
+      } else if (distance <= BADGE_RADIUS + BADGE_GAP) {
+        data[i + 3] = 0;
+      }
+    }
+  }
+  return sharp(data, { raw: { width: BADGE_CANVAS, height: BADGE_CANVAS, channels: 4 } })
+    .png()
+    .toBuffer();
+}
+const badgedTargets = [
+  [await badged(trimmedSilhouette, { r: 0, g: 0, b: 0 }), "trayConnectedTemplate", [1, 2]],
+  [await badged(SOURCE, { r: 0x22, g: 0xc5, b: 0x5e }), "trayConnected", [1, 1.5, 2]],
+];
+for (const [image, base, scales] of badgedTargets) {
+  for (const scale of scales) {
+    const size = 16 * scale;
+    const name = `${base}${scale === 1 ? "" : `@${scale}x`}.png`;
+    await sharp(image)
+      .resize(size, size, { kernel: "lanczos3" })
+      .png()
+      .toFile(path.join(PROJECT_ROOT, "build", name));
+    console.log(`[gen-icons] Wrote build/${name} (${size}x${size})`);
+  }
+}
+
 // --- Cache-bust the icon URLs in manifest.json and index.html ---
 // On iOS / Safari, the PWA "Add to Home Screen" flow caches the
 // fetched icon at the URL level. Without a content-keyed query

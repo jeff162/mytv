@@ -22,6 +22,8 @@ contextBridge.exposeInMainWorld("mytv", {
   testTmdbKey: (key) => ipcRenderer.invoke("tmdb-test-key", key),
   loadSettings: () => ipcRenderer.invoke("settings-load"),
   saveSettings: (updates) => ipcRenderer.invoke("settings-save", updates),
+  loadTravelMode: () => ipcRenderer.invoke("travel-mode-load"),
+  setTravelMode: (on) => ipcRenderer.invoke("travel-mode-set", on),
   onStartupLog: (listener) => {
     ipcRenderer.on("startup-log", (_event, payload) => listener(payload));
   },

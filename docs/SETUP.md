@@ -330,8 +330,9 @@ The app works anywhere, but it syncs only when it can reach the server, and the 
 The desktop app's **Settings** covers the common settings:
 
 - **TMDB tab**: the key, with a link to TMDB's page for getting a free one and a **Test** button that asks TMDB whether it accepts the key (a newly saved key is checked automatically). Also the watch region and whether devices can copy the key. These apply as soon as they're saved.
-- **Advanced tab**: server name, network name, port, whether to start MyTV's own Caddy, and travel mode. The defaults work, and changes apply after **Restart MyTV**.
-- **Travel mode**: for a laptop taken away from home. MyTV then only opens in a browser on the laptop, so other people on a hotel or café network can't reach it. Phones and tablets can't connect or sync until it is turned off again.
+- **Advanced tab**: server name, network name, port, and whether to start MyTV's own Caddy. The defaults work, and changes apply after **Restart MyTV**.
+
+**Travel mode** is a switch on the MyTV window itself, below the address, and on Windows and macOS it's also in the menu of MyTV's tray icon. It's for a laptop taken away from home. MyTV then only opens in a browser on the laptop, so other people on a hotel or café network can't reach it. Phones and tablets can't connect or sync until it is turned off again. Switching it restarts MyTV. The tray icon shows a dot (green on Windows) while other devices can connect, and no dot in travel mode.
 
 Every setting is listed in [`.env.example`](https://github.com/jeff162/mytv/blob/main/.env.example), and any of them can be set in the `.env` file in the data folder (each version's section says where it is). For the server `.deb`, the file is `/etc/mytv/mytv.env`. Changes require restarting MyTV. A portable version also reads a `.env` next to the program, but the one in `mytv-data` wins.
 

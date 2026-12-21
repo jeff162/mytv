@@ -18,6 +18,9 @@
 //   at startup and need a restart (`live`).
 // - The panel has two tabs. TMDB holds the one thing a household has to provide, the key, with what
 //   goes with it; Advanced holds settings with working defaults, which most people never open.
+// - Travel mode is not here. It is switched on and off as often as the laptop travels, so it is a
+//   switch on the window itself and an item in the tray, written to the same file
+//   (`setTravelMode` in main.ts).
 
 export type DesktopSetting = {
   key: string;
@@ -120,14 +123,6 @@ export const DESKTOP_SETTINGS: DesktopSetting[] = [
     tab: "advanced",
     live: false,
     defaultOn: true,
-  },
-  {
-    key: "MYTV_TRAVEL_MODE",
-    label: "Travel mode (disable network access)",
-    help: "MyTV does not listen for requests on the network. It is only accessible from a local browser.",
-    kind: "checkbox",
-    tab: "advanced",
-    live: false,
   },
 ];
 

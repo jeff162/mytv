@@ -45,6 +45,11 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 let userDataPath = "";
+// Set by a restart begun while the window was hidden in the tray (`restartApp`), so the new instance
+// stays in the tray too. Taken out before startupEnv is copied, or a later restart from the window
+// would pass it on again.
+const startHidden = process.env.MYTV_START_HIDDEN === "1";
+delete process.env.MYTV_START_HIDDEN;
 // Taken before any `.env` file is loaded: a setting named here comes from the system environment,
 // which wins over every file, so the Settings panel shows it as fixed rather than offer an edit
 // that would have no effect.
@@ -97,6 +102,7 @@ const usesTray = process.platform === "win32" || process.platform === "darwin";
 let tray: Tray | null = null;
 let quitting = false;
 let hideNoticeShown = false;
+const TRAVEL_MODE_KEY = "MYTV_TRAVEL_MODE";
 // The address the window links to, which the tray's Open MyTV opens too. Null until the server runs.
 let accessUrl: string | null = null;
 
@@ -134,26 +140,49 @@ function hideMainWindow() {
   }
 }
 
-function createTray() {
-  // The packaged app carries these in build/ (`build.files` in package.json), as it does icon.png.
-  // macOS draws a template image in the menu bar's own color; Windows takes the .ico, whose
-  // small sizes are made for it (scripts/gen-icons.js).
-  const iconFile = process.platform === "darwin" ? "trayTemplate.png" : "icon.ico";
-  const image = nativeImage.createFromPath(path.join(__dirname, "..", "build", iconFile));
+// The tray icon has a badge while other devices can connect: from the moment the server is up, unless
+// travel mode is on. The packaged app carries these in build/ (`build.files` in package.json), as it
+// does icon.png, and scripts/gen-icons.js makes them. macOS draws a template image in the menu bar's
+// own color, so its badge is a shape, set apart from the TV by a gap; Windows takes the .ico, whose
+// small sizes are made for it, and the badge there is green. Electron picks the @1.5x and @2x files
+// for a scaled display by their names.
+function trayImage(badged: boolean) {
+  const file =
+    process.platform === "darwin"
+      ? badged
+        ? "trayConnectedTemplate.png"
+        : "trayTemplate.png"
+      : badged
+        ? "trayConnected.png"
+        : "icon.ico";
+  const image = nativeImage.createFromPath(path.join(__dirname, "..", "build", file));
   if (process.platform === "darwin") image.setTemplateImage(true);
-  tray = new Tray(image);
-  tray.setToolTip("MyTV");
+  return image;
+}
+
+function createTray() {
+  tray = new Tray(trayImage(false));
   // On Windows a click on a tray icon opens its program and the menu is on right-click; on macOS
   // any click opens the menu.
   if (process.platform === "win32") tray.on("click", focusMainWindow);
-  updateTrayMenu();
+  updateTray();
 }
 
-function updateTrayMenu() {
+function updateTray() {
   if (!tray) return;
+  const travelMode = isTravelMode();
+  const devicesCanConnect = Boolean(accessUrl) && !travelMode;
+  tray.setImage(trayImage(devicesCanConnect));
+  tray.setToolTip(
+    !accessUrl
+      ? "MyTV is starting"
+      : travelMode
+        ? "MyTV: this computer only (travel mode)"
+        : "MyTV: other devices can connect",
+  );
   const status = !accessUrl
     ? "MyTV is starting"
-    : isTravelMode()
+    : travelMode
       ? "Running on this computer only (travel mode)"
       : `Running at ${accessUrl}`;
   tray.setContextMenu(
@@ -168,6 +197,22 @@ function updateTrayMenu() {
         },
       },
       { label: "Show MyTV Window", click: focusMainWindow },
+      { type: "separator" },
+      {
+        // Electron has already flipped the check when click runs. Turning it off or on restarts
+        // MyTV, so on success this menu is not seen again; on failure it is rebuilt as it was.
+        label: "Travel mode",
+        type: "checkbox",
+        checked: travelMode,
+        enabled: !systemEnvKeys.has(TRAVEL_MODE_KEY),
+        click: (item) => {
+          const error = setTravelMode(item.checked);
+          if (error) {
+            dialog.showErrorBox("Travel mode was not changed", error);
+            updateTray();
+          }
+        },
+      },
       { type: "separator" },
       { label: "Quit MyTV", click: () => app.quit() },
     ]),
@@ -330,6 +375,7 @@ function createWindow() {
     },
     resizable: true,
     autoHideMenuBar: true,
+    show: !(usesTray && startHidden),
   });
 
   const template: any[] = [
@@ -374,6 +420,18 @@ function createWindow() {
   const loadingHtml = `
       <html style="background: #09090b; color: #fafafa; font-family: system-ui, sans-serif; height: 100%; margin: 0;">
         <body style="margin: 0; height: 100vh; display: flex; flex-direction: column; overflow: hidden;">
+        <style>
+          /* The travel mode switch: a checkbox drawn as a sliding switch. */
+          .switch { position: relative; display: inline-block; width: 34px; height: 18px; flex: 0 0 auto; }
+          .switch input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+          .switch span { position: absolute; inset: 0; background: #3f3f46; border-radius: 9px; transition: background 0.15s; pointer-events: none; }
+          .switch span::before { content: ''; position: absolute; width: 14px; height: 14px; left: 2px; top: 2px; background: #fafafa; border-radius: 50%; transition: transform 0.15s; }
+          .switch input:checked + span { background: #2563eb; }
+          .switch input:checked + span::before { transform: translateX(16px); }
+          .switch input:focus-visible + span { outline: 2px solid #93c5fd; outline-offset: 2px; }
+          .switch input:disabled { cursor: default; }
+          .switch input:disabled + span { opacity: 0.5; }
+        </style>
         <script>
           // Only one of the Settings panel and the debug log is open at a time; they share the space
           // below the buttons with the QR code.
@@ -383,6 +441,7 @@ function createWindow() {
             const opening = (name === 'settings' ? settings : log).style.display === 'none';
             settings.style.display = opening && name === 'settings' ? 'block' : 'none';
             log.style.display = opening && name === 'log' ? 'flex' : 'none';
+            document.getElementById('settings-button').textContent = settings.style.display === 'none' ? 'Show Settings' : 'Hide Settings';
             document.getElementById('log-button').textContent = log.style.display === 'none' ? 'Show Debug Log' : 'Hide Debug Log';
             showDeviceSetup();
           }
@@ -420,6 +479,35 @@ function createWindow() {
           }
           window.addEventListener('focus', refreshDeviceSetup);
           setInterval(refreshDeviceSetup, 30000);
+
+          // Travel mode is read at startup, so the switch saves it and MyTV restarts, after which this
+          // page is gone. Only a failure comes back, and then the switch goes back to how it was.
+          const TRAVEL_HELP = {
+            off: 'Turn on when this computer is away from home. Switching restarts MyTV.',
+            on: "Phones and tablets can't connect until it is turned off. Switching restarts MyTV.",
+            locked: 'Set by the system environment, so it cannot be changed here.',
+          };
+          function renderTravelMode(state) {
+            const input = document.getElementById('travel-mode-switch');
+            const help = document.getElementById('travel-mode-help');
+            input.checked = state.on;
+            input.disabled = state.locked;
+            document.getElementById('travel-mode-state').textContent = state.on ? 'On' : 'Off';
+            help.style.color = '#a1a1aa';
+            help.textContent = state.locked ? TRAVEL_HELP.locked : TRAVEL_HELP[state.on ? 'on' : 'off'];
+            document.getElementById('travel-mode').style.display = 'block';
+          }
+          async function switchTravelMode(on) {
+            const input = document.getElementById('travel-mode-switch');
+            const help = document.getElementById('travel-mode-help');
+            input.disabled = true;
+            help.textContent = 'Restarting MyTV...';
+            const error = await mytv.setTravelMode(on);
+            if (!error) return;
+            renderTravelMode({ on: !on, locked: false });
+            help.style.color = '#f87171';
+            help.textContent = error;
+          }
 
           let loadedValues = {};
           let settingsByKey = {};
@@ -611,6 +699,7 @@ function createWindow() {
               }
               if (payload.detailUrl) refreshDeviceSetup();
             });
+            renderTravelMode(await mytv.loadTravelMode());
             const state = await mytv.loadSettings();
             renderSettings(state);
             // A first run with no TMDB key opens Settings, since search does not work until it is set.
@@ -627,9 +716,16 @@ function createWindow() {
             <button id="certificate-changed-acknowledge" onclick="acknowledgeCertificate()" style="${PRIMARY_BUTTON_STYLE}">${escapeHtml(messages.certificateChangedAcknowledge)}</button>
             <span id="certificate-changed-error" style="margin-left: 8px; color: #f87171;"></span>
           </div>
+          <div id="travel-mode" style="display: none; margin: 0 0 16px 0; max-width: 520px;">
+            <label style="display: inline-flex; align-items: center; gap: 10px; font-size: 14px; cursor: pointer;">
+              <span class="switch"><input id="travel-mode-switch" type="checkbox" role="switch" onchange="switchTravelMode(this.checked)" /><span></span></span>
+              Travel mode <span id="travel-mode-state" style="color: #a1a1aa;"></span>
+            </label>
+            <div id="travel-mode-help" style="margin-top: 4px; font-size: 12px; color: #a1a1aa; line-height: 1.45;"></div>
+          </div>
           <p id="tmdb-missing" style="display: none; margin: 0 0 14px 0; font-size: 13px; color: #fbbf24;">Add TMDB key to enable searching for shows and movies.</p>
           <div style="display: flex; gap: 10px;">
-            <button id="settings-button" onclick="togglePanel('settings')" style="${BUTTON_STYLE}">Settings</button>
+            <button id="settings-button" onclick="togglePanel('settings')" style="${BUTTON_STYLE}">Show Settings</button>
             <button id="log-button" onclick="togglePanel('log')" style="${BUTTON_STYLE}">Show Debug Log</button>
           </div>
         </div>
@@ -744,36 +840,68 @@ ipcMain.handle("settings-save", (_event, raw: unknown) => {
 
   const changed = Object.keys(updates).length;
   if (changed) {
-    const envPath = settingsEnvPath();
-    try {
-      const existing = fs.existsSync(envPath) ? fs.statSync(envPath) : null;
-      const text = existing ? fs.readFileSync(envPath, "utf8") : "";
-      // Written beside it and moved into place, so a crash or a full disk
-      // partway leaves the old file rather than half of the new one. It
-      // holds the TMDB key, so it keeps the old file's permissions.
-      const written = `${envPath}.tmp`;
-      fs.writeFileSync(written, applyEnvUpdates(text, updates), {
-        mode: existing ? existing.mode & 0o777 : 0o666,
-      });
-      fs.renameSync(written, envPath);
-    } catch (err: any) {
-      return { errors: {}, message: `Could not save ${envPath}: ${err.message}` };
-    }
+    const error = writeEnvUpdates(updates);
+    if (error) return { errors: {}, message: error };
     for (const [key, value] of Object.entries(updates)) {
       const setting = DESKTOP_SETTINGS.find((s) => s.key === key)!;
       if (setting.live) process.env[key] = value;
       else savedForRestart[key] = value;
     }
-    console.log(`Saved ${Object.keys(updates).join(", ")} to ${envPath}`);
   }
   return { changed, state: settingsState() };
 });
+
+/** Writes `updates` into the data folder's `.env`. Returns why it could not, or null. */
+function writeEnvUpdates(updates: Record<string, string>): string | null {
+  const envPath = settingsEnvPath();
+  try {
+    const existing = fs.existsSync(envPath) ? fs.statSync(envPath) : null;
+    const text = existing ? fs.readFileSync(envPath, "utf8") : "";
+    // Written beside it and moved into place, so a crash or a full disk
+    // partway leaves the old file rather than half of the new one. It
+    // holds the TMDB key, so it keeps the old file's permissions.
+    const written = `${envPath}.tmp`;
+    fs.writeFileSync(written, applyEnvUpdates(text, updates), {
+      mode: existing ? existing.mode & 0o777 : 0o666,
+    });
+    fs.renameSync(written, envPath);
+  } catch (err: any) {
+    return `Could not save ${envPath}: ${err.message}`;
+  }
+  console.log(`Saved ${Object.keys(updates).join(", ")} to ${envPath}`);
+  return null;
+}
+
+// Travel mode is read at startup (shared/travelMode.ts), so switching it saves the setting and
+// restarts MyTV, from the window's switch or the tray's item. Off is saved as `KEY=`, as the Settings
+// panel saves a cleared field, so a value in another `.env` file cannot turn it back on. Returns why
+// it could not; on success MyTV is already restarting.
+function setTravelMode(on: boolean): string {
+  if (systemEnvKeys.has(TRAVEL_MODE_KEY)) {
+    return "Travel mode is set by the system environment, so it cannot be changed here.";
+  }
+  const error = writeEnvUpdates({ [TRAVEL_MODE_KEY]: on ? "true" : "" });
+  if (error) return error;
+  restartApp();
+  return "";
+}
+
+ipcMain.handle("travel-mode-load", () => ({
+  on: isTravelMode(),
+  locked: systemEnvKeys.has(TRAVEL_MODE_KEY),
+}));
+
+ipcMain.handle("travel-mode-set", (_event, on: unknown) =>
+  typeof on === "boolean" ? setTravelMode(on) : "Must be on or off.",
+);
 
 ipcMain.handle("tmdb-test-key", (_event, key: unknown) =>
   testTmdbKey(typeof key === "string" ? key.trim() : ""),
 );
 
-ipcMain.on("restart-app", () => {
+ipcMain.on("restart-app", () => restartApp());
+
+function restartApp() {
   // The new instance inherits this process's environment, which by now holds everything loaded from
   // the `.env` files and set by startApp. Put back the environment this instance started with, or the
   // new one would take the old values for system settings and ignore the files just saved.
@@ -785,6 +913,10 @@ ipcMain.on("restart-app", () => {
   // that goes away on exit (the Windows exe's temporary unpacked copy, the AppImage's mount), so they
   // are relaunched from the file the user started.
   process.env.MYTV_RELAUNCHED = "1";
+  // A restart from the tray while the window is hidden (switching travel mode) leaves it hidden.
+  if (usesTray && mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) {
+    process.env.MYTV_START_HIDDEN = "1";
+  }
   const launchedFile =
     process.env.PORTABLE_EXECUTABLE_FILE ?? (portableFolder() ? process.env.APPIMAGE : undefined);
   app.relaunch(launchedFile ? { execPath: launchedFile } : undefined);
@@ -792,7 +924,7 @@ ipcMain.on("restart-app", () => {
   // tray until the pointer passes over it.
   tray?.destroy();
   app.exit(0);
-});
+}
 
 // What the window shows for setting up another device: the server's `GET /api/https`, asked over
 // loopback like any other client, with the QR code drawn here. Null until the server has started;
@@ -936,6 +1068,11 @@ async function startApp() {
     await app.whenReady();
     createWindow();
     if (usesTray) createTray();
+    if (usesTray && startHidden) {
+      // It was hidden before the restart, so the notice that it is still running was already given.
+      hideNoticeShown = true;
+      if (process.platform === "darwin") app.dock?.hide();
+    }
 
     try {
       const PORT = await getPort();
@@ -958,7 +1095,7 @@ async function startApp() {
         detailLabel: travelMode ? "This computer only (travel mode):" : "Accessible from:",
         detailUrl: accessUrl,
       });
-      updateTrayMenu();
+      updateTray();
     } catch (err: any) {
       console.error(err);
       dialog.showErrorBox("MyTV could not start", err.message);
