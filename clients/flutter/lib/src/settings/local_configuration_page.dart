@@ -269,11 +269,15 @@ class _RejectedSyncReportNotice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final countLabel = report.count == 1
-        ? '1 local change'
-        : '${report.count} local changes';
-    final verb = report.count == 1 ? 'was' : 'were';
-    final detail = report.detail;
+    final one = report.count == 1;
+    final changes = one ? 'A local change' : '${report.count} local changes';
+    // The detail says what happened and why; a report without one says
+    // what happened.
+    final detail =
+        report.detail ??
+        (report.chosenByUser
+            ? '$changes ${one ? 'was' : 'were'} replaced by the server copy.'
+            : '$changes ${one ? "wasn't" : "weren't"} saved. The device now reflects the server copy.');
     final palette = MyTvPalette.of(context);
     final body = TextStyle(fontSize: 14, color: palette.danger);
     final small = TextStyle(fontSize: 12, color: palette.danger);
@@ -304,18 +308,12 @@ class _RejectedSyncReportNotice extends StatelessWidget {
                       color: palette.danger,
                     ),
                   ),
-                  Text(
-                    '$countLabel $verb rejected during sync. The local database was refreshed from the server.',
-                    style: body,
-                  ),
-                  if (detail != null && detail.isNotEmpty)
-                    Text(detail, style: body),
+                  Text(detail, style: body),
                   if (report.at case final at?)
                     Text(
-                      'Last rejection: ${_formatLocalDateTime(context, at)}',
+                      '${report.chosenByUser ? 'Replaced' : 'Last rejection'}: ${_formatLocalDateTime(context, at)}',
                       style: small,
                     ),
-                  Text(report.reason, style: small),
                 ],
               ),
             ),

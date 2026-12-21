@@ -19,15 +19,27 @@ import '../scheduler/task_error_policy.dart';
 /// retries on its own and grows the traffic; a growing gap would instead
 /// ignore the user for many minutes after the server is back. With no
 /// requests, nothing is tried.
+///
+/// A run its timer started has no caller to show an error to, so one that
+/// fails for another reason than the server being unreachable goes to
+/// [onBackgroundFailure]: once, until a run succeeds, since the same failure
+/// would otherwise be reported on every request. The changes stay queued
+/// either way.
 class OpportunisticSyncService {
   OpportunisticSyncService({
     required this._synchronize,
     this._debounceDelay = const Duration(seconds: 2),
     this.offlineRetryGap = const Duration(seconds: 30),
+    this.onBackgroundFailure,
   });
 
   final Future<void> Function() _synchronize;
   final Duration _debounceDelay;
+  final void Function(Object error)? onBackgroundFailure;
+
+  /// Whether [onBackgroundFailure] was told of a failure since the last run
+  /// that succeeded.
+  bool _failureReported = false;
 
   /// The least time between attempts while the server cannot be reached.
   final Duration offlineRetryGap;
@@ -85,7 +97,7 @@ class OpportunisticSyncService {
   }
 
   /// A timer-started run has no caller to hand an error to, so an error
-  /// other than being offline (which [runNow] handles) is logged here
+  /// other than being offline (which [runNow] handles) is reported here
   /// rather than left unhandled.
   Future<void> _runFromTimer() async {
     _timer = null;
@@ -99,6 +111,10 @@ class OpportunisticSyncService {
       await runNow();
     } on Object catch (error, stackTrace) {
       debugPrint('Background sync failed: $error\n$stackTrace');
+      if (!_failureReported) {
+        _failureReported = true;
+        onBackgroundFailure?.call(error);
+      }
     }
   }
 
@@ -123,6 +139,7 @@ class OpportunisticSyncService {
     try {
       await _synchronize();
       _gapEndsAt = null;
+      _failureReported = false;
     } catch (error) {
       if (TaskErrorPolicy.isLikelyOfflineError(error)) {
         _recordFailure();

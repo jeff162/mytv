@@ -34,6 +34,7 @@ import { useLibrary } from "./LibraryContext";
 import { api, saveOfflineCopy } from "./api";
 import { createLocalEntityId } from "./offlineQueue";
 import { putBack, putBackRow } from "./listRollback";
+import { useToast } from "./ToastContext";
 import type {
   Contact,
   ContactInput,
@@ -181,6 +182,7 @@ function useSavedList<T>(path: string) {
 export function RecsProvider({ children }: { children: React.ReactNode }) {
   const { activeProfile } = useAuth();
   const { refetch: refetchLibrary, addShow } = useLibrary();
+  const toast = useToast();
   const [recs, setRecs, changeRecs, recsRef] = useSavedList<Recommendation>("/api/recommendations");
   const [contacts, setContacts, changeContacts, contactsRef] =
     useSavedList<Contact>("/api/contacts");
@@ -336,6 +338,7 @@ export function RecsProvider({ children }: { children: React.ReactNode }) {
         console.error("deleteRecommendation failed, refetching", e);
         if (removed) changeRecs((prev) => putBack(prev, removed, at));
         await refetch();
+        throw e;
       }
     },
     [refetch, changeRecs, recsRef],
@@ -478,10 +481,11 @@ export function RecsProvider({ children }: { children: React.ReactNode }) {
         }
       } catch (e) {
         console.error("saveRecommenders failed, refetching", e);
+        toast.error('Failed to save "Recommended by".');
         await refetch();
       }
     },
-    [contactsRef, recommendersRef, activeProfile?.id, changeRecommenders, refetch],
+    [contactsRef, recommendersRef, activeProfile?.id, changeRecommenders, refetch, toast],
   );
 
   const relinkRecommenders = useCallback(
@@ -504,10 +508,13 @@ export function RecsProvider({ children }: { children: React.ReactNode }) {
         await api.relinkRecommenders(ids, contactId);
       } catch (e) {
         console.error("relinkRecommenders failed, refetching", e);
+        toast.error(
+          friend ? `Failed to link the names to ${friend.name}.` : "Failed to unlink the names.",
+        );
         await refetch();
       }
     },
-    [contactsRef, recommendersRef, changeRecommenders, refetch],
+    [contactsRef, recommendersRef, changeRecommenders, refetch, toast],
   );
 
   // --- Contact mutators ---
@@ -545,6 +552,7 @@ export function RecsProvider({ children }: { children: React.ReactNode }) {
         console.error("updateContact failed, refetching", e);
         if (before) changeContacts((prev) => putBackRow(prev, before));
         await refetch();
+        throw e;
       }
     },
     [refetch, changeContacts, contactsRef],
@@ -569,6 +577,7 @@ export function RecsProvider({ children }: { children: React.ReactNode }) {
         if (friend) changeContacts((prev) => putBack(prev, friend, at));
         changeRecommenders((prev) => linked.reduce(putBackRow, prev));
         await refetch();
+        throw e;
       }
     },
     [refetch, changeContacts, changeRecommenders, contactsRef, recommendersRef],

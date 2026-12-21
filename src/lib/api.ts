@@ -425,17 +425,17 @@ async function fetchWithAuth(
 // request, so a tab closed mid-replay frees it soon after.
 const REPLAY_TIMEOUT_MS = 6000;
 const QUEUE_CLAIM_MS = REPLAY_TIMEOUT_MS * 2;
-// When to go on with a replay stopped by a slow answer. Nothing else would
-// start it: the server never counted as unreachable.
-const SLOW_REPLAY_RETRY_MS = 5000;
-let slowReplayRetry: ReturnType<typeof setTimeout> | null = null;
+// When to go on with a replay stopped by a slow answer or a failure that may
+// pass. Nothing else would start it: the server never counted as unreachable.
+const REPLAY_RETRY_MS = 5000;
+let replayRetry: ReturnType<typeof setTimeout> | null = null;
 
-async function retrySlowReplay() {
-  if (slowReplayRetry || !(await checkServerPing()) || slowReplayRetry) return;
-  slowReplayRetry = setTimeout(() => {
-    slowReplayRetry = null;
+async function retryReplay() {
+  if (replayRetry || !(await checkServerPing()) || replayRetry) return;
+  replayRetry = setTimeout(() => {
+    replayRetry = null;
     if (isServerReachable) void api.processSyncQueue();
-  }, SLOW_REPLAY_RETRY_MS);
+  }, REPLAY_RETRY_MS);
 }
 
 // Set while this tab replays; claimQueue keeps other tabs out.
@@ -456,8 +456,8 @@ export type ReplayRefusal =
 
 // What became of one replayed request: sent (or already applied before),
 // refused, or left queued, because the server can't be reached, took too
-// long or wants an update first.
-type ReplayOutcome = "sent" | "unreachable" | "slow" | "held" | ReplayRefusal;
+// long, failed on it for now or wants an update first.
+type ReplayOutcome = "sent" | "unreachable" | "slow" | "failed" | "held" | ReplayRefusal;
 
 // What `offline-sync-complete` carries: how many queued changes were
 // refused, by reason.
@@ -495,13 +495,19 @@ async function replayQueuedRequest(item: QueuedOfflineRequest): Promise<ReplayOu
 
   const body = parseJsonObject(text);
   if (!body) {
-    // MyTV answers in JSON. A gateway error or a success without it came
-    // from something else, a proxy answering while MyTV is down, so the
-    // request has not been seen; any other error without it is MyTV
-    // failing on the request, which sending it again won't change.
+    // MyTV answers in JSON, its failures too (server/api.ts). A gateway
+    // error or a success without it came from something else, a proxy
+    // answering while MyTV is down, so the request has not been seen; any
+    // other error without it is MyTV finding no route for the request,
+    // which sending it again won't change.
     return response.ok || [502, 503, 504].includes(response.status) ? "unreachable" : "refused";
   }
   if (response.ok) return "sent";
+  // MyTV failed on the request in a way that may pass, such as a full disk,
+  // so it stays first in the queue to send again. Any other failure would
+  // only fail again, so it is refused below rather than holding up every
+  // change queued behind it.
+  if (response.status >= 500 && body.retry === true) return "failed";
 
   const refusal = protocolRefusalIn(response.status, text);
   if (refusal) {
@@ -575,7 +581,7 @@ export const api = {
     isProcessingQueue = true;
     const refused: ReplayRefusals = {};
     let answered = 0;
-    let slow = false;
+    let retryLater = false;
     try {
       const tried = new Set<string>();
       for (let item = readOfflineQueue()[0]; item; item = readOfflineQueue()[0]) {
@@ -588,8 +594,8 @@ export const api = {
           setServerReachable(false);
           break;
         }
-        if (outcome === "slow") {
-          slow = true;
+        if (outcome === "slow" || outcome === "failed") {
+          retryLater = true;
           break;
         }
         if (outcome === "held") break;
@@ -603,7 +609,7 @@ export const api = {
       isProcessingQueue = false;
       releaseQueue();
     }
-    if (slow) void retrySlowReplay();
+    if (retryLater) void retryReplay();
     if (answered > 0) {
       window.dispatchEvent(new CustomEvent("offline-sync-complete", { detail: { refused } }));
     }

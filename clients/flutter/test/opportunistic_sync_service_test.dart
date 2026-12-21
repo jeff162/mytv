@@ -130,6 +130,43 @@ void main() {
       },
     );
 
+    test(
+      'a background run that fails is reported once, until a run succeeds',
+      () async {
+        Object? failure = StateError('server failed');
+        final reported = <Object>[];
+        final service = OpportunisticSyncService(
+          debounceDelay: const Duration(milliseconds: 1),
+          onBackgroundFailure: reported.add,
+          synchronize: () async {
+            if (failure case final error?) throw error;
+          },
+        );
+        Future<void> backgroundRun() async {
+          service.requestSync();
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
+
+        await backgroundRun();
+        await backgroundRun();
+        expect(reported, hasLength(1));
+
+        failure = null;
+        await backgroundRun();
+        failure = StateError('server failed again');
+        await backgroundRun();
+        expect(reported, hasLength(2));
+
+        // Being offline is not reported: it is expected, and waited out.
+        failure = null;
+        await backgroundRun();
+        failure = http.ClientException('Connection refused');
+        await backgroundRun();
+        expect(reported, hasLength(2));
+        service.dispose();
+      },
+    );
+
     test('offline failures hold requests for the retry gap', () async {
       var runs = 0;
       final service = OpportunisticSyncService(

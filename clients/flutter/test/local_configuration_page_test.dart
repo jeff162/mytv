@@ -133,28 +133,50 @@ void main() {
     await tester.pumpWidget(
       _pageHarness(
         rejectedSyncReport: const RejectedSyncReport(
-          kind: 'inactiveDevicePushRejected',
+          kind: 'serverRejectedPushOperations',
           count: 2,
-          reason: 'device inactive; snapshot required',
           at: 1783598400000,
-          detail: 'The server marked this device inactive.',
+          detail:
+              '2 local changes weren\'t saved because they were changed on another device first. The device now reflects the server copy.',
         ),
       ),
     );
 
     expect(find.text('Local changes not applied'), findsOneWidget);
+    // The detail says why, once.
     expect(
       find.text(
-        '2 local changes were rejected during sync. The local database was refreshed from the server.',
+        '2 local changes weren\'t saved because they were changed on another device first. The device now reflects the server copy.',
       ),
       findsOneWidget,
     );
-    expect(find.text('device inactive; snapshot required'), findsOneWidget);
-    expect(
-      find.text('The server marked this device inactive.'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('rejected during sync'), findsNothing);
+    expect(find.textContaining('Last rejection: '), findsOneWidget);
   });
+
+  testWidgets(
+    'changes the user replaced with the server copy are not called rejected',
+    (tester) async {
+      _useLargeTestView(tester);
+
+      await tester.pumpWidget(
+        _pageHarness(
+          rejectedSyncReport: const RejectedSyncReport(
+            kind: 'reloadedFromServer',
+            count: 3,
+            at: 1783598400000,
+          ),
+        ),
+      );
+
+      expect(
+        find.text('3 local changes were replaced by the server copy.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('rejected'), findsNothing);
+      expect(find.textContaining('Replaced: '), findsOneWidget);
+    },
+  );
 
   testWidgets('tmdb api key can be shown and hidden', (tester) async {
     tester.view.physicalSize = const Size(800, 1000);

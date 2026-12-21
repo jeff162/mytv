@@ -145,3 +145,33 @@ export function compactDatabase(): void {
     console.error("[DB] Compaction failed:", error);
   }
 }
+
+// Whether [error] is the database failing on its own account (a full disk,
+// a locked file) rather than on the change, so the same change may well apply
+// when sent again. A device's push and the web app's offline replay keep such
+// a change to send again, and drop one that failed for any other reason,
+// which would only fail again and hold up the changes queued behind it.
+//
+// Listed by the codes that can pass, not by those that can't: most SQLite
+// codes are the statement's own fault. SQLITE_ERROR is a bug in the SQL ("no
+// such column"), and SQLITE_MISMATCH, SQLITE_TOOBIG or SQLITE_RANGE fail the
+// same way every time; counting those as passing held the change first in the
+// queue for good, with every later change waiting behind it.
+const TRANSIENT_SQLITE_CODES = [
+  "SQLITE_BUSY",
+  "SQLITE_LOCKED",
+  "SQLITE_FULL",
+  "SQLITE_IOERR",
+  "SQLITE_NOMEM",
+  "SQLITE_CANTOPEN",
+  "SQLITE_READONLY",
+  "SQLITE_PROTOCOL",
+];
+
+export function isTransientDatabaseError(error: unknown): boolean {
+  const code = String((error as { code?: unknown } | null)?.code ?? "");
+  // An extended code adds to its primary one: SQLITE_IOERR_WRITE.
+  return TRANSIENT_SQLITE_CODES.some(
+    (primary) => code === primary || code.startsWith(`${primary}_`),
+  );
+}

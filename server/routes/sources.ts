@@ -44,11 +44,7 @@ const router = apiRouter();
 const SOURCE_TYPE_REQUIRED = `Source type must be ${SOURCE_TYPES.join(" or ")}.`;
 
 router.get("/api/sources", authMiddleware, (req: AuthedRequest, res) => {
-  try {
-    res.json(listSources(req.profileId));
-  } catch (e) {
-    res.status(500).json({ error: e instanceof Error ? e.message : String(e) });
-  }
+  res.json(listSources(req.profileId));
 });
 
 router.post("/api/sources", authMiddleware, (req: AuthedRequest, res) => {
@@ -63,55 +59,55 @@ router.post("/api/sources", authMiddleware, (req: AuthedRequest, res) => {
     providedBySourceId,
   } = incoming;
 
-  try {
-    const scopeId = getSourceScopeId(req.profileId);
-    const trimmedName = String(name || "").trim();
-    if (!trimmedName) return res.status(400).json({ error: "Source name is required." });
-    if (!readSourceType(type)) return res.status(400).json({ error: SOURCE_TYPE_REQUIRED });
+  const scopeId = getSourceScopeId(req.profileId);
+  const trimmedName = String(name || "").trim();
+  if (!trimmedName) return res.status(400).json({ error: "Source name is required." });
+  if (!readSourceType(type)) return res.status(400).json({ error: SOURCE_TYPE_REQUIRED });
 
-    // The same create arriving again from an offline replay is answered with
-    // the row it made, rather than refused for its own name.
-    const id = typeof requestedId === "string" && requestedId ? requestedId : crypto.randomUUID();
-    const created = selectSourceForSync(id, scopeId);
-    if (created) {
-      const { profileId: _profileId, updatedAt: _updatedAt, ...source } = created;
-      return res.json(source);
-    }
+  // The same create arriving again from an offline replay is answered with
+  // the row it made, rather than refused for its own name.
+  const id = typeof requestedId === "string" && requestedId ? requestedId : crypto.randomUUID();
+  const created = selectSourceForSync(id, scopeId);
+  if (created) {
+    const { profileId: _profileId, updatedAt: _updatedAt, ...source } = created;
+    return res.json(source);
+  }
 
-    const existing = db
-      .prepare("SELECT id FROM sources WHERE profileId = ? AND match_key(name) = match_key(?)")
-      .get(scopeId, trimmedName);
-    if (existing) {
-      return res.status(400).json({ error: `Source \"${trimmedName}\" already exists.` });
-    }
+  const existing = db
+    .prepare("SELECT id FROM sources WHERE profileId = ? AND match_key(name) = match_key(?)")
+    .get(scopeId, trimmedName);
+  if (existing) {
+    return res.status(400).json({ error: `Source \"${trimmedName}\" already exists.` });
+  }
 
-    const allSources = db
-      .prepare("SELECT * FROM sources WHERE profileId = ?")
-      .all(scopeId) as SourceRow[];
-    const validationError = validateSourceLinks(
-      id,
-      [
-        ...allSources,
-        {
-          id,
-          profileId: scopeId,
-          name: trimmedName,
-          type,
-          isActive: isActive ?? 1,
-          networkName: networkName || null,
-          aliasForSourceId: aliasForSourceId || null,
-          providedBySourceId: aliasForSourceId ? null : providedBySourceId || null,
-          suspendedAt: null,
-          detailsVersion: 1,
-          availabilityVersion: 1,
-          relationshipVersion: 1,
-          updatedAt: Date.now(),
-        },
-      ],
-      { aliasForSourceId, providedBySourceId },
-    );
-    if (validationError) return res.status(400).json({ error: validationError });
+  const allSources = db
+    .prepare("SELECT * FROM sources WHERE profileId = ?")
+    .all(scopeId) as SourceRow[];
+  const validationError = validateSourceLinks(
+    id,
+    [
+      ...allSources,
+      {
+        id,
+        profileId: scopeId,
+        name: trimmedName,
+        type,
+        isActive: isActive ?? 1,
+        networkName: networkName || null,
+        aliasForSourceId: aliasForSourceId || null,
+        providedBySourceId: aliasForSourceId ? null : providedBySourceId || null,
+        suspendedAt: null,
+        detailsVersion: 1,
+        availabilityVersion: 1,
+        relationshipVersion: 1,
+        updatedAt: Date.now(),
+      },
+    ],
+    { aliasForSourceId, providedBySourceId },
+  );
+  if (validationError) return res.status(400).json({ error: validationError });
 
+  db.transaction(() => {
     insertSource({
       id,
       profileId: scopeId,
@@ -135,22 +131,20 @@ router.post("/api/sources", authMiddleware, (req: AuthedRequest, res) => {
         requestUrl: req.originalUrl,
       });
     }
-    res.json({
-      id,
-      name: trimmedName,
-      type,
-      isActive: isActive ?? 1,
-      networkName: networkName || null,
-      aliasForSourceId: aliasForSourceId || null,
-      providedBySourceId: aliasForSourceId ? null : providedBySourceId || null,
-      suspendedAt: null,
-      detailsVersion: 1,
-      availabilityVersion: 1,
-      relationshipVersion: 1,
-    });
-  } catch (e) {
-    res.status(500).json({ error: e instanceof Error ? e.message : String(e) });
-  }
+  })();
+  res.json({
+    id,
+    name: trimmedName,
+    type,
+    isActive: isActive ?? 1,
+    networkName: networkName || null,
+    aliasForSourceId: aliasForSourceId || null,
+    providedBySourceId: aliasForSourceId ? null : providedBySourceId || null,
+    suspendedAt: null,
+    detailsVersion: 1,
+    availabilityVersion: 1,
+    relationshipVersion: 1,
+  });
 });
 
 router.patch("/api/sources/:id", authMiddleware, (req: AuthedRequest, res) => {
@@ -191,32 +185,32 @@ router.patch("/api/sources/:id", authMiddleware, (req: AuthedRequest, res) => {
     updates.name = name;
   }
 
-  try {
-    const current = selectSourceForSync(id, scopeId);
-    if (!current) return res.status(404).json({ error: "Source not found" });
-    const base = readSourceBaseVersions(baseVersions);
-    updates = withoutSourceChangesAlreadyMade(updates, base, current);
-    const staleGroup = staleSourceGroup(updates, base, current);
-    if (staleGroup) {
-      return res.status(409).json({ error: STALE_SOURCE_VERSION[staleGroup], source: current });
-    }
-    // The page puts the row it gets back on screen, since its own guess at
-    // the versions is wrong for a change the source already held.
-    if (Object.keys(updates).length === 0) return res.json({ status: "updated", source: current });
+  const current = selectSourceForSync(id, scopeId);
+  if (!current) return res.status(404).json({ error: "Source not found" });
+  const base = readSourceBaseVersions(baseVersions);
+  updates = withoutSourceChangesAlreadyMade(updates, base, current);
+  const staleGroup = staleSourceGroup(updates, base, current);
+  if (staleGroup) {
+    return res.status(409).json({ error: STALE_SOURCE_VERSION[staleGroup], source: current });
+  }
+  // The page puts the row it gets back on screen, since its own guess at
+  // the versions is wrong for a change the source already held.
+  if (Object.keys(updates).length === 0) return res.json({ status: "updated", source: current });
 
-    const allSources = db
-      .prepare("SELECT * FROM sources WHERE profileId = ?")
-      .all(scopeId) as SourceRow[];
-    const validationError = validateSourceLinks(id, allSources, updates);
-    if (validationError) return res.status(400).json({ error: validationError });
+  const allSources = db
+    .prepare("SELECT * FROM sources WHERE profileId = ?")
+    .all(scopeId) as SourceRow[];
+  const validationError = validateSourceLinks(id, allSources, updates);
+  if (validationError) return res.status(400).json({ error: validationError });
 
-    for (const group of changedSourceGroups(updates)) {
-      const column = SOURCE_VERSION_GROUPS[group].column;
-      updates[column] = sqlIncrement(column);
-    }
+  for (const group of changedSourceGroups(updates)) {
+    const column = SOURCE_VERSION_GROUPS[group].column;
+    updates[column] = sqlIncrement(column);
+  }
 
-    const built = buildUpdateClause(SOURCE_UPDATABLE_COLUMNS, updates);
-    if (!built) return res.json({ status: "no updates" });
+  const built = buildUpdateClause(SOURCE_UPDATABLE_COLUMNS, updates);
+  if (!built) return res.json({ status: "no updates" });
+  const row = db.transaction(() => {
     const stmt = db.prepare(
       `UPDATE sources SET ${built.setClause}, updatedAt = ? WHERE id = ? AND profileId = ?`,
     );
@@ -236,28 +230,26 @@ router.patch("/api/sources/:id", authMiddleware, (req: AuthedRequest, res) => {
         });
       }
     }
-    res.json({ status: "updated", source: row });
-  } catch (e) {
-    res.status(500).json({ error: e instanceof Error ? e.message : String(e) });
-  }
+    return row;
+  })();
+  res.json({ status: "updated", source: row });
 });
 
 router.delete("/api/sources/:id", authMiddleware, (req: AuthedRequest, res) => {
   const { id } = req.params;
-  try {
-    const scopeId = getSourceScopeId(req.profileId);
-    const row = selectSourceForSync(id, scopeId);
-    const result = db.transaction(() => {
-      db.prepare(
-        "UPDATE sources SET aliasForSourceId = NULL, updatedAt = ? WHERE profileId = ? AND aliasForSourceId = ?",
-      ).run(Date.now(), scopeId, id);
-      db.prepare(
-        "UPDATE sources SET providedBySourceId = NULL, updatedAt = ? WHERE profileId = ? AND providedBySourceId = ?",
-      ).run(Date.now(), scopeId, id);
+  const scopeId = getSourceScopeId(req.profileId);
+  const row = selectSourceForSync(id, scopeId);
+  const result = db.transaction(() => {
+    db.prepare(
+      "UPDATE sources SET aliasForSourceId = NULL, updatedAt = ? WHERE profileId = ? AND aliasForSourceId = ?",
+    ).run(Date.now(), scopeId, id);
+    db.prepare(
+      "UPDATE sources SET providedBySourceId = NULL, updatedAt = ? WHERE profileId = ? AND providedBySourceId = ?",
+    ).run(Date.now(), scopeId, id);
 
-      return db.prepare("DELETE FROM sources WHERE id = ? AND profileId = ?").run(id, scopeId);
-    })();
-
+    const result = db
+      .prepare("DELETE FROM sources WHERE id = ? AND profileId = ?")
+      .run(id, scopeId);
     if (row && result.changes > 0) {
       recordServerSyncOperation({
         profileId: scopeId,
@@ -273,11 +265,10 @@ router.delete("/api/sources/:id", authMiddleware, (req: AuthedRequest, res) => {
         requestUrl: req.originalUrl,
       });
     }
+    return result;
+  })();
 
-    res.json({ status: "deleted", changes: result.changes });
-  } catch (e) {
-    res.status(500).json({ error: e instanceof Error ? e.message : String(e) });
-  }
+  res.json({ status: "deleted", changes: result.changes });
 });
 
 export default router;

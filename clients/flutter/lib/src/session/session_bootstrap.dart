@@ -4,6 +4,7 @@
 import 'dart:convert';
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
 
@@ -187,12 +188,7 @@ class SessionBootstrapService {
     final syncedElsewhere = switchedServer
         ? await _profilesUsedHere(serverProfiles)
         : const <AppProfile>[];
-    await database.setSetting(
-      key: _serverProfilesKey,
-      value: jsonEncode(
-        serverProfiles.map((profile) => profile.toJson()).toList(),
-      ),
-    );
+    await _storeProfiles(database, _serverProfilesKey, serverProfiles);
     final localProfiles = _parseLocalProfiles(
       await database.getSetting(_localProfilesKey),
     );
@@ -332,12 +328,7 @@ class SessionBootstrapService {
       activeProfileId = null;
     }
 
-    await database.setSetting(
-      key: _localProfilesKey,
-      value: jsonEncode(
-        localProfiles.map((profile) => profile.toJson()).toList(),
-      ),
-    );
+    await _storeProfiles(database, _localProfilesKey, localProfiles);
 
     return SessionBootstrapResult(
       instanceId: '',
@@ -352,69 +343,111 @@ class SessionBootstrapService {
     );
   }
 
-  static List<AppProfile> _parseLocalProfiles(String? raw) {
-    if (raw == null || raw.isEmpty) {
-      return <AppProfile>[];
-    }
+  static List<AppProfile> _parseLocalProfiles(String? raw) =>
+      _readProfiles(raw, _readLocalProfile);
 
+  static List<AppProfile> _parseProfiles(String? raw) =>
+      _readProfiles(raw, AppProfile.fromJson);
+
+  static AppProfile _readLocalProfile(Map<String, Object?> json) {
+    // An entry saved before profiles said whether they were private reads
+    // as private: nobody chose to put it on a server, so it is not sent to
+    // one on its own.
+    final profile = AppProfile.fromJson({
+      ...json,
+      if (!json.containsKey('private')) 'private': true,
+    });
+    if (json.containsKey('originKind')) return profile;
+    return AppProfile(
+      id: profile.id,
+      name: profile.name,
+      initials: profile.initials,
+      color: profile.color,
+      originKind: 'device',
+      originDeviceId: profile.originDeviceId,
+      originDeviceName: profile.originDeviceName ?? 'This device',
+      private: profile.private,
+      searchForMatches: profile.searchForMatches,
+    );
+  }
+
+  // Stored profile lists (the device-only and server ones):
+  // - Read entry by entry, so one that can't be read (written by another
+  //   version, say) leaves the rest readable.
+  // - Saved by _storeProfiles, which first moves whatever can't be read to
+  //   `<key>.unreadable`. The list is read without it, so saving the list as
+  //   read would otherwise lose it, and a value that can't be read at all
+  //   would be replaced by the empty list it reads as.
+
+  static List<AppProfile> _readProfiles(
+    String? raw,
+    AppProfile Function(Map<String, Object?>) read,
+  ) => [
+    for (final entry in _decodeList(raw) ?? const []) ?_readEntry(entry, read),
+  ];
+
+  /// [raw] as a list, or null when it is something else.
+  static List<Object?>? _decodeList(String? raw) {
+    if (raw == null || raw.isEmpty) return const [];
     try {
       final decoded = jsonDecode(raw);
-      if (decoded is! List<dynamic>) {
-        return <AppProfile>[];
-      }
-
-      return decoded
-          .whereType<Map<String, dynamic>>()
-          .map((row) {
-            final json = row.cast<String, Object?>();
-            // An entry saved before profiles said whether they were private
-            // reads as private: nobody chose to put it on a server, so it
-            // is not sent to one on its own.
-            final profile = AppProfile.fromJson({
-              ...json,
-              if (!json.containsKey('private')) 'private': true,
-            });
-            if (json.containsKey('originKind')) {
-              return profile;
-            }
-            return AppProfile(
-              id: profile.id,
-              name: profile.name,
-              initials: profile.initials,
-              color: profile.color,
-              originKind: 'device',
-              originDeviceId: profile.originDeviceId,
-              originDeviceName: profile.originDeviceName ?? 'This device',
-              private: profile.private,
-              searchForMatches: profile.searchForMatches,
-            );
-          })
-          .where((profile) => profile.id.isNotEmpty && profile.name.isNotEmpty)
-          .toList();
-    } catch (_) {
-      return <AppProfile>[];
+      return decoded is List ? decoded : null;
+    } on FormatException {
+      return null;
     }
   }
 
-  static List<AppProfile> _parseProfiles(String? raw) {
-    if (raw == null || raw.isEmpty) {
-      return <AppProfile>[];
-    }
-
+  static AppProfile? _readEntry(
+    Object? entry,
+    AppProfile Function(Map<String, Object?>) read,
+  ) {
+    if (entry is! Map) return null;
     try {
-      final decoded = jsonDecode(raw);
-      if (decoded is! List<dynamic>) {
-        return <AppProfile>[];
-      }
-
-      return decoded
-          .whereType<Map<String, dynamic>>()
-          .map((row) => AppProfile.fromJson(row.cast<String, Object?>()))
-          .where((profile) => profile.id.isNotEmpty && profile.name.isNotEmpty)
-          .toList();
-    } catch (_) {
-      return <AppProfile>[];
+      final profile = read(entry.cast<String, Object?>());
+      return profile.id.isNotEmpty && profile.name.isNotEmpty ? profile : null;
+    } on TypeError {
+      return null;
     }
+  }
+
+  static Future<void> _storeProfiles(
+    LocalDatabase database,
+    String key,
+    Iterable<AppProfile> profiles,
+  ) async {
+    final raw = await database.getSetting(key);
+    final entries = _decodeList(raw);
+    final read = key == _localProfilesKey
+        ? _readLocalProfile
+        : AppProfile.fromJson;
+    final unreadable = entries == null
+        ? [raw!]
+        : [
+            for (final entry in entries)
+              if (_readEntry(entry, read) == null) jsonEncode(entry),
+          ];
+    if (unreadable.isNotEmpty) {
+      final asideKey = '$key.unreadable';
+      final aside = await database.getSetting(asideKey);
+      final kept = _decodeList(aside) ?? [aside];
+      // An entry already kept is the same one read again: the list wasn't
+      // saved after it was kept (the app stopped in between, say).
+      final added = [
+        for (final entry in unreadable)
+          if (!kept.contains(entry)) entry,
+      ];
+      if (added.isNotEmpty) {
+        await database.setSetting(
+          key: asideKey,
+          value: jsonEncode([...kept, ...added]),
+        );
+      }
+      debugPrint('Moved what could not be read of $key to $asideKey.');
+    }
+    await database.setSetting(
+      key: key,
+      value: jsonEncode([for (final profile in profiles) profile.toJson()]),
+    );
   }
 
   /// Whether [profileId] exists only on this device, so it must not sync
@@ -482,10 +515,7 @@ class SessionBootstrapService {
     if (index < 0) return null;
     final updated = localProfiles[index].withPrivate(private);
     localProfiles[index] = updated;
-    await database.setSetting(
-      key: _localProfilesKey,
-      value: jsonEncode(localProfiles.map((p) => p.toJson()).toList()),
-    );
+    await _storeProfiles(database, _localProfilesKey, localProfiles);
     return updated;
   }
 
@@ -517,14 +547,8 @@ class SessionBootstrapService {
     localProfiles
       ..removeWhere((candidate) => candidate.id == profileId)
       ..add(profile.withPrivate(true));
-    await database.setSetting(
-      key: _serverProfilesKey,
-      value: jsonEncode(serverProfiles.map((p) => p.toJson()).toList()),
-    );
-    await database.setSetting(
-      key: _localProfilesKey,
-      value: jsonEncode(localProfiles.map((p) => p.toJson()).toList()),
-    );
+    await _storeProfiles(database, _serverProfilesKey, serverProfiles);
+    await _storeProfiles(database, _localProfilesKey, localProfiles);
     await requeueProfileForUpload(database, profileId);
     return profile.withPrivate(true);
   });
@@ -582,17 +606,11 @@ class SessionBootstrapService {
       await database.getSetting(_serverProfilesKey),
     )..removeWhere((existing) => existing.id == serverProfile.id);
     serverProfiles.add(serverProfile);
-    await database.setSetting(
-      key: _serverProfilesKey,
-      value: jsonEncode(serverProfiles.map((p) => p.toJson()).toList()),
-    );
+    await _storeProfiles(database, _serverProfilesKey, serverProfiles);
     final localProfiles = _parseLocalProfiles(
       await database.getSetting(_localProfilesKey),
     )..removeWhere((existing) => existing.id == serverProfile.id);
-    await database.setSetting(
-      key: _localProfilesKey,
-      value: jsonEncode(localProfiles.map((p) => p.toJson()).toList()),
-    );
+    await _storeProfiles(database, _localProfilesKey, localProfiles);
     await _addProfile(database, serverProfile.id);
   }
 
@@ -834,13 +852,10 @@ class SessionBootstrapService {
       final serverProfiles = _parseProfiles(
         await database.getSetting(_serverProfilesKey),
       );
-      await database.setSetting(
-        key: _serverProfilesKey,
-        value: jsonEncode([
-          for (final cached in serverProfiles)
-            (cached.id == updated.id ? updated : cached).toJson(),
-        ]),
-      );
+      await _storeProfiles(database, _serverProfilesKey, [
+        for (final cached in serverProfiles)
+          cached.id == updated.id ? updated : cached,
+      ]);
       await database.enqueueOperation(
         LocalSyncQueueItem(
           operationId: _uuid.v4(),
@@ -873,24 +888,18 @@ class SessionBootstrapService {
     final serverProfiles = _parseProfiles(
       await database.getSetting(_serverProfilesKey),
     );
-    await database.setSetting(
-      key: _serverProfilesKey,
-      value: jsonEncode([
-        for (final cached in serverProfiles)
-          (cached.id != profileId
-                  ? cached
-                  : cached.copyWith(
-                      searchForMatches: search is bool ? search : null,
-                      useHouseholdSources: use is bool ? use : null,
-                      householdJoinedAt: use is bool
-                          ? () => use
-                                ? (payload['updatedAt'] as num?)?.toInt()
-                                : null
-                          : null,
-                    ))
-              .toJson(),
-      ]),
-    );
+    await _storeProfiles(database, _serverProfilesKey, [
+      for (final cached in serverProfiles)
+        cached.id != profileId
+            ? cached
+            : cached.copyWith(
+                searchForMatches: search is bool ? search : null,
+                useHouseholdSources: use is bool ? use : null,
+                householdJoinedAt: use is bool
+                    ? () => use ? (payload['updatedAt'] as num?)?.toInt() : null
+                    : null,
+              ),
+    ]);
     return true;
   }
 
@@ -1014,10 +1023,7 @@ class SessionBootstrapService {
   }
 
   Future<void> _saveLocalProfiles(List<AppProfile> profiles) async {
-    await database.setSetting(
-      key: _localProfilesKey,
-      value: jsonEncode(profiles.map((profile) => profile.toJson()).toList()),
-    );
+    await _storeProfiles(database, _localProfilesKey, profiles);
   }
 
   Future<Map<String, Object?>> _postJson({

@@ -12,6 +12,7 @@
 import express from "express";
 
 import { apiRouter } from "./apiRouter";
+import { isTransientDatabaseError } from "./db";
 import { refuseOtherServer } from "./instance";
 import { refuseOtherProtocol } from "./protocol";
 import { refuseReplayAfterRestore } from "./services/syncGenerations";
@@ -81,5 +82,26 @@ export function buildApi(): express.Router {
   api.use(tmdbRoutes);
   api.use(dataIORoutes);
   api.use(syncRoutes);
+  api.use(answerError);
   return api;
 }
+
+// A request that failed without a route answering it (a route threw, or its
+// body could not be read) is answered in JSON, as the API's own refusals are,
+// rather than with Express's HTML page. The web app's offline replay takes an
+// answer that is not JSON as a proxy's, and `retry` tells it whether to keep
+// the request to send again (isTransientDatabaseError).
+const answerError: express.ErrorRequestHandler = (error, req, res, next) => {
+  if (res.headersSent) return next(error);
+  const declared = Number(error?.status ?? error?.statusCode);
+  const status = Number.isInteger(declared) && declared >= 400 && declared < 600 ? declared : 500;
+  if (status >= 500) console.error(`[api] ${req.method} ${req.originalUrl} failed:`, error);
+  res.status(status).json({
+    // Express marks the errors whose message is safe to show (`expose`).
+    error:
+      status < 500 && error?.expose && typeof error.message === "string"
+        ? error.message
+        : "The server could not complete this request.",
+    retry: status >= 500 && isTransientDatabaseError(error),
+  });
+};

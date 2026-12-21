@@ -106,17 +106,19 @@ router.patch("/api/profiles/:id", authMiddleware, (req: AuthedRequest, res) => {
     : changes;
   const built = buildUpdateClause(PROFILE_UPDATABLE_COLUMNS, kept);
   if (built) {
-    db.prepare(`UPDATE profiles SET ${built.setClause} WHERE id = ?`).run(...built.values, id);
-    recordFieldEdits(id, "profile", id, Object.keys(kept), editedAt);
-    // Logged as a device's edit would be, so the profile's devices pull it.
-    recordServerSyncOperation({
-      profileId: id,
-      entityType: "profile",
-      entityId: id,
-      action: "update",
-      payload: { id, ...syncPayload(kept), updatedAt: editedAt },
-      createdAt: editedAt,
-    });
+    db.transaction(() => {
+      db.prepare(`UPDATE profiles SET ${built.setClause} WHERE id = ?`).run(...built.values, id);
+      recordFieldEdits(id, "profile", id, Object.keys(kept), editedAt);
+      // Logged as a device's edit would be, so the profile's devices pull it.
+      recordServerSyncOperation({
+        profileId: id,
+        entityType: "profile",
+        entityId: id,
+        action: "update",
+        payload: { id, ...syncPayload(kept), updatedAt: editedAt },
+        createdAt: editedAt,
+      });
+    })();
   }
 
   const updated = db.prepare(`SELECT ${PUBLIC_PROFILE_COLUMNS} FROM profiles WHERE id = ?`).get(id);

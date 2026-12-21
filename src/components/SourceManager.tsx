@@ -139,21 +139,11 @@ export default function SourceManager({ onClose }: { onClose: () => void }) {
     if (!created) toast.error("Failed to add source. Try again.");
   };
 
-  const activate = async (source: Source) => {
-    try {
-      await updateSource(source, { isActive: 1, suspendedAt: null });
-    } catch {
-      toast.error("Unable to update source status. Try again.");
-    }
-  };
+  // updateSource reports its own failure.
+  const activate = (source: Source) => updateSource(source, { isActive: 1, suspendedAt: null });
 
-  const suspend = async (source: Source) => {
-    try {
-      await updateSource(source, { isActive: 0, suspendedAt: Date.now() });
-    } catch {
-      toast.error("Unable to update source status. Try again.");
-    }
-  };
+  const suspend = (source: Source) =>
+    updateSource(source, { isActive: 0, suspendedAt: Date.now() });
 
   const handleTilePress = async (item: DisplayItem) => {
     if (!item.source) {
@@ -265,12 +255,8 @@ export default function SourceManager({ onClose }: { onClose: () => void }) {
         editDraft.relationshipMode === "provider" ? editDraft.relatedSourceId || null : null,
     };
 
-    try {
-      await updateSource(editingSource, updates);
-      closeEdit();
-    } catch {
-      toast.error("Unable to save source changes. Try again.");
-    }
+    await updateSource(editingSource, updates);
+    closeEdit();
   };
 
   const renderTile = (item: DisplayItem) => {

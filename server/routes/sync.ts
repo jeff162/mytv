@@ -5,7 +5,7 @@
 
 import { apiRouter } from "../apiRouter";
 import type { Response } from "express";
-import { db } from "../db";
+import { db, isTransientDatabaseError } from "../db";
 import { authMiddleware, type AuthedRequest } from "../auth";
 import type { SyncDeviceRow, SyncOperationRow } from "../db/types";
 import { applySyncOperation, type ApplySyncOperationResult } from "../services/syncApplier";
@@ -742,9 +742,10 @@ function applyOperations(
 // throws is undone and refused on its own. Failing the push instead would
 // have the device send the same changes on every sync, with none getting in.
 //
-// A refused change is dropped by its device, so a database error other than a
-// broken constraint (a full disk, a locked file) still fails the push: it says
-// nothing about the change, which may well apply on the next sync.
+// A refused change is dropped by its device, so a database failure of the
+// database's own (a full disk, a locked file: isTransientDatabaseError) still
+// fails the push: it says nothing about the change, which may well apply on
+// the next sync.
 function applyOrRefuse(
   operation: NormalizedSyncOperation,
   profileId: string,
@@ -752,8 +753,7 @@ function applyOrRefuse(
   try {
     return db.transaction(() => applySyncOperation(operation, { profileId }))();
   } catch (error) {
-    const code = String((error as { code?: unknown } | null)?.code ?? "");
-    if (code.startsWith("SQLITE_") && !code.startsWith("SQLITE_CONSTRAINT")) throw error;
+    if (isTransientDatabaseError(error)) throw error;
     const { operationId, entityType, action } = operation;
     console.error(`[sync] Refused ${entityType} ${action} ${operationId}:`, error);
     return { status: "skipped", reason: "the server could not save this change" };

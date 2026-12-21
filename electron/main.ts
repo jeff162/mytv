@@ -644,8 +644,16 @@ ipcMain.handle("settings-save", (_event, raw: unknown) => {
   if (changed) {
     const envPath = settingsEnvPath();
     try {
-      const text = fs.existsSync(envPath) ? fs.readFileSync(envPath, "utf8") : "";
-      fs.writeFileSync(envPath, applyEnvUpdates(text, updates));
+      const existing = fs.existsSync(envPath) ? fs.statSync(envPath) : null;
+      const text = existing ? fs.readFileSync(envPath, "utf8") : "";
+      // Written beside it and moved into place, so a crash or a full disk
+      // partway leaves the old file rather than half of the new one. It
+      // holds the TMDB key, so it keeps the old file's permissions.
+      const written = `${envPath}.tmp`;
+      fs.writeFileSync(written, applyEnvUpdates(text, updates), {
+        mode: existing ? existing.mode & 0o777 : 0o666,
+      });
+      fs.renameSync(written, envPath);
     } catch (err: any) {
       return { errors: {}, message: `Could not save ${envPath}: ${err.message}` };
     }

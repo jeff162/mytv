@@ -203,6 +203,56 @@ test("a refusal is dropped and reported, and an answer not from MyTV keeps the r
   assert.equal(api.isServerReachable(), false);
 });
 
+test("a failure the server says may pass is sent again, and any other is dropped", async (t) => {
+  const busy = await addShow("Busy");
+  const broken = await addShow("Broken");
+  await offline(async () => {
+    await api.updateShow(busy, { comments: "kept" });
+    await api.updateShow(broken, { comments: "dropped" });
+  });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let refused: Record<string, number> | null = null;
+  const listener = (event: Event) => {
+    refused = (event as CustomEvent).detail.refused;
+  };
+  window.addEventListener("offline-sync-complete", listener);
+
+  // Another connection holds the write lock, so the server's write fails as
+  // it would on a locked file: the request stays first, and nothing is
+  // reported.
+  const { default: Database } = await import("better-sqlite3");
+  const other = new Database(process.env.DB_NAME!);
+  db.pragma("busy_timeout = 0");
+  try {
+    other.exec("BEGIN IMMEDIATE");
+    await api.processSyncQueue();
+    assert.equal(refused, null);
+    assert.deepEqual(urls(), [`PATCH /api/shows/${busy}`, `PATCH /api/shows/${broken}`]);
+    assert.equal(api.isServerReachable(), true);
+    other.exec("ROLLBACK");
+
+    // A failure of any other kind would only repeat, so it is dropped and
+    // reported rather than holding up what is queued behind it.
+    intercept = (url) =>
+      url.pathname === `/api/shows/${broken}`
+        ? Promise.resolve(Response.json({ error: "failed", retry: false }, { status: 500 }))
+        : null;
+    for (let i = 0; i < 50 && readOfflineQueue().length > 0; i++) {
+      await realFetch(`${baseUrl}/api/config`);
+      t.mock.timers.tick(1000);
+    }
+    await queueReleased();
+  } finally {
+    window.removeEventListener("offline-sync-complete", listener);
+    other.close();
+    db.pragma("busy_timeout = 5000");
+  }
+  assert.deepEqual(refused, { refused: 1 });
+  assert.equal(readOfflineQueue().length, 0);
+  assert.equal(showRow(busy).comments, "kept");
+  assert.equal(showRow(broken).comments, null);
+});
+
 test("a request applied but not answered is harmless sent again", async () => {
   const watched = await addShow("Watched");
   await offline(async () => {
@@ -382,6 +432,47 @@ test("an edit of a row deleted meanwhile is reported, on every route that edits 
 
   assert.deepEqual(await replay(), { deleted: 4 });
   assert.equal(readOfflineQueue().length, 0);
+});
+
+test("a queued request that can't be read is kept aside, not written over", async () => {
+  const id = await addShow("Kept");
+  await offline(() => api.updateShow(id, { comments: "first" }));
+  const broken = { url: 42 };
+  const queue = JSON.parse(localStorage.getItem("mytv_sync_queue")!);
+  localStorage.setItem("mytv_sync_queue", JSON.stringify([queue[0], broken]));
+
+  await offline(() => api.updateShow(id, { comments: "second" }));
+
+  assert.deepEqual(urls(), [`PATCH /api/shows/${id}`, `PATCH /api/shows/${id}`]);
+  assert.deepEqual(JSON.parse(localStorage.getItem("mytv_sync_queue_unreadable")!), [
+    JSON.stringify(broken),
+  ]);
+});
+
+test("a request kept aside and read again is kept once", () => {
+  const broken = JSON.stringify([{ url: 42 }]);
+  // Its queue not rewritten after the first read: the write failed, or
+  // another tab read it at the same moment.
+  localStorage.setItem("mytv_sync_queue", broken);
+  readOfflineQueue();
+  localStorage.setItem("mytv_sync_queue", broken);
+  readOfflineQueue();
+
+  assert.deepEqual(JSON.parse(localStorage.getItem("mytv_sync_queue_unreadable")!), [
+    JSON.stringify({ url: 42 }),
+  ]);
+});
+
+test("a queue that can't be read at all is kept aside, not replaced", async () => {
+  const id = await addShow("Kept");
+  localStorage.setItem("mytv_sync_queue", "not a queue");
+
+  await offline(() => api.updateShow(id, { comments: "queued" }));
+
+  assert.deepEqual(urls(), [`PATCH /api/shows/${id}`]);
+  assert.deepEqual(JSON.parse(localStorage.getItem("mytv_sync_queue_unreadable")!), [
+    "not a queue",
+  ]);
 });
 
 test("while anything is queued, a new write waits behind it", async () => {

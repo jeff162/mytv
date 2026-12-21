@@ -118,45 +118,47 @@ router.post("/api/shows", authMiddleware, (req: AuthedRequest, res) => {
 
   const now = Date.now();
   const specials = specialsWatched(currentSeason, currentEpisode, now);
-  insertShow({
-    id,
-    profileId: req.profileId!,
-    title,
-    service,
-    mediaType,
-    tmdbId,
-    currentSeason: specials ? 1 : currentSeason,
-    currentEpisode: specials ? 0 : currentEpisode,
-    status,
-    posterUrl: posterProxy,
-    nextEpisodeReleaseDate,
-    lastAiredDate: lastAiredDate || null,
-    totalSeasons: totalSeasons || null,
-    totalEpisodes: totalEpisodes || null,
-    tmdbData: tmdbData ? JSON.stringify(tmdbData) : null,
-    isArchived: isArchived ? 1 : 0,
-    lastAcknowledgedEpisode: lastAcknowledgedEpisode || null,
-    rating: rating || null,
-    suggestToOthers: suggestToOthers ? 1 : 0,
-    comments: comments || null,
-    createdAt: now,
-    updatedAt: now,
-  });
-  const row = selectShowForSync(id, req.profileId);
-  if (row) {
-    recordServerSyncOperation({
-      profileId: req.profileId ?? row.profileId,
-      entityType: "show",
-      entityId: id,
-      action: "create",
-      payload: showSyncPayload(row),
-      createdAt: row.updatedAt,
-      requestMethod: req.method,
-      requestUrl: req.originalUrl,
+  db.transaction(() => {
+    insertShow({
+      id,
+      profileId: req.profileId!,
+      title,
+      service,
+      mediaType,
+      tmdbId,
+      currentSeason: specials ? 1 : currentSeason,
+      currentEpisode: specials ? 0 : currentEpisode,
+      status,
+      posterUrl: posterProxy,
+      nextEpisodeReleaseDate,
+      lastAiredDate: lastAiredDate || null,
+      totalSeasons: totalSeasons || null,
+      totalEpisodes: totalEpisodes || null,
+      tmdbData: tmdbData ? JSON.stringify(tmdbData) : null,
+      isArchived: isArchived ? 1 : 0,
+      lastAcknowledgedEpisode: lastAcknowledgedEpisode || null,
+      rating: rating || null,
+      suggestToOthers: suggestToOthers ? 1 : 0,
+      comments: comments || null,
+      createdAt: now,
+      updatedAt: now,
     });
-  }
-  if (row && specials) recordEpisodeMarks(row.profileId, id, specials, req);
-  combineTitleCopies(req.profileId);
+    const row = selectShowForSync(id, req.profileId);
+    if (row) {
+      recordServerSyncOperation({
+        profileId: req.profileId ?? row.profileId,
+        entityType: "show",
+        entityId: id,
+        action: "create",
+        payload: showSyncPayload(row),
+        createdAt: row.updatedAt,
+        requestMethod: req.method,
+        requestUrl: req.originalUrl,
+      });
+    }
+    if (row && specials) recordEpisodeMarks(row.profileId, id, specials, req);
+    combineTitleCopies(req.profileId);
+  })();
   res.json({ id, ...req.body, mediaType, posterUrl: posterProxy });
 });
 
@@ -306,28 +308,27 @@ router.patch("/api/shows/:id", authMiddleware, (req: AuthedRequest, res) => {
 
 router.delete("/api/shows/:id", authMiddleware, (req: AuthedRequest, res) => {
   const show = selectShowForSync(req.params.id, req.profileId);
-  const result = db
-    .prepare("DELETE FROM shows WHERE id = ? AND profileId = ?")
-    .run(req.params.id, req.profileId);
-
-  if (show && show.posterUrl) {
-    cleanupCachedImage(show.posterUrl);
-  }
-  if (show && result.changes > 0) {
-    recordServerSyncOperation({
-      profileId: req.profileId ?? show.profileId,
-      entityType: "show",
-      entityId: req.params.id,
-      action: "delete",
-      payload: {
-        id: req.params.id,
-        profileId: show.profileId,
-        updatedAt: Date.now(),
-      },
-      requestMethod: req.method,
-      requestUrl: req.originalUrl,
-    });
-  }
+  db.transaction(() => {
+    const result = db
+      .prepare("DELETE FROM shows WHERE id = ? AND profileId = ?")
+      .run(req.params.id, req.profileId);
+    if (show && result.changes > 0) {
+      recordServerSyncOperation({
+        profileId: req.profileId ?? show.profileId,
+        entityType: "show",
+        entityId: req.params.id,
+        action: "delete",
+        payload: {
+          id: req.params.id,
+          profileId: show.profileId,
+          updatedAt: Date.now(),
+        },
+        requestMethod: req.method,
+        requestUrl: req.originalUrl,
+      });
+    }
+  })();
+  if (show && show.posterUrl) cleanupCachedImage(show.posterUrl);
 
   res.json({ success: true });
 });

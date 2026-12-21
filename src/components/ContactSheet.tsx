@@ -24,6 +24,7 @@ import { IMPORT_NEEDS_SERVER, IMPORT_OFFLINE_NOTE, OfflineNote } from "./NeedsSe
 import { useServerCheck } from "../lib/useServerReachable";
 import { useAuth } from "../lib/AuthContext";
 import { useRecs } from "../lib/RecsContext";
+import { useToast } from "../lib/ToastContext";
 import LinkToFriendDialog, { textRecommendersNamed } from "./LinkToFriendDialog";
 import { cn } from "../lib/utils";
 import { importPreviewParts, joinPhrases, parseImportBundle } from "../lib/bundleUtils";
@@ -44,6 +45,7 @@ export const ContactSheet = ({
   initialAddContext?: { name: string; profileId: string };
 }) => {
   const { activeProfile } = useAuth();
+  const toast = useToast();
   const {
     contacts,
     recommenders,
@@ -164,7 +166,9 @@ export const ContactSheet = ({
   const handleDelete = async (id: string) => {
     try {
       await ctxDeleteContact(id);
-    } catch (e) {}
+    } catch {
+      toast.error("Failed to delete friend.");
+    }
   };
 
   const beginEdit = (c: Contact) => {
@@ -188,8 +192,9 @@ export const ContactSheet = ({
     try {
       await ctxUpdateContact(editingId, { name: trimmed });
       cancelEdit();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to rename friend");
+    } catch {
+      // The form's error shows only while adding or importing.
+      toast.error("Failed to rename friend.");
     }
   };
 

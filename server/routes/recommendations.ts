@@ -70,30 +70,32 @@ router.post("/api/recommendations", authMiddleware, (req: AuthedRequest, res) =>
   ) {
     return res.json({ id, ...req.body, mediaType });
   }
-  insertRecommendation({
-    id,
-    profileId: activeProfileId,
-    title,
-    notes,
-    service,
-    mediaType,
-    tmdbId: tmdbId || null,
-    posterUrl: posterUrl || null,
-  });
-  const row = selectRecommendationForSync(id, activeProfileId);
-  if (row) {
-    recordServerSyncOperation({
+  db.transaction(() => {
+    insertRecommendation({
+      id,
       profileId: activeProfileId,
-      entityType: "recommendation",
-      entityId: id,
-      action: "create",
-      payload: withoutTitleFields(row),
-      createdAt: row.updatedAt,
-      requestMethod: req.method,
-      requestUrl: req.originalUrl,
+      title,
+      notes,
+      service,
+      mediaType,
+      tmdbId: tmdbId || null,
+      posterUrl: posterUrl || null,
     });
-  }
-  combineTitleCopies(activeProfileId);
+    const row = selectRecommendationForSync(id, activeProfileId);
+    if (row) {
+      recordServerSyncOperation({
+        profileId: activeProfileId,
+        entityType: "recommendation",
+        entityId: id,
+        action: "create",
+        payload: withoutTitleFields(row),
+        createdAt: row.updatedAt,
+        requestMethod: req.method,
+        requestUrl: req.originalUrl,
+      });
+    }
+    combineTitleCopies(activeProfileId);
+  })();
   res.json({ id, ...req.body, mediaType });
 });
 
@@ -154,27 +156,27 @@ router.patch("/api/recommendations/:id", authMiddleware, (req: AuthedRequest, re
 router.delete("/api/recommendations/:id", authMiddleware, (req: AuthedRequest, res) => {
   const activeProfileId = req.profileId || "default";
   const rec = selectRecommendationForSync(req.params.id, activeProfileId);
-  const result = db
-    .prepare("DELETE FROM recommendations WHERE id = ? AND profileId = ?")
-    .run(req.params.id, activeProfileId);
-  if (rec && rec.posterUrl) {
-    cleanupCachedImage(rec.posterUrl);
-  }
-  if (rec && result.changes > 0) {
-    recordServerSyncOperation({
-      profileId: activeProfileId,
-      entityType: "recommendation",
-      entityId: req.params.id,
-      action: "delete",
-      payload: {
-        id: req.params.id,
+  db.transaction(() => {
+    const result = db
+      .prepare("DELETE FROM recommendations WHERE id = ? AND profileId = ?")
+      .run(req.params.id, activeProfileId);
+    if (rec && result.changes > 0) {
+      recordServerSyncOperation({
         profileId: activeProfileId,
-        updatedAt: Date.now(),
-      },
-      requestMethod: req.method,
-      requestUrl: req.originalUrl,
-    });
-  }
+        entityType: "recommendation",
+        entityId: req.params.id,
+        action: "delete",
+        payload: {
+          id: req.params.id,
+          profileId: activeProfileId,
+          updatedAt: Date.now(),
+        },
+        requestMethod: req.method,
+        requestUrl: req.originalUrl,
+      });
+    }
+  })();
+  if (rec && rec.posterUrl) cleanupCachedImage(rec.posterUrl);
   res.json({ success: true });
 });
 
@@ -222,74 +224,79 @@ router.post("/api/recommendations/:id/accept", authMiddleware, async (req: Authe
         new Promise<null>((resolve) => setTimeout(resolve, ACCEPT_TMDB_WAIT_MS, null)),
       ])
     : null;
-  if (alreadyMade()) return res.json({ success: true, showId: newShowId });
-  if (fresh && rec.tmdbId) storeFetchedDetails(rec.mediaType, rec.tmdbId, fresh);
+  // The re-check and the writes commit together, so a failure partway can't
+  // leave the show made without the recommendation's delete, or its
+  // recommenders deleted with the recommendation before they reach the show.
+  db.transaction(() => {
+    if (alreadyMade()) return;
+    if (fresh && rec.tmdbId) storeFetchedDetails(rec.mediaType, rec.tmdbId, fresh);
 
-  insertShow({
-    id: newShowId,
-    profileId: activeProfileId,
-    title: rec.title,
-    service,
-    mediaType: rec.mediaType,
-    tmdbId: rec.tmdbId || null,
-    status: "want-to-watch",
-    // Already the title's, unless the recommendation was deleted while TMDB
-    // answered and took the title with it.
-    posterUrl: rec.posterUrl,
-    tmdbData: fresh ? JSON.stringify(fresh) : rec.tmdbData,
-    comments: rec.notes?.trim() ? rec.notes : null,
-  });
+    insertShow({
+      id: newShowId,
+      profileId: activeProfileId,
+      title: rec.title,
+      service,
+      mediaType: rec.mediaType,
+      tmdbId: rec.tmdbId || null,
+      status: "want-to-watch",
+      // Already the title's, unless the recommendation was deleted while TMDB
+      // answered and took the title with it.
+      posterUrl: rec.posterUrl,
+      tmdbData: fresh ? JSON.stringify(fresh) : rec.tmdbData,
+      comments: rec.notes?.trim() ? rec.notes : null,
+    });
 
-  // Read before the delete, which takes them with the recommendation.
-  const recommenders = recommendersOf(activeProfileId, "recommendation", recId);
-  db.prepare("DELETE FROM recommendations WHERE id = ? AND profileId = ?").run(
-    recId,
-    activeProfileId,
-  );
-  const show = db
-    .prepare(`${SHOW_SELECT} WHERE shows.id = ? AND shows.profileId = ?`)
-    .get(newShowId, activeProfileId) as ShowRow | undefined;
-  if (show) {
+    // Read before the delete, which takes them with the recommendation.
+    const recommenders = recommendersOf(activeProfileId, "recommendation", recId);
+    db.prepare("DELETE FROM recommendations WHERE id = ? AND profileId = ?").run(
+      recId,
+      activeProfileId,
+    );
+    const show = db
+      .prepare(`${SHOW_SELECT} WHERE shows.id = ? AND shows.profileId = ?`)
+      .get(newShowId, activeProfileId) as ShowRow | undefined;
+    if (show) {
+      recordServerSyncOperation({
+        profileId: activeProfileId,
+        entityType: "show",
+        entityId: newShowId,
+        action: "create",
+        payload: showSyncPayload(show),
+        createdAt: show.updatedAt,
+        requestMethod: req.method,
+        requestUrl: req.originalUrl,
+      });
+    }
+    // The show keeps who recommended it, logged after the show's create so
+    // a device pulls the show first.
+    for (const recommender of recommenders) {
+      recordRecommender({
+        profileId: activeProfileId,
+        parentKind: "show",
+        parentId: newShowId,
+        contactId: recommender.contactId,
+        name: recommender.name,
+        requestMethod: req.method,
+        requestUrl: req.originalUrl,
+      });
+    }
     recordServerSyncOperation({
       profileId: activeProfileId,
-      entityType: "show",
-      entityId: newShowId,
-      action: "create",
-      payload: showSyncPayload(show),
-      createdAt: show.updatedAt,
+      entityType: "recommendation",
+      entityId: recId,
+      action: "delete",
+      payload: {
+        id: recId,
+        profileId: activeProfileId,
+        updatedAt: Date.now(),
+      },
       requestMethod: req.method,
       requestUrl: req.originalUrl,
     });
-  }
-  // The show keeps who recommended it, logged after the show's create so
-  // a device pulls the show first.
-  for (const recommender of recommenders) {
-    recordRecommender({
-      profileId: activeProfileId,
-      parentKind: "show",
-      parentId: newShowId,
-      contactId: recommender.contactId,
-      name: recommender.name,
-      requestMethod: req.method,
-      requestUrl: req.originalUrl,
-    });
-  }
-  recordServerSyncOperation({
-    profileId: activeProfileId,
-    entityType: "recommendation",
-    entityId: recId,
-    action: "delete",
-    payload: {
-      id: recId,
-      profileId: activeProfileId,
-      updatedAt: Date.now(),
-    },
-    requestMethod: req.method,
-    requestUrl: req.originalUrl,
-  });
 
-  // The title may have been added on another device meanwhile.
-  combineTitleCopies(activeProfileId);
+    // The title may have been added on another device meanwhile.
+    combineTitleCopies(activeProfileId);
+  })();
 
   res.json({ success: true, showId: newShowId });
 });

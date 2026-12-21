@@ -62,20 +62,29 @@ class HomeSnapshot {
   final int collisionsToDecide;
 }
 
+/// The latest local changes that were dropped: refused by the server, or
+/// replaced by the server copy when the user chose it after a reset.
 class RejectedSyncReport {
   const RejectedSyncReport({
     required this.kind,
     required this.count,
-    required this.reason,
     this.at,
     this.detail,
   });
 
   final String kind;
   final int count;
-  final String reason;
 
   /// Epoch milliseconds of the last rejection, when recorded.
   final int? at;
+
+  /// What happened and why, as the user was told
+  /// (`LocalSyncService._discardRejectedQueuedOperations`).
   final String? detail;
+
+  /// Whether the user chose the server copy over the changes, rather than
+  /// the server refusing them (the kinds `SyncOrchestrator` records).
+  bool get chosenByUser =>
+      kind == 'reloadedFromServer' ||
+      kind == 'householdSourcesReloadedFromServer';
 }

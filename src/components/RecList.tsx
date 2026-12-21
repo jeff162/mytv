@@ -811,7 +811,10 @@ export default function RecList() {
     }
     toast.undo(`Accepted: ${snapshot.title}`, async () => {
       try {
-        if (!(await deleteShow(newShowId))) throw new Error("The show could not be deleted");
+        // The recommendation is put back before the show goes, so a failure
+        // of either leaves the title in one list or both, never in neither.
+        // A profile may hold a title as a show and as a recommendation at
+        // once (server/services/titleCopies.ts).
         const restored = await addRecommendation({
           title: snapshot.title,
           notes: snapshot.notes,
@@ -820,9 +823,15 @@ export default function RecList() {
           tmdbId: snapshot.tmdbId,
           posterUrl: snapshot.posterUrl,
         });
-        if (restored && snapshotRecommenders.length > 0) {
+        if (!restored) {
+          toast.error(`Could not undo. "${snapshot.title}" is still in your library.`);
+          return;
+        }
+        if (snapshotRecommenders.length > 0) {
           await saveRecommenders("recommendation", restored.id, snapshotRecommenders);
         }
+        // deleteShow says so itself when it fails.
+        await deleteShow(newShowId);
       } catch (undoErr) {
         console.error("Undo accept failed", undoErr);
         toast.error("Could not undo. Recommendation may need to be re-added manually.");

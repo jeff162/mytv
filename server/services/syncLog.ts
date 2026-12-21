@@ -22,6 +22,13 @@ export interface RecordServerSyncOperationInput {
   requestUrl?: string;
 }
 
+/**
+ * Logs a change the server made itself (a web app request) for devices to
+ * pull. Call it in the same transaction as the change, so that a failed write
+ * or the process stopping between the two cannot commit one without the
+ * other. A delete committed without its entry never reaches devices, which
+ * keep the row, and leaves no tombstone to refuse their later edits of it.
+ */
 export function recordServerSyncOperation(input: RecordServerSyncOperationInput): void {
   const appliedAt = Date.now();
   const createdAt = input.createdAt ?? appliedAt;

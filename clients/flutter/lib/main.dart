@@ -90,6 +90,7 @@ import 'src/session/session_models.dart';
 import 'src/session/session_profile_service.dart';
 import 'src/sync/opportunistic_sync_service.dart';
 import 'src/sync/sync_client.dart';
+import 'src/sync/sync_failure_message.dart';
 import 'src/sync/sync_collisions.dart';
 import 'src/sync/sync_orchestrator.dart';
 import 'src/sync/sync_types.dart';
@@ -312,6 +313,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     );
     _opportunisticSyncService = OpportunisticSyncService(
       synchronize: _performSyncNow,
+      onBackgroundFailure: (error) => _showMessage(describeSyncFailure(error)),
     );
     _tmdbService = TmdbService(secureSettings: _secureSettingsService);
     _titleRefresh = TitleRefresh(
@@ -838,7 +840,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       _showMessage(
         TaskErrorPolicy.isLikelyOfflineError(e)
             ? "Couldn't reach the server. Try again."
-            : 'Sync failed: $e',
+            : describeSyncFailure(e),
       );
       return false;
     }
@@ -2717,11 +2719,12 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     try {
       await _synchronizeNow();
     } on Object catch (error) {
+      debugPrint('Sync after joining failed: $error');
       _showMessage(
         TaskErrorPolicy.isLikelyOfflineError(error)
             ? "Couldn't reach ${_serverLabel(session)}, so ${profile.name} "
                   "joins it when it's back."
-            : 'Sync failed: $error',
+            : describeSyncFailure(error),
       );
     }
     final joined = !await SessionBootstrapService.isDeviceOnlyProfile(
@@ -2862,10 +2865,11 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       _refreshSnapshot();
       _showMessage('Sync completed successfully.');
     } catch (e) {
+      debugPrint('Sync failed: $e');
       _showMessage(
         TaskErrorPolicy.isLikelyOfflineError(e)
             ? withCertificateHint("Couldn't reach the server.")
-            : 'Sync failed: $e',
+            : describeSyncFailure(e),
       );
     } finally {
       if (mounted) {

@@ -45,6 +45,7 @@ export interface QueuedOfflineRequest {
 }
 
 const SYNC_QUEUE_KEY = "mytv_sync_queue";
+const UNREADABLE_QUEUE_KEY = "mytv_sync_queue_unreadable";
 const GENERATIONS_KEY = "mytv_sync_generations";
 const QUEUE_CLAIM_KEY = "mytv_sync_queue_claim";
 const TAB_ID = createId("tab");
@@ -87,16 +88,39 @@ export function queueOfflineRequest(
   return item;
 }
 
+// What can't be read of the stored queue, a whole value or one request, is
+// moved to UNREADABLE_QUEUE_KEY as it is read. Every change to the queue
+// writes back what was read, so it would otherwise be lost, and a value that
+// can't be read at all would be replaced by a queue holding only the next
+// request.
 export function readOfflineQueue(): QueuedOfflineRequest[] {
   const raw = localStorage.getItem(SYNC_QUEUE_KEY);
-  const queue = parseQueue(raw);
+  const { queue, unreadable } = parseQueue(raw);
+  if (unreadable.length > 0) setAside(unreadable);
   // Requests queued by an older build have no id, and removing one by id
   // needs it to stay the same between reads.
-  if (raw && queue.some((item) => item.id === "")) {
-    for (const item of queue) if (!item.id) item.id = createId("op");
-    writeOfflineQueue(queue);
-  }
+  const missingIds = queue.some((item) => item.id === "");
+  for (const item of queue) if (!item.id) item.id = createId("op");
+  if (unreadable.length > 0 || missingIds) writeOfflineQueue(queue);
   return queue;
+}
+
+function setAside(entries: string[]) {
+  const stored = localStorage.getItem(UNREADABLE_QUEUE_KEY);
+  let kept: unknown[] = [];
+  try {
+    const parsed = JSON.parse(stored ?? "[]");
+    kept = Array.isArray(parsed) ? parsed : [stored];
+  } catch {
+    kept = [stored];
+  }
+  // An entry already kept is the same one read again: its queue wasn't
+  // rewritten (the write failed), or another tab read it first.
+  const added = entries.filter((entry) => !kept.includes(entry));
+  if (added.length > 0) {
+    localStorage.setItem(UNREADABLE_QUEUE_KEY, JSON.stringify([...kept, ...added]));
+  }
+  console.error(`Moved what could not be read of the offline queue to ${UNREADABLE_QUEUE_KEY}.`);
 }
 
 export function removeQueuedRequest(id: string) {
@@ -176,30 +200,44 @@ export function isQueueRelease(event: StorageEvent): boolean {
 
 // --- Reading and converting stored requests ---
 
-function parseQueue(raw: string | null): QueuedOfflineRequest[] {
-  if (!raw) return [];
+// The requests of the stored queue, brought up to this build's protocol, and
+// what can't be read of it. A request a conversion step drops is in neither.
+function parseQueue(raw: string | null): {
+  queue: QueuedOfflineRequest[];
+  unreadable: string[];
+} {
+  const queue: QueuedOfflineRequest[] = [];
+  const unreadable: string[] = [];
+  if (!raw) return { queue, unreadable };
+  let parsed: unknown;
   try {
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .map(normalizeQueueItem)
-      .filter((item): item is QueuedOfflineRequest => item !== null);
+    parsed = JSON.parse(raw);
   } catch {
-    return [];
+    parsed = null;
   }
+  if (!Array.isArray(parsed)) return { queue, unreadable: [raw] };
+  for (const entry of parsed) {
+    const item = readQueueItem(entry);
+    if (!item) unreadable.push(JSON.stringify(entry));
+    else {
+      const upgraded = upgradeQueuedRequest(item);
+      if (upgraded) queue.push(upgraded);
+    }
+  }
+  return { queue, unreadable };
 }
 
-function normalizeQueueItem(item: unknown): QueuedOfflineRequest | null {
+function readQueueItem(item: unknown): QueuedOfflineRequest | null {
   if (!item || typeof item !== "object") return null;
   const candidate = item as Partial<QueuedOfflineRequest>;
   if (typeof candidate.url !== "string" || !candidate.options) return null;
 
-  return upgradeQueuedRequest({
+  return {
     id: typeof candidate.id === "string" ? candidate.id : "",
     url: candidate.url,
     options: normalizeOptions(candidate.options),
     timestamp: typeof candidate.timestamp === "number" ? candidate.timestamp : Date.now(),
-  });
+  };
 }
 
 // Converts a queued request to the next API protocol, keyed by the version it

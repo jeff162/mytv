@@ -284,6 +284,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
           }
           console.error("updateShow failed, refetching", e);
           changeShows((prev) => prev.map((s) => (s.id === id ? withoutChange(s) : s)));
+          toast.error(`Failed to save the change to "${current?.title ?? "this show"}".`);
           await refetch();
           return false;
         }
@@ -335,11 +336,12 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       } catch (e) {
         console.error("deleteShow failed, refetching", e);
         if (removed) changeShows((prev) => putBack(prev, removed, at));
+        toast.error(`Failed to delete "${removed?.title ?? "the show"}".`);
         await refetch();
         return false;
       }
     },
-    [refetch, changeShows],
+    [refetch, changeShows, toast],
   );
 
   // Optimistic like the edits: the id is made here, so the show is listed
@@ -518,6 +520,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
         }
         console.error("updateSource failed, refetching", e);
         if (before) changeSources((prev) => putBackRow(prev, before));
+        toast.error(`Failed to save the change to "${seen.name}".`);
         await refetch();
       }
     },
@@ -534,10 +537,11 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       } catch (e) {
         console.error("deleteSource failed, refetching", e);
         if (removed) changeSources((prev) => putBack(prev, removed, at));
+        toast.error(`Failed to delete "${removed?.name ?? "the source"}".`);
         await refetch();
       }
     },
-    [refetch, changeSources, queueSourceSave],
+    [refetch, changeSources, queueSourceSave, toast],
   );
 
   const profileId = activeProfile?.id;

@@ -65,25 +65,24 @@ router.post("/api/contacts", authMiddleware, (req: AuthedRequest, res) => {
   if (selectContactForSync(id, activeProfileId)) {
     return res.json({ id, name, friendProfileId: friendId });
   }
-  db.prepare("INSERT INTO contacts (id, profileId, name, friendProfileId) VALUES (?, ?, ?, ?)").run(
-    id,
-    activeProfileId,
-    name,
-    friendId,
-  );
-  const row = selectContactForSync(id, activeProfileId);
-  if (row) {
-    recordServerSyncOperation({
-      profileId: activeProfileId,
-      entityType: "contact",
-      entityId: id,
-      action: "create",
-      payload: contactSyncPayload(row),
-      createdAt: row.updatedAt,
-      requestMethod: req.method,
-      requestUrl: req.originalUrl,
-    });
-  }
+  db.transaction(() => {
+    db.prepare(
+      "INSERT INTO contacts (id, profileId, name, friendProfileId) VALUES (?, ?, ?, ?)",
+    ).run(id, activeProfileId, name, friendId);
+    const row = selectContactForSync(id, activeProfileId);
+    if (row) {
+      recordServerSyncOperation({
+        profileId: activeProfileId,
+        entityType: "contact",
+        entityId: id,
+        action: "create",
+        payload: contactSyncPayload(row),
+        createdAt: row.updatedAt,
+        requestMethod: req.method,
+        requestUrl: req.originalUrl,
+      });
+    }
+  })();
   res.json({ id, name, friendProfileId: friendId });
 });
 
@@ -118,53 +117,57 @@ router.patch("/api/contacts/:id", authMiddleware, (req: AuthedRequest, res) => {
     return res.json({ success: true, status: "no updates" });
   }
 
-  db.prepare(
-    `UPDATE contacts SET ${built.setClause}, updatedAt = MAX(COALESCE(updatedAt, 0), ?) WHERE id = ? AND profileId = ?`,
-  ).run(...built.values, editedAt, req.params.id, activeProfileId);
-  recordFieldEdits(
-    activeProfileId,
-    "contact",
-    req.params.id,
-    editedFields(kept, CONTACT_UPDATABLE_COLUMNS),
-    editedAt,
-  );
-  const row = selectContactForSync(req.params.id, activeProfileId);
-  if (row) {
-    recordServerSyncOperation({
-      profileId: activeProfileId,
-      entityType: "contact",
-      entityId: req.params.id,
-      action: "update",
-      payload: contactSyncPayload(row),
-      createdAt: row.updatedAt,
-      requestMethod: req.method,
-      requestUrl: req.originalUrl,
-    });
-  }
+  db.transaction(() => {
+    db.prepare(
+      `UPDATE contacts SET ${built.setClause}, updatedAt = MAX(COALESCE(updatedAt, 0), ?) WHERE id = ? AND profileId = ?`,
+    ).run(...built.values, editedAt, req.params.id, activeProfileId);
+    recordFieldEdits(
+      activeProfileId,
+      "contact",
+      req.params.id,
+      editedFields(kept, CONTACT_UPDATABLE_COLUMNS),
+      editedAt,
+    );
+    const row = selectContactForSync(req.params.id, activeProfileId);
+    if (row) {
+      recordServerSyncOperation({
+        profileId: activeProfileId,
+        entityType: "contact",
+        entityId: req.params.id,
+        action: "update",
+        payload: contactSyncPayload(row),
+        createdAt: row.updatedAt,
+        requestMethod: req.method,
+        requestUrl: req.originalUrl,
+      });
+    }
+  })();
   res.json({ success: true });
 });
 
 router.delete("/api/contacts/:id", authMiddleware, (req: AuthedRequest, res) => {
   const activeProfileId = req.profileId || "default";
   const row = selectContactForSync(req.params.id, activeProfileId);
-  const result = db
-    .prepare("DELETE FROM contacts WHERE id = ? AND profileId = ?")
-    .run(req.params.id, activeProfileId);
-  if (row && result.changes > 0) {
-    recordServerSyncOperation({
-      profileId: activeProfileId,
-      entityType: "contact",
-      entityId: req.params.id,
-      action: "delete",
-      payload: {
-        id: req.params.id,
+  db.transaction(() => {
+    const result = db
+      .prepare("DELETE FROM contacts WHERE id = ? AND profileId = ?")
+      .run(req.params.id, activeProfileId);
+    if (row && result.changes > 0) {
+      recordServerSyncOperation({
         profileId: activeProfileId,
-        updatedAt: Date.now(),
-      },
-      requestMethod: req.method,
-      requestUrl: req.originalUrl,
-    });
-  }
+        entityType: "contact",
+        entityId: req.params.id,
+        action: "delete",
+        payload: {
+          id: req.params.id,
+          profileId: activeProfileId,
+          updatedAt: Date.now(),
+        },
+        requestMethod: req.method,
+        requestUrl: req.originalUrl,
+      });
+    }
+  })();
   res.json({ success: true });
 });
 

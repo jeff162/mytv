@@ -257,6 +257,56 @@ test("a failed source edit puts back only its own change, not one made meanwhile
   );
 });
 
+test("a save the server fails says so, after putting the page back", async () => {
+  db.prepare(
+    "INSERT INTO shows (id, profileId, title, mediaType) VALUES ('show-1', ?, 'Andor', 'tv')",
+  ).run(PROFILE);
+  insertSource("src-a", "Netflix");
+  db.prepare("INSERT INTO contacts (id, profileId, name) VALUES ('sid', ?, 'Sid')").run(PROFILE);
+  db.prepare(
+    "INSERT INTO recommenders (id, profileId, parentKind, parentId, contactId, name, createdAt) VALUES (?, ?, 'show', 'show-1', NULL, 'Sid', 1)",
+  ).run(recommenderId("show", "show-1", null, "Sid"), PROFILE);
+  const { library, recs } = await mount();
+  const source = library().sources.find((s) => s.id === "src-a")!;
+  const unlinked = recs().recommenders.map((row) => row.id);
+  // Every save fails on the server; reads still work.
+  intercept = (url, init) =>
+    !init.method || init.method === "GET"
+      ? null
+      : Promise.resolve(
+          new Response(JSON.stringify({ error: "The server could not complete this request." }), {
+            status: 500,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+
+  await quietly(() =>
+    act(async () => {
+      await library().updateShow("show-1", { rating: 2 });
+      await library().updateSource(source, { name: "Max" });
+      await recs().saveRecommenders("show", "show-1", [{ contactId: null, name: "Lee" }]);
+      await recs().relinkRecommenders(unlinked, "sid");
+      await library().deleteSource("src-a");
+      await library().deleteShow("show-1");
+    }),
+  );
+
+  for (const message of [
+    'Failed to save the change to "Andor".',
+    'Failed to save the change to "Netflix".',
+    'Failed to save "Recommended by".',
+    "Failed to link the names to Sid.",
+    'Failed to delete "Netflix".',
+    'Failed to delete "Andor".',
+  ]) {
+    assert.ok(screen.getByText(message), message);
+  }
+  assert.deepEqual(
+    [library().shows.map((s) => s.id), library().sources.map((s) => s.name)],
+    [["show-1"], ["Netflix"]],
+  );
+});
+
 test("a failed show edit puts back only its own fields, not a later click's", async () => {
   db.prepare(
     "INSERT INTO shows (id, profileId, title, mediaType, comments) VALUES ('show-1', ?, 'Andor', 'tv', 'before')",
@@ -383,7 +433,12 @@ test("a failed friend delete puts back the friend and their recommender links", 
   const { recs } = await mount();
 
   refuseThenDrop("DELETE", "/api/contacts/sid");
-  await quietly(() => act(() => recs().deleteContact("sid")));
+  // Refused to the caller too, which tells the user.
+  await quietly(() =>
+    act(async () => {
+      await assert.rejects(recs().deleteContact("sid"));
+    }),
+  );
 
   assert.deepEqual(
     recs().contacts.map((c) => c.id),

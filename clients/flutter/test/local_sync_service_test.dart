@@ -367,6 +367,123 @@ void main() {
       },
     );
 
+    test('a refused change is described by why the server refused it', () async {
+      var run = 0;
+      // Queues an update for each of [refusals], pushes them with the server
+      // refusing each for its reason, and returns what the user is told.
+      Future<String?> told(
+        List<(String entityType, Map<String, Object?> fields, String reason)>
+        refusals,
+      ) async {
+        final id = '${DateTime.now().microsecondsSinceEpoch}-told-${run++}';
+        final profileId = 'profile-$id';
+        final errors = <Map<String, Object?>>[];
+        for (final (i, (entityType, fields, reason)) in refusals.indexed) {
+          final operationId = 'op-$id-$i';
+          await database.enqueueOperation(
+            LocalSyncQueueItem(
+              operationId: operationId,
+              profileId: profileId,
+              entityType: entityType,
+              entityId: '$entityType-$id-$i',
+              action: 'update',
+              payloadJson: jsonEncode({'id': '$entityType-$id-$i', ...fields}),
+              createdAt: 1782046800000,
+            ),
+          );
+          errors.add({'operationId': operationId, 'error': reason});
+        }
+        String? toast;
+        final service = LocalSyncService(
+          database: database,
+          cursor: 0,
+          profileId: profileId,
+          onChangesRefused: (detail) => toast = detail,
+          syncClient: SyncClient.forTesting(
+            baseUrl: 'http://localhost:3000',
+            deviceId: 'test-device',
+            profileIdProvider: () async => profileId,
+            httpClient: _withSnapshot((http.Request request) async {
+              if (request.url.path == '/api/sync/push') {
+                return http.Response(
+                  jsonEncode({
+                    'success': true,
+                    'accepted': errors.length,
+                    'applied': 0,
+                    'storedOnly': 0,
+                    'skipped': errors.length,
+                    'cursor': 1,
+                    'errors': errors,
+                  }),
+                  200,
+                );
+              }
+              if (request.url.path == '/api/sync/pull') {
+                return http.Response(
+                  jsonEncode({
+                    'success': true,
+                    'cursor': 1,
+                    'latestSequence': 1,
+                    'hasMore': false,
+                    'operations': [],
+                  }),
+                  200,
+                );
+              }
+              return http.Response(jsonEncode([]), 200);
+            }),
+          ),
+        );
+        await service.pushQueuedOperations();
+        expect(
+          await database.getSetting(
+            'sync.lastRejectedOperations.$profileId.detail',
+          ),
+          toast,
+        );
+        return toast;
+      }
+
+      const after = 'The device now reflects the server copy.';
+      const show = {'title': 'Severance'};
+      expect(
+        await told([('show', show, 'stale show update')]),
+        'A local change to "Severance" wasn\'t saved because it was changed on another device first. $after',
+      );
+      expect(
+        await told([('show', show, 'stale show create after delete')]),
+        'A local change to "Severance" wasn\'t saved because it was already removed on the server. $after',
+      );
+      expect(
+        await told([
+          ('source', {'name': 'Netflix'}, 'duplicate source name'),
+        ]),
+        'A local change to "Netflix" wasn\'t saved because a source with that name already exists. $after',
+      );
+      expect(
+        await told([('show', show, 'the server could not save this change')]),
+        'A local change to "Severance" wasn\'t saved because the server couldn\'t save it. $after',
+      );
+      expect(
+        await told([('contact', const {}, 'invalid contact name')]),
+        'A local change to a friend wasn\'t saved because the server refused it. $after',
+      );
+      expect(
+        await told([
+          ('show', show, 'stale show update'),
+          ('recommendation', const {}, 'stale recommendation update'),
+        ]),
+        '2 local changes weren\'t saved because they were changed on another device first. $after',
+      );
+      expect(
+        await told([
+          ('show', show, 'stale show update'),
+          ('show', show, 'the server could not save this change'),
+        ]),
+        '2 local changes weren\'t saved. $after',
+      );
+    });
+
     test('server rejected push discards queued operation with report', () async {
       final suffix = '${DateTime.now().microsecondsSinceEpoch}-rejected-push';
       final profileId = 'profile-$suffix';

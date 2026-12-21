@@ -480,7 +480,9 @@ class LocalSyncService {
         sent.where((item) => reported.contains(item.operationId)).toList(),
         kind: 'serverRejectedPushOperations',
         reason: response.errorSummary,
-        tellUser: true,
+        refusals: {
+          for (final error in response.errors) ?error.operationId: error.error,
+        },
       );
     }
 
@@ -548,13 +550,14 @@ class LocalSyncService {
     return queued.length;
   }
 
-  /// [tellUser] passes the description to [onChangesRefused]: for changes
-  /// the server refused, not ones the user chose to drop.
+  /// [refusals] are the server's reasons for refusing the changes, by
+  /// operation id, and the description goes to [onChangesRefused] too. They
+  /// are null for changes the user chose to drop, which needs no toast.
   Future<void> _discardRejectedQueuedOperations(
     List<LocalSyncQueueItem> queued, {
     required String kind,
     required String reason,
-    bool tellUser = false,
+    Map<String, String>? refusals,
   }) async {
     if (queued.isEmpty) return;
     final operationIds = queued.map((item) => item.operationId).toList();
@@ -572,13 +575,15 @@ class LocalSyncService {
       key: 'sync.lastRejectedOperations.$profileId.reason',
       value: reason,
     );
-    final detail = await _describeRejectedOperations(queued, reason);
+    final detail = refusals == null
+        ? _describeDroppedOperations(queued)
+        : await _describeRefusedOperations(queued, refusals);
     if (detail != null) {
       await database.setSetting(
         key: 'sync.lastRejectedOperations.$profileId.detail',
         value: detail,
       );
-      if (tellUser) onChangesRefused?.call(detail);
+      if (refusals != null) onChangesRefused?.call(detail);
     }
     await database.setSetting(
       key: 'sync.lastRejectedOperations.$profileId.at',
@@ -586,16 +591,35 @@ class LocalSyncService {
     );
   }
 
-  Future<String?> _describeRejectedOperations(
+  String? _describeDroppedOperations(List<LocalSyncQueueItem> queued) {
+    if (queued.isEmpty) return null;
+    return queued.length == 1
+        ? 'A local change was replaced by the server copy.'
+        : '${queued.length} local changes were replaced by the server copy.';
+  }
+
+  /// What the user is told about changes the server refused: why, when the
+  /// refusals share a reason, and which title, when there is one change.
+  /// The server's reasons are internal strings, sorted here into what the
+  /// user can make sense of ([_Refusal]).
+  Future<String?> _describeRefusedOperations(
     List<LocalSyncQueueItem> queued,
-    String reason,
+    Map<String, String> refusals,
   ) async {
     if (queued.isEmpty) return null;
+    const after = 'The device now reflects the server copy.';
     if (queued.length > 1) {
-      return '${queued.length} local updates were skipped because the server had newer data. The device now reflects the server copy.';
+      final kinds = {
+        for (final item in queued) _Refusal.of(refusals[item.operationId]),
+      };
+      final why = kinds.length == 1 ? kinds.single.becausePlural : null;
+      return '${queued.length} local changes weren\'t saved'
+          '${why == null ? '' : ' because $why'}. $after';
     }
 
     final item = queued.single;
+    final reason = refusals[item.operationId];
+    final entityType = item.entityType.toLowerCase();
     Map<String, Object?>? payload;
     try {
       payload = _decodePayload(item.payloadJson);
@@ -605,29 +629,23 @@ class LocalSyncService {
     // An update carries only the fields it changed, so the title usually
     // comes from this device's row.
     final title =
-        (payload == null ? null : _stringValue(payload['title'])) ??
+        _stringValue(payload?['title']) ??
+        _stringValue(payload?['name']) ??
         await _storedTitle(item);
     final entityLabel = title == null || title.isEmpty
-        ? item.entityType.toLowerCase()
+        ? _entityNouns[entityType] ?? 'an item'
         : '"$title"';
 
-    if (item.entityType.toLowerCase() == 'show' &&
-        reason == 'stale show progress version') {
+    if (entityType == 'show' && reason == 'stale show progress version') {
       final progressLabel = _progressLabel(payload);
-      return 'Local watched progress for $entityLabel${progressLabel == null ? '' : ' ($progressLabel)'} was skipped because the server already had newer watch progress. The device now reflects the server copy.';
+      return 'Local watched progress for $entityLabel${progressLabel == null ? '' : ' ($progressLabel)'} was skipped because the server already had newer watch progress. $after';
     }
 
-    if (item.entityType.toLowerCase() == 'show' &&
-        reason == 'stale show watch later') {
+    if (entityType == 'show' && reason == 'stale show watch later') {
       return '$entityLabel stays in Watching, because an episode was marked watched on another device.';
     }
 
-    if (item.entityType.toLowerCase() == 'show' &&
-        reason == 'stale show update after delete') {
-      return 'A local change for $entityLabel was skipped because that show was already removed on the server. The device now reflects the server copy.';
-    }
-
-    if (item.entityType.toLowerCase() == _markEntityType) {
+    if (entityType == _markEntityType) {
       final showId = _stringValue(payload?['showId']);
       final show = showId == null
           ? null
@@ -635,8 +653,21 @@ class LocalSyncService {
       return 'A change to an episode of "${_stringValue(show?['title']) ?? 'a show'}" was replaced by a newer one made elsewhere.';
     }
 
-    return 'A local ${item.entityType.toLowerCase()} ${item.action} was skipped because the server had newer data. The device now reflects the server copy.';
+    return 'A local change to $entityLabel wasn\'t saved because '
+        '${_Refusal.of(reason).becauseSingular}. $after';
   }
+
+  /// What a change is to, as the user knows it, for one with no title.
+  static const _entityNouns = <String, String>{
+    'show': 'a show',
+    'source': 'a source',
+    'recommendation': 'a recommendation',
+    'contact': 'a friend',
+    'profile': 'the profile',
+    'recommender': 'a "Recommended by" name',
+    'received': 'a received recommendation',
+    'sent': 'a sent recommendation',
+  };
 
   /// Tells the user about fields of applied updates that lost to a newer
   /// edit made elsewhere. Only toasted, not written to the rejected-changes
@@ -1762,4 +1793,51 @@ class PullApplyResult {
   final int latestSequence;
   final int appliedCount;
   final bool snapshotRequired;
+}
+
+/// Why the server refused a change, as the user is told. Sorted from the
+/// server's reason (`errors` in its push response, from
+/// `server/services/syncApplier.ts` and `applyOrRefuse` in
+/// `server/routes/sync.ts`).
+enum _Refusal {
+  /// Edited on another device first: a stale version, or an edit older
+  /// than the field's last one.
+  newer(
+    'it was changed on another device first',
+    'they were changed on another device first',
+  ),
+
+  /// Made to something deleted elsewhere since.
+  removed(
+    'it was already removed on the server',
+    'what they changed was already removed on the server',
+  ),
+
+  /// A source name another source on the list already has.
+  duplicateName(
+    'a source with that name already exists',
+    'sources with those names already exist',
+  ),
+
+  /// The server failed as it applied the change.
+  failed('the server couldn\'t save it', 'the server couldn\'t save them'),
+
+  /// Anything else: a change the server can't read or doesn't allow.
+  refused('the server refused it', 'the server refused them');
+
+  const _Refusal(this.becauseSingular, this.becausePlural);
+
+  final String becauseSingular;
+  final String becausePlural;
+
+  static _Refusal of(String? reason) {
+    if (reason == null) return refused;
+    if (reason == 'the server could not save this change') return failed;
+    if (reason == 'duplicate source name') return duplicateName;
+    if (reason.contains('after delete') || reason.contains('after its')) {
+      return removed;
+    }
+    if (reason.startsWith('stale ')) return newer;
+    return refused;
+  }
 }
