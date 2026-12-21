@@ -4,6 +4,7 @@ Thanks for your interest. MyTV is a hobbyist-scale project, so the contribution 
 
 ## Before you start
 
+- Read [docs/PROJECT_OVERVIEW.md](./docs/PROJECT_OVERVIEW.md) first. It explains how MyTV is put together, how sync works, and why the major design decisions were made, and it ends with a suggested reading order for the rest of the docs.
 - Open an issue (or comment on an existing one) before sinking time into anything more than a small fix. This protects you from working on a change that won't land — e.g., something already in progress, or a direction the project isn't taking.
 - For a quick fix (typo, small bug, missing null check, etc.) feel free to skip straight to a PR.
 - Look at [docs/backlog](./docs/backlog/README.md) before proposing a new feature — it captures both planned work and explicitly-deferred ideas with reasoning attached.

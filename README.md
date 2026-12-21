@@ -4,7 +4,7 @@
 
 MyTV is a personal show tracker designed to help manage what you are watching across streaming services. It monitors episode availability and signals when new content or seasons are released. MyTV is designed to run on a phone or tablet either as a standalone application or in conjunction with a local server it can use for synchronization, backups, sharing and updates.
 
-A server can be any machine running Windows, macOS or Linux. Phones and tablets obtain a copy of the application from a server. After installing on a phone or tablet, the server can be shut down and only started periodically, for backups or updates, or the server can be configured to start at boot and always be available on the local network. The server version also supports a browser interface so it can be used from a computer on the local network.
+A server can be any machine running Windows, macOS or Linux. Phones and tablets obtain a copy of the application from a server. After installing on a phone or tablet, the server can be shut down and only started periodically, for backups or updates, the server can be configured to start at boot and always be available on the local network, or it can simply be started by hand periodically whenever it is wanted. The server version also supports a browser interface so profiles and the configuration can be managed from any computer on the local network.
 
 Each user creates a profile which tracks what shows they are watching. If a user wants their profile on multiple devices it is easiest to leave the server running and the server handles the synchronization across the devices. The server also supports sending recommendations between profiles and it acts as a backup should the device decide to evict the application due to space constraints (this is unlikely once the app is installed on the home screen but possible).
 
@@ -17,6 +17,22 @@ Each user creates a profile which tracks what shows they are watching. If a user
     </tr>
   </table>
 </div>
+
+## Contents
+
+- **Using MyTV**
+  - [Installing MyTV](#installing-mytv)
+  - [Installation Instructions](#installation-instructions) and [Getting Started](#getting-started)
+  - [Using MyTV](#using-mytv): household sources and sharing recommendations
+  - [Features](#features)
+  - [How Devices Use MyTV](#how-devices-use-mytv) and the [Trust Model](#trust-model--deployment-assumptions)
+  - [Setting Up MyTV](docs/SETUP.md): step-by-step setup instructions and server settings
+- **Working on MyTV**
+  - [Project Overview](docs/PROJECT_OVERVIEW.md): start here before working on the code
+  - [Building From Source](#building-from-source) and the [Development Guide](docs/DEVELOPMENT.md)
+  - [Contributing](CONTRIBUTING.md), [Security Policy](SECURITY.md) and [Changelog](CHANGELOG.md)
+- **About**
+  - [License](#license) and [Acknowledgements](#acknowledgements)
 
 ## Installing MyTV
 
@@ -41,9 +57,9 @@ MyTV gets its show information from The Movie Database (TMDB), which needs a key
 MyTV comes in two flavors:
 
 - **Desktop version**: a program with a window, for Windows, macOS or Linux.
-- **Server version**: for a Linux machine (x64 or arm64). MyTV runs in the background and can be started automatically.
+- **Server version** for a Linux machine (x64 or arm64). MyTV runs in the background and can be started automatically.
 
-On Windows and Linux, each version is available as an installable package or as a portable application. On macOS the only choice is the installable package.
+On Windows and Linux, each version is available as an installable package or as a portable application. On macOS the only choice is the installable package. The versions provide the same functionality, the difference is whether there is a window associated with the application when it is running
 
 - **Installable package**: installed like any other program, and removed the same way. Data is kept in the user's directory (for the server, in `/var/lib/mytv`).
 - **Portable application**: nothing to install, the program goes in a folder of your choosing. The desktop versions keep their data in a `mytv-data` folder next to the program. The server tarball keeps it in `~/.local/share/mytv`.
@@ -131,8 +147,9 @@ MyTV is designed for **household-LAN deployment** and assumes physical-presence 
 2. Run `npm install`, `npm run build:flutter-web` and `npm run dev`.
 3. See [Development Docs](./docs/DEVELOPMENT.md) for details, including running a household server from a checkout.
 
-For a project-level description of the product direction, current Flutter work, and remaining work, see
-[Project Overview](./docs/PROJECT_OVERVIEW.md).
+Before working on the code, read the [Project Overview](./docs/PROJECT_OVERVIEW.md). It describes the
+architecture, the sync design, what is implemented, and the reasoning behind the design, and it points to
+the rest of the documentation. [CONTRIBUTING.md](./CONTRIBUTING.md) covers how to submit changes.
 
 ## License
 
