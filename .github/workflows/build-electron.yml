@@ -212,7 +212,7 @@ jobs:
             "mytv-server_${version}_amd64.deb" \
             "mytv-server_${version}_arm64.deb" \
             "MyTV-Setup-$version.exe" \
-            "MyTV-$version-Portable.exe" \
+            "MyTV-$version-Windows-Portable.zip" \
             "MyTV-$version-arm64.dmg" \
             "MyTV-$version-arm64-mac.zip" \
             "MyTV-$version.AppImage" \

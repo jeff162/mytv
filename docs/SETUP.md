@@ -53,13 +53,13 @@ The installer configures the Windows Firewall for MyTV and for Caddy. Both are a
 
 ## Windows (Portable)
 
-There is no installation process. Place the executable into a folder of your choosing and the data will be kept in a `mytv-data` folder next to the program.
+There is no installation process. Extract the zip into a folder of your choosing and the data will be kept in a `mytv-data` folder next to the program.
 
-1. Download `MyTV-<version>-Portable.exe` from the [Releases](https://github.com/jeff162/mytv/releases/latest) page.
+1. Download `MyTV-<version>-Windows-Portable.zip` from the [Releases](https://github.com/jeff162/mytv/releases/latest) page.
 
-2. Place the `.exe` in a dedicated folder.
+2. Right-click the zip, click **Extract All**, and choose a folder for MyTV. MyTV can't run from inside the zip.
 
-3. Double-click the `.exe` to run:
+3. Double-click `MyTV.exe` in that folder to run:
    - The first time, Windows says it protected your PC from an unrecognized app.
      - Click **More info**
      - Click **Run anyway**.
@@ -79,9 +79,11 @@ There is no installation process. Place the executable into a folder of your cho
 
 **Closing the window:** MyTV keeps running, so devices can still connect. Its icon in the notification area next to the clock opens the window again (click it) or quits MyTV (right-click, then **Quit MyTV**). Windows may put a new icon in the hidden icons behind **^**; drag it onto the taskbar to keep it in view.
 
-**Location of database and settings:** the `mytv-data` folder next to the `.exe`.
+**Location of database and settings:** the `mytv-data` folder next to `MyTV.exe`.
 
-**Upgrading:** Replace the `.exe` in the same folder.
+**Upgrading:** Quit MyTV, extract the new zip to a new folder, and move the `mytv-data` folder into it, next to `MyTV.exe`. Then delete the old folder.
+
+**Coming from the old portable `.exe`:** move the `mytv-data` folder that was next to it into the extracted folder, next to `MyTV.exe`.
 
 **Uninstalling:** delete the folder you created for MyTV.
 

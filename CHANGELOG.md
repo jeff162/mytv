@@ -4,6 +4,8 @@ Notable changes in each MyTV release, newest first. Changes waiting for the next
 
 ## Unreleased
 
+- The portable Windows version is now a zip, `MyTV-<version>-Windows-Portable.zip`, instead of a `.exe`. Extract it to a folder and run `MyTV.exe` from there. To keep your data from the old portable version, move its `mytv-data` folder into the new folder, next to `MyTV.exe`.
+
 ## 0.6.0
 
 The first release of MyTV, a personal show tracker: follow the shows you are watching, get notified when new episodes and seasons arrive, and share recommendations with friends.

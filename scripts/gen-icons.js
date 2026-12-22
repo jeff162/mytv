@@ -110,69 +110,6 @@ const icoPath = path.join(PROJECT_ROOT, "build", "icon.ico");
 fs.writeFileSync(icoPath, icoData);
 console.log(`[gen-icons] Wrote build/icon.ico (${ICO_SIZES.join(", ")} px)`);
 
-// --- Windows portable splash (build/portable-splash.bmp) ---
-// The portable .exe unpacks the whole app to a temporary folder on every start, before any of
-// MyTV's code runs, and shows nothing meanwhile, so a start looked like nothing was happening.
-// electron-builder's `portable.splashImage` shows this image until then. Its colors are the
-// control window's, so the splash hands over to a window that looks the same. It must be a
-// bitmap, which sharp cannot write, so the pixels are written as a 24-bit BMP here.
-const SPLASH_WIDTH = 400;
-const SPLASH_HEIGHT = 300;
-const SPLASH_ICON = 200;
-const SPLASH_BACKGROUND = { r: 0x09, g: 0x09, b: 0x0b };
-const splashText = Buffer.from(
-  `<svg width="${SPLASH_WIDTH}" height="${SPLASH_HEIGHT}" xmlns="http://www.w3.org/2000/svg">` +
-    `<text x="50%" y="265" text-anchor="middle" font-family="sans-serif" font-size="20" fill="#a1a1aa">Starting MyTV…</text>` +
-    `</svg>`,
-);
-const splash = await sharp({
-  create: {
-    width: SPLASH_WIDTH,
-    height: SPLASH_HEIGHT,
-    channels: 3,
-    background: SPLASH_BACKGROUND,
-  },
-})
-  .composite([
-    { input: await resample(SOURCE, SPLASH_ICON), top: 30, left: (SPLASH_WIDTH - SPLASH_ICON) / 2 },
-    { input: splashText, top: 0, left: 0 },
-  ])
-  .removeAlpha()
-  .raw()
-  .toBuffer();
-
-function bmp24(rgb, width, height) {
-  const rowSize = Math.ceil((width * 3) / 4) * 4;
-  const header = Buffer.alloc(54);
-  header.write("BM", 0);
-  header.writeUInt32LE(54 + rowSize * height, 2);
-  header.writeUInt32LE(54, 10);
-  header.writeUInt32LE(40, 14);
-  header.writeInt32LE(width, 18);
-  header.writeInt32LE(height, 22);
-  header.writeUInt16LE(1, 26);
-  header.writeUInt16LE(24, 28);
-  header.writeUInt32LE(rowSize * height, 34);
-  const pixels = Buffer.alloc(rowSize * height);
-  // BMP rows run bottom to top, and each pixel is blue, green, red.
-  for (let y = 0; y < height; y++) {
-    const row = (height - 1 - y) * rowSize;
-    for (let x = 0; x < width; x++) {
-      const from = (y * width + x) * 3;
-      pixels[row + x * 3] = rgb[from + 2];
-      pixels[row + x * 3 + 1] = rgb[from + 1];
-      pixels[row + x * 3 + 2] = rgb[from];
-    }
-  }
-  return Buffer.concat([header, pixels]);
-}
-
-fs.writeFileSync(
-  path.join(PROJECT_ROOT, "build", "portable-splash.bmp"),
-  bmp24(splash, SPLASH_WIDTH, SPLASH_HEIGHT),
-);
-console.log(`[gen-icons] Wrote build/portable-splash.bmp (${SPLASH_WIDTH}x${SPLASH_HEIGHT})`);
-
 // --- macOS menu bar icon (build/trayTemplate.png, @2x) ---
 // The menu bar wants a "template" image: black on transparent, which macOS recolors for a light or
 // dark menu bar. A colored icon there looks out of place and can vanish on a dark bar. This is the

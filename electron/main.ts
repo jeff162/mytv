@@ -16,6 +16,7 @@ import {
 } from "electron";
 import path from "path";
 import net from "net";
+import os from "os";
 import { fileURLToPath } from "url";
 import fs from "fs";
 import { createRequire } from "module";
@@ -190,7 +191,7 @@ function updateTray() {
       { label: status, enabled: false },
       { type: "separator" },
       {
-        label: "Open MyTV",
+        label: "Open MyTV in Browser",
         enabled: Boolean(accessUrl),
         click: () => {
           if (accessUrl) shell.openExternal(accessUrl).catch(() => {});
@@ -201,7 +202,7 @@ function updateTray() {
       {
         // Electron has already flipped the check when click runs. Turning it off or on restarts
         // MyTV, so on success this menu is not seen again; on failure it is rebuilt as it was.
-        label: "Travel mode",
+        label: "Travel mode (restarts MyTV)",
         type: "checkbox",
         checked: travelMode,
         enabled: !systemEnvKeys.has(TRAVEL_MODE_KEY),
@@ -909,16 +910,14 @@ function restartApp() {
     if (!(key in startupEnv)) delete process.env[key];
   }
   Object.assign(process.env, startupEnv);
-  // The new instance waits for this one to release its ports. The portable builds run from a copy
-  // that goes away on exit (the Windows exe's temporary unpacked copy, the AppImage's mount), so they
-  // are relaunched from the file the user started.
+  // The new instance waits for this one to release its ports. The AppImage runs from a mount that
+  // goes away on exit, so it is relaunched from the file the user started.
   process.env.MYTV_RELAUNCHED = "1";
   // A restart from the tray while the window is hidden (switching travel mode) leaves it hidden.
   if (usesTray && mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) {
     process.env.MYTV_START_HIDDEN = "1";
   }
-  const launchedFile =
-    process.env.PORTABLE_EXECUTABLE_FILE ?? (portableFolder() ? process.env.APPIMAGE : undefined);
+  const launchedFile = portableFolder() ? process.env.APPIMAGE : undefined;
   app.relaunch(launchedFile ? { execPath: launchedFile } : undefined);
   // app.exit skips the normal quit, and Windows would otherwise leave this instance's icon in the
   // tray until the pointer passes over it.
@@ -981,15 +980,23 @@ ipcMain.on("open-external-url", (_event, url: string) => {
 
 /**
  * The folder a portable build runs from, whose `mytv-data` holds its data, or null for an installed
- * app. The Windows portable exe and the Linux AppImage are both portable: each keeps its data beside
- * itself, so it survives an upgrade dropped into the same folder and never mixes with an installed
- * app's data. The AppImage runtime names the file in APPIMAGE and its mount in APPDIR. Programs it
- * starts inherit both (an editor shipped as an AppImage passes them to a terminal), so APPIMAGE
- * counts only when this process runs from that mount, or the `.deb` started from such a terminal
- * would keep its data next to another program.
+ * app. The Windows zip and the Linux AppImage are both portable: each keeps its data beside itself,
+ * so it moves with the folder and never mixes with an installed app's data.
+ * - The Windows zip is the same program as the installed one. The installer always puts its
+ *   uninstaller beside MyTV.exe, so a packaged MyTV.exe without one came from the zip.
+ * - The AppImage runtime names the file in APPIMAGE and its mount in APPDIR. Programs it starts
+ *   inherit both (an editor shipped as an AppImage passes them to a terminal), so APPIMAGE counts
+ *   only when this process runs from that mount, or the `.deb` started from such a terminal would
+ *   keep its data next to another program.
+ * - PORTABLE_EXECUTABLE_DIR names the folder outright. Nothing sets it in a release any more; it
+ *   keeps a packaged app started for a check away from the real data (docs/agent-profile.md).
  */
 function portableFolder(): string | null {
   if (process.env.PORTABLE_EXECUTABLE_DIR) return process.env.PORTABLE_EXECUTABLE_DIR;
+  if (process.platform === "win32" && app.isPackaged) {
+    const folder = path.dirname(process.execPath);
+    return fs.existsSync(path.join(folder, WINDOWS_UNINSTALLER)) ? null : folder;
+  }
   const { APPIMAGE, APPDIR } = process.env;
   if (APPIMAGE && APPDIR && process.execPath.startsWith(APPDIR + path.sep)) {
     return path.dirname(APPIMAGE);
@@ -997,8 +1004,34 @@ function portableFolder(): string | null {
   return null;
 }
 
+// What electron-builder's installer names its uninstaller ("Uninstall ${productName}.exe").
+const WINDOWS_UNINSTALLER = "Uninstall MyTV.exe";
+
+/**
+ * Whether this is the Windows zip run from inside the zip. Opening MyTV.exe in a zip, in Explorer
+ * or 7-Zip, runs it from a copy in the temporary folder, which would then hold its data and could
+ * be cleared at any time. Both paths are resolved, because TEMP may give a short (8.3) name.
+ */
+function runningFromZip(): boolean {
+  if (process.platform !== "win32" || !app.isPackaged) return false;
+  try {
+    const temp = fs.realpathSync.native(os.tmpdir()).toLowerCase() + path.sep;
+    return fs.realpathSync.native(process.execPath).toLowerCase().startsWith(temp);
+  } catch {
+    return false;
+  }
+}
+
 async function startApp() {
   try {
+    if (runningFromZip()) {
+      dialog.showErrorBox(
+        "MyTV cannot run from inside the zip file",
+        "Extract the contents of the zip to a folder, then run MyTV.exe from there.",
+      );
+      app.exit(0);
+      return;
+    }
     process.env.NODE_ENV = app.isPackaged ? "production" : process.env.NODE_ENV || "development";
     process.env.MYTV_ELECTRON_RUNTIME = app.isPackaged ? "packaged" : "development";
     process.env.APP_ROOT_PATH = path.resolve(__dirname, "..");

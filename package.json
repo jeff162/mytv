@@ -96,8 +96,9 @@
     "win": {
       "target": [
         "nsis",
-        "portable"
-      ]
+        "zip"
+      ],
+      "artifactName": "${productName}-${version}-Windows-Portable.${ext}"
     },
     "nsis": {
       "artifactName": "${productName}-Setup-${version}.${ext}",
@@ -108,10 +109,6 @@
       "createStartMenuShortcut": true,
       "shortcutName": "MyTV",
       "uninstallDisplayName": "MyTV"
-    },
-    "portable": {
-      "artifactName": "${productName}-${version}-Portable.${ext}",
-      "splashImage": "build/portable-splash.bmp"
     },
     "linux": {
       "target": [

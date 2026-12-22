@@ -70,13 +70,13 @@ The following are the instructions for installing the various configurations:
 
 | Machine | Installed | Portable |
 | --- | --- | --- |
-| Windows | [`MyTV-Setup-<version>.exe`](./docs/SETUP.md#windows-installer) | [`MyTV-<version>-Portable.exe`](./docs/SETUP.md#windows-portable) |
+| Windows | [`MyTV-Setup-<version>.exe`](./docs/SETUP.md#windows-installer) | [`MyTV-<version>-Windows-Portable.zip`](./docs/SETUP.md#windows-portable) |
 | Mac (Apple silicon) | [`MyTV-<version>-arm64.dmg`](./docs/SETUP.md#macos) | |
 | Linux desktop | [`mytv_<version>_amd64.deb`](./docs/SETUP.md#linux-desktop-deb) | [`MyTV-<version>.AppImage`](./docs/SETUP.md#linux-desktop-appimage) |
 | Linux server | [`mytv-server_<version>_amd64.deb`](./docs/SETUP.md#linux-server-deb) | [`mytv-server-<version>-linux-x64.tar.gz`](./docs/SETUP.md#linux-server-tarball) |
 | Raspberry Pi (64-bit OS) | [`mytv-server_<version>_arm64.deb`](./docs/SETUP.md#linux-server-deb) | [`mytv-server-<version>-linux-arm64.tar.gz`](./docs/SETUP.md#linux-server-tarball) |
 
-Only the installed Windows and macOS versions can start MyTV automatically when you log in. The portable Windows version and the Linux desktop versions run only when you start them. The Linux server versions start when the machine boots (the tarball once it is set up as a service).
+The Windows and macOS desktop versions can start MyTV automatically when you log in. The Linux desktop versions run only when you start them. The Linux server versions start when the machine boots (the tarball once it is set up as a service).
 
 ## Getting Started
 
