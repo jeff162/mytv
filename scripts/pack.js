@@ -22,7 +22,13 @@
 // - electron-builder runs with --publish never. On CI it otherwise uploads to the GitHub release
 //   for the package.json version, replacing that release's files with whatever this run built.
 //   The workflow attaches files to a release itself, and only for a tag.
+// - The portable Windows version is a zip made here, not by electron-builder, because its zip puts
+//   the program's files at the top of the archive. This one holds them in a `mytv-bin` folder, and
+//   MyTV keeps its data in a `mytv-data` folder beside it (`portableFolder` in electron/main.ts), so
+//   upgrading is deleting `mytv-bin` and unpacking the new zip in its place. Windows' own tar.exe
+//   writes it; Git's tar, which comes first on the path in a Git Bash shell, cannot write a zip.
 
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -126,7 +132,39 @@ async function main() {
       }
     }
     run("npx", ["electron-builder", `--${target}`, "--publish", "never"]);
+    if (target === "win") packPortableZip();
   }
+}
+
+const PORTABLE_PROGRAM_FOLDER = "mytv-bin";
+
+function packPortableZip() {
+  const release = path.join(repoRoot, "release");
+  const unpacked = path.join(release, "win-unpacked");
+  if (!fs.existsSync(path.join(unpacked, "MyTV.exe"))) {
+    throw new Error(`${unpacked} has no MyTV.exe, so there is nothing to put in the portable zip.`);
+  }
+  const { version } = JSON.parse(fs.readFileSync(path.join(repoRoot, "package.json"), "utf8"));
+  const zipFile = path.join(release, `MyTV-${version}-Windows-Portable.zip`);
+  const stage = path.join(release, "portable-zip");
+  fs.rmSync(stage, { recursive: true, force: true });
+  fs.rmSync(zipFile, { force: true });
+  fs.cpSync(unpacked, path.join(stage, PORTABLE_PROGRAM_FOLDER), { recursive: true });
+  // Real executables, so plain spawnSync rather than spawnTool (scripts/spawnTool.js).
+  const result =
+    process.platform === "win32"
+      ? spawnSync(
+          path.join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe"),
+          ["-a", "-c", "-f", zipFile, PORTABLE_PROGRAM_FOLDER],
+          { cwd: stage, stdio: "inherit" },
+        )
+      : spawnSync("zip", ["-r", "-q", zipFile, PORTABLE_PROGRAM_FOLDER], {
+          cwd: stage,
+          stdio: "inherit",
+        });
+  fs.rmSync(stage, { recursive: true, force: true });
+  if (result.status !== 0) throw new Error(`Making ${zipFile} failed.`);
+  console.log(`Wrote ${path.relative(repoRoot, zipFile)}`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

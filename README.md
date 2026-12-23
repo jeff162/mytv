@@ -62,7 +62,7 @@ MyTV comes in two flavors:
 On Windows and Linux, each version is available as an installable package or as a portable application. On macOS the only choice is the installable package. The versions provide the same functionality, the difference is whether there is a window associated with the application when it is running
 
 - **Installable package**: installed like any other program, and removed the same way. Data is kept in the user's directory (for the server, in `/var/lib/mytv`).
-- **Portable application**: nothing to install, the program goes in a folder of your choosing. The desktop versions keep their data in a `mytv-data` folder next to the program. The server tarball keeps it in `~/.local/share/mytv`.
+- **Portable application**: nothing to install, the program goes in a folder of your choosing. The desktop versions keep their data in a `mytv-data` folder, next to the program (the AppImage) or next to its `mytv-bin` folder (Windows). The server tarball keeps it in `~/.local/share/mytv`.
 
 ## Installation Instructions
 

@@ -981,11 +981,15 @@ ipcMain.on("open-external-url", (_event, url: string) => {
 });
 
 /**
- * The folder a portable build runs from, whose `mytv-data` holds its data, or null for an installed
- * app. The Windows zip and the Linux AppImage are both portable: each keeps its data beside itself,
- * so it moves with the folder and never mixes with an installed app's data.
+ * The folder whose `mytv-data` holds a portable build's data, or null for an installed app. The
+ * Windows zip and the Linux AppImage are both portable: each keeps its data beside itself, so it
+ * moves with the folder and never mixes with an installed app's data.
  * - The Windows zip is the same program as the installed one. The installer always puts its
  *   uninstaller beside MyTV.exe, so a packaged MyTV.exe without one came from the zip.
+ * - The zip holds the program in a `mytv-bin` folder (scripts/pack.js), and the data goes beside
+ *   that folder, so an upgrade deletes `mytv-bin` and unpacks the new one without touching the data
+ *   or leaving the old version's files behind. A MyTV.exe taken out of `mytv-bin` keeps its data
+ *   beside itself.
  * - The AppImage runtime names the file in APPIMAGE and its mount in APPDIR. Programs it starts
  *   inherit both (an editor shipped as an AppImage passes them to a terminal), so APPIMAGE counts
  *   only when this process runs from that mount, or the `.deb` started from such a terminal would
@@ -997,7 +1001,10 @@ function portableFolder(): string | null {
   if (process.env.PORTABLE_EXECUTABLE_DIR) return process.env.PORTABLE_EXECUTABLE_DIR;
   if (process.platform === "win32" && app.isPackaged) {
     const folder = path.dirname(process.execPath);
-    return fs.existsSync(path.join(folder, WINDOWS_UNINSTALLER)) ? null : folder;
+    if (fs.existsSync(path.join(folder, WINDOWS_UNINSTALLER))) return null;
+    return path.basename(folder).toLowerCase() === PORTABLE_PROGRAM_FOLDER
+      ? path.dirname(folder)
+      : folder;
   }
   const { APPIMAGE, APPDIR } = process.env;
   if (APPIMAGE && APPDIR && process.execPath.startsWith(APPDIR + path.sep)) {
@@ -1008,6 +1015,8 @@ function portableFolder(): string | null {
 
 // What electron-builder's installer names its uninstaller ("Uninstall ${productName}.exe").
 const WINDOWS_UNINSTALLER = "Uninstall MyTV.exe";
+// The folder the Windows zip holds the program in (`PORTABLE_PROGRAM_FOLDER` in scripts/pack.js).
+const PORTABLE_PROGRAM_FOLDER = "mytv-bin";
 
 /**
  * Whether this is the Windows zip run from inside the zip. Opening MyTV.exe in a zip, in Explorer
@@ -1052,7 +1061,7 @@ async function startApp() {
       // folder. The data never falls back to the installed app's folder.
       throw new Error(
         portableDir
-          ? `MyTV keeps its data in ${userDataPath}, next to the program, and cannot write there. Move MyTV to a folder you can write to.`
+          ? `MyTV keeps its data in ${userDataPath} and cannot write there. Move MyTV to a folder you can write to.`
           : `MyTV cannot write to its data folder, ${userDataPath}: ${err.message}`,
       );
     }

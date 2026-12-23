@@ -4,7 +4,7 @@ Notable changes in each MyTV release, newest first. Changes waiting for the next
 
 ## Unreleased
 
-- The portable Windows version is now a zip, `MyTV-<version>-Windows-Portable.zip`, instead of a `.exe`. Extract it to a folder and run `MyTV.exe` from there. To keep your data from the old portable version, move its `mytv-data` folder into the new folder, next to `MyTV.exe`.
+- The portable Windows version is now a zip, `MyTV-<version>-Windows-Portable.zip`, instead of a `.exe`. Make a folder for MyTV, extract the zip into it, and run `mytv-bin\MyTV.exe`. MyTV keeps its data in a `mytv-data` folder next to `mytv-bin`, so upgrading is deleting `mytv-bin` and extracting the new zip. To keep your data from the old portable version, move its `mytv-data` folder into the MyTV folder, next to `mytv-bin`.
 
 ## 0.6.0
 

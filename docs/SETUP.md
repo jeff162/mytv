@@ -38,7 +38,7 @@ The installed version acts like a standard application and keeps its data in `%A
    - Check **Share the TMDB key with devices**.
    - Click **Save**.
 
-4. Click **Settings** to close the panel. The window displays a QR code for the next step.
+4. Click **Hide Settings** to close the panel. The window displays a QR code for the next step.
 5. Continue with [Set Up Phones and Tablets](#set-up-phones-and-tablets).
 
 The installer configures the Windows Firewall for MyTV and for Caddy. Both are allowed on private networks and blocked on public ones. You can verify in **Settings → Network & internet** that your Wi-Fi or Ethernet connection is configured as a **Private network**.
@@ -53,37 +53,39 @@ The installer configures the Windows Firewall for MyTV and for Caddy. Both are a
 
 ## Windows (Portable)
 
-There is no installation process. Extract the zip into a folder of your choosing and the data will be kept in a `mytv-data` folder next to the program.
+There is no installation process. The zip holds a `mytv-bin` folder with the program, and MyTV keeps its data in a `mytv-data` folder next to it.
 
-1. Download `MyTV-<version>-Windows-Portable.zip` from the [Releases](https://github.com/jeff162/mytv/releases/latest) page.
+1. Make a folder for MyTV in your user folder, for example `C:\Users\<you>\MyTV`.
 
-2. Right-click the zip, click **Extract All**, and choose a folder for MyTV. MyTV can't run from inside the zip.
+2. Download `MyTV-<version>-Windows-Portable.zip` from the [Releases](https://github.com/jeff162/mytv/releases/latest) page.
 
-3. Double-click `MyTV.exe` in that folder to run:
+3. Right-click the zip and click **Extract All**. Change the folder it suggests to the MyTV folder from step 1, then click **Extract**. MyTV can't run from inside the zip.
+
+4. Double-click `mytv-bin\MyTV.exe` to run:
    - The first time, Windows says it protected your PC from an unrecognized app.
      - Click **More info**
      - Click **Run anyway**.
-   - A `mytv-data` folder is created to hold the database and cache.
+   - A `mytv-data` folder is created next to `mytv-bin` to hold the database and cache.
 
-4. Windows asks (separately) whether MyTV and Caddy should be allowed to access Public **and** Private networks:
+5. Windows asks (separately) whether MyTV and Caddy should be allowed to access Public **and** Private networks:
    - For both, click *more* and uncheck Public so that only private access is allowed.
    - Check in **Settings → Network & internet** that your Wi-Fi or Ethernet connection is a **Private network**.
 
-5. MyTV opens the **Settings** panel:
+6. MyTV opens the **Settings** panel:
    - Enter your TMDB key.
    - Check **Share the TMDB key with devices**.
    - Click **Save**.
 
-6. Click **Settings** to close the panel and the window now displays a QR code.
-7. Continue with [Set Up Phones and Tablets](#set-up-phones-and-tablets).
+7. Click **Hide Settings** to close the panel and the window now displays a QR code.
+8. Continue with [Set Up Phones and Tablets](#set-up-phones-and-tablets).
 
 **Closing the window:** MyTV keeps running, so devices can still connect. Its icon in the notification area next to the clock opens the window again (click it) or quits MyTV (right-click, then **Quit MyTV**). Windows may put a new icon in the hidden icons behind **^**; drag it onto the taskbar to keep it in view.
 
-**Location of database and settings:** the `mytv-data` folder next to `MyTV.exe`.
+**Location of database and settings:** the `mytv-data` folder next to `mytv-bin`.
 
-**Upgrading:** Quit MyTV, extract the new zip to a new folder, and move the `mytv-data` folder into it, next to `MyTV.exe`. Then delete the old folder.
+**Upgrading:** Quit MyTV, delete the `mytv-bin` folder, and extract the new zip into the MyTV folder as in step 3. The data in `mytv-data` stays as it is.
 
-**Coming from the old portable `.exe`:** move the `mytv-data` folder that was next to it into the extracted folder, next to `MyTV.exe`.
+**Coming from the old portable `.exe`:** move the `mytv-data` folder that was next to it into the MyTV folder, next to `mytv-bin`.
 
 **Uninstalling:** delete the folder you created for MyTV.
 
@@ -111,7 +113,7 @@ MyTV runs on Macs with Apple silicon.
    - Check **Share the TMDB key with devices**.
    - Click **Save**.
 
-6. Click **Settings** to close the panel and the window changes to display a QR code.
+6. Click **Hide Settings** to close the panel and the window changes to display a QR code.
 7. Continue with [Set Up Phones and Tablets](#set-up-phones-and-tablets).
 
 **Closing the window:** MyTV keeps running, so devices can still connect, and its icon leaves the Dock. The MyTV icon in the menu bar opens the window again or quits MyTV.
@@ -135,7 +137,7 @@ The desktop app needs a desktop (virtual or physical) for its display. To run My
    - Check **Share the TMDB key with devices**.
    - Click **Save**.
 
-4. Click **Settings** to close the panel and the window changes to display a QR code.
+4. Click **Hide Settings** to close the panel and the window changes to display a QR code.
 5. Continue with [Set Up Phones and Tablets](#set-up-phones-and-tablets).
 
 **Location of database and settings:** `~/.config/mytv`. The **Data folder** link in MyTV's window displays it in the file manager.
@@ -163,7 +165,7 @@ The AppImage is a portable version and keeps everything in a `mytv-data` folder 
    - Check **Share the TMDB key with devices**.
    - Click **Save**.
 
-5. Click **Settings** to close the panel. The window changes to display a QR code.
+5. Click **Hide Settings** to close the panel. The window changes to display a QR code.
 6. Continue with [Set Up Phones and Tablets](#set-up-phones-and-tablets).
 
 **Location of database and settings:** the `mytv-data` folder next to the AppImage.

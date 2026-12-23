@@ -95,10 +95,8 @@
     },
     "win": {
       "target": [
-        "nsis",
-        "zip"
-      ],
-      "artifactName": "${productName}-${version}-Windows-Portable.${ext}"
+        "nsis"
+      ]
     },
     "nsis": {
       "artifactName": "${productName}-Setup-${version}.${ext}",
