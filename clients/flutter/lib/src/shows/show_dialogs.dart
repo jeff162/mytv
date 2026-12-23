@@ -290,6 +290,18 @@ class _ArchiveShowDialogState extends State<_ArchiveShowDialog> {
     super.dispose();
   }
 
+  /// Blank notes are null, as Accept and Add Title store them. A box left
+  /// blank keeps a blank value already stored (such as an older `""`), so
+  /// the sync diff sees no change and does not send null over notes written
+  /// on another device since this copy was synced.
+  Object? _commentsToSave() {
+    final text = _comments.text;
+    if (text.trim().isNotEmpty) return text;
+    final stored = _payload['comments'];
+    final storedText = ShowPayloadHelper.asStringValue(stored) ?? '';
+    return storedText.trim().isEmpty ? stored : null;
+  }
+
   void _save() {
     final show = widget.show;
     final reviewOnly = widget.reviewOnly;
@@ -310,7 +322,7 @@ class _ArchiveShowDialogState extends State<_ArchiveShowDialog> {
         payloadUpdates: {
           'rating': _rating,
           'suggestToOthers': _suggestToOthers,
-          'comments': _comments.text,
+          'comments': _commentsToSave(),
         },
         recommenders: widget.recommendedBy == null ? null : recommenders,
       ),

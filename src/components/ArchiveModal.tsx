@@ -74,7 +74,10 @@ export default function ArchiveModal({ show, onClose, mode = "archive" }: Archiv
       if (suggestToOthers !== !!show.suggestToOthers) {
         updateData.suggestToOthers = suggestToOthers ? 1 : 0;
       }
-      if (comments !== (show.comments || "")) updateData.comments = comments;
+      // Blank notes are null, as Accept and Add Title store them.
+      if (comments !== (show.comments || "")) {
+        updateData.comments = comments.trim() ? comments : null;
+      }
       if (asksWatchedOn && watchedOn !== (show.service ?? "")) {
         updateData.service = watchedOn || null;
       }

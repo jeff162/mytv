@@ -113,13 +113,6 @@ Skipping is only in Update Progress, so dismissing a special that is Up Next tak
 specials line first ([Episode marks](../architecture.md#episode-marks)). If that proves too much, a Skip on
 the card, shown only while a special is Up Next, is the place to add it.
 
-### The Notes dialogs store an empty string for no notes
-
-The web Notes dialog (`ArchiveModal.tsx`) and Flutter's Notes and Archive save (`show_dialogs.dart`)
-send `comments` as typed, so saving with an empty box stores `""` rather than null, while Accept and
-Add Title store null for no notes. Sending null for
-blank notes would make the two mean the same thing everywhere.
-
 ## Server, web client and tooling
 
 ### Away from home without a local DNS server

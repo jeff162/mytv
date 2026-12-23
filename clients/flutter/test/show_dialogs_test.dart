@@ -308,6 +308,28 @@ void main() {
     expect(saved.single?.isArchived, isFalse);
   });
 
+  testWidgets('clearing the notes saves null, as Accept and Add Title do', (
+    tester,
+  ) async {
+    final saved = await openReviewDialog(
+      tester,
+      payload: {'comments': 'Worth it.'},
+    );
+    await tester.enterText(find.byType(TextField), '  ');
+    await save(tester);
+    expect(saved.single?.payloadUpdates['comments'], isNull);
+  });
+
+  // Sending null for an untouched "" would be a change to sync, and could
+  // overwrite notes written since on another device.
+  testWidgets('an untouched blank box keeps the blank value stored', (
+    tester,
+  ) async {
+    final saved = await openReviewDialog(tester, payload: {'comments': ''});
+    await save(tester);
+    expect(saved.single?.payloadUpdates['comments'], '');
+  });
+
   // A rating added by mistake can be taken back, and saving needs none,
   // because the dialog also holds notes on a show not yet finished.
   testWidgets('tapping the current rating clears it, and saving needs no '
