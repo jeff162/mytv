@@ -24,6 +24,11 @@ contextBridge.exposeInMainWorld("mytv", {
   saveSettings: (updates) => ipcRenderer.invoke("settings-save", updates),
   loadTravelMode: () => ipcRenderer.invoke("travel-mode-load"),
   setTravelMode: (on) => ipcRenderer.invoke("travel-mode-set", on),
+  loadLoginItem: () => ipcRenderer.invoke("login-item-load"),
+  setLoginItem: (on) => ipcRenderer.invoke("login-item-set", on),
+  onLoginItemChanged: (listener) => {
+    ipcRenderer.on("login-item-changed", () => listener());
+  },
   onStartupLog: (listener) => {
     ipcRenderer.on("startup-log", (_event, payload) => listener(payload));
   },

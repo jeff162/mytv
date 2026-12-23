@@ -28,6 +28,13 @@ import {
   validateSettings,
 } from "./desktopSettings";
 import {
+  LOGIN_ARGUMENT,
+  loginItemState,
+  repairLoginItem,
+  setLoginItem,
+  type LoginItemContext,
+} from "./loginItem";
+import {
   claimInstance,
   conflictMessage,
   databaseClaim,
@@ -49,8 +56,11 @@ let userDataPath = "";
 // Set by a restart begun while the window was hidden in the tray (`restartApp`), so the new instance
 // stays in the tray too. Taken out before startupEnv is copied, or a later restart from the window
 // would pass it on again.
-const startHidden = process.env.MYTV_START_HIDDEN === "1";
+const restartedHidden = process.env.MYTV_START_HIDDEN === "1";
 delete process.env.MYTV_START_HIDDEN;
+// A start at login (electron/loginItem.ts) goes straight to the tray too.
+const startedAtLogin = process.argv.includes(LOGIN_ARGUMENT);
+const startHidden = restartedHidden || startedAtLogin;
 // Taken before any `.env` file is loaded: a setting named here comes from the system environment,
 // which wins over every file, so the Settings panel shows it as fixed rather than offer an edit
 // that would have no effect.
@@ -214,11 +224,54 @@ function updateTray() {
           }
         },
       },
+      ...loginItemMenu(),
       { type: "separator" },
       { label: "Quit MyTV", click: () => app.quit() },
     ]),
   );
 }
+
+// Start at login is offered by the packaged app on Windows and macOS: a run from the repository
+// would register Electron itself.
+const loginItemOffered = usesTray && app.isPackaged;
+
+function loginItemContext(): LoginItemContext {
+  return {
+    platform: process.platform,
+    execPath: process.execPath,
+    portable: process.platform === "win32" && portableFolder() !== null,
+  };
+}
+
+function loginItemMenu(): Electron.MenuItemConstructorOptions[] {
+  if (!loginItemOffered) return [];
+  const state = loginItemState(loginItemContext());
+  return [
+    {
+      label: "Start at login",
+      type: "checkbox",
+      checked: state.on,
+      enabled: state.available,
+      click: (item) => {
+        const error = setLoginItem(loginItemContext(), item.checked);
+        if (error) dialog.showErrorBox("Start at login was not changed", error);
+        updateTray();
+        mainWindow?.webContents.send("login-item-changed");
+      },
+    },
+  ];
+}
+
+ipcMain.handle("login-item-load", () =>
+  loginItemOffered ? loginItemState(loginItemContext()) : null,
+);
+
+ipcMain.handle("login-item-set", (_event, on: unknown) => {
+  if (!loginItemOffered || typeof on !== "boolean") return { error: "Must be on or off." };
+  const error = setLoginItem(loginItemContext(), on);
+  updateTray();
+  return { error, state: loginItemState(loginItemContext()) };
+});
 
 function getDbIdentity() {
   return path.resolve(process.env.DB_NAME || path.join(userDataPath, "mytv.db"));
@@ -512,6 +565,40 @@ function createWindow() {
             help.textContent = error;
           }
 
+          // Start at login applies as soon as it is switched, so it is a switch like travel mode
+          // rather than a field the Save button writes. Null where it is not offered.
+          function renderLoginItem(state) {
+            const box = document.getElementById('login-item');
+            if (!state) {
+              box.style.display = 'none';
+              return;
+            }
+            const input = document.getElementById('login-item-switch');
+            const help = document.getElementById('login-item-help');
+            input.checked = state.on;
+            input.disabled = !state.available;
+            help.style.color = '#a1a1aa';
+            help.textContent = state.available
+              ? 'MyTV starts when you log in to this computer, without opening this window.'
+              : state.reason;
+            box.style.display = 'block';
+          }
+          async function loadLoginItem() {
+            renderLoginItem(await mytv.loadLoginItem());
+          }
+          async function switchLoginItem(on) {
+            const input = document.getElementById('login-item-switch');
+            input.disabled = true;
+            const result = await mytv.setLoginItem(on);
+            if (result.state) renderLoginItem(result.state);
+            else input.disabled = false;
+            if (result.error) {
+              const help = document.getElementById('login-item-help');
+              help.style.color = '#f87171';
+              help.textContent = result.error;
+            }
+          }
+
           let loadedValues = {};
           let settingsByKey = {};
 
@@ -703,6 +790,8 @@ function createWindow() {
               if (payload.detailUrl) refreshDeviceSetup();
             });
             renderTravelMode(await mytv.loadTravelMode());
+            mytv.onLoginItemChanged(loadLoginItem);
+            await loadLoginItem();
             const state = await mytv.loadSettings();
             renderSettings(state);
             // A first run with no TMDB key opens Settings, since search does not work until it is set.
@@ -748,6 +837,13 @@ function createWindow() {
         </div>
         <div id="settings-container" style="display: none; flex: 1 1 auto; min-height: 0; border-top: 1px solid #27272a; overflow: auto; user-select: text;">
           <div style="max-width: 520px; margin: 0 auto; padding: 8px 20px 20px;">
+            <div id="login-item" style="display: none; margin: 12px 0 16px 0;">
+              <label style="display: inline-flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 600; cursor: pointer;">
+                <span class="switch"><input id="login-item-switch" type="checkbox" role="switch" onchange="switchLoginItem(this.checked)" /><span></span></span>
+                Start at login
+              </label>
+              <div id="login-item-help" style="margin-top: 4px; font-size: 12px; color: #a1a1aa; line-height: 1.45;"></div>
+            </div>
             <div style="display: flex; gap: 4px; border-bottom: 1px solid #27272a; margin-bottom: 16px;">
               <button id="tab-button-tmdb" onclick="showTab('tmdb')" style="${TAB_STYLE}">TMDB</button>
               <button id="tab-button-advanced" onclick="showTab('advanced')" style="${TAB_STYLE}">Advanced</button>
@@ -920,7 +1016,9 @@ function restartApp() {
     process.env.MYTV_START_HIDDEN = "1";
   }
   const launchedFile = portableFolder() ? process.env.APPIMAGE : undefined;
-  app.relaunch(launchedFile ? { execPath: launchedFile } : undefined);
+  // Without the login argument: a restart after a start at login is not one.
+  const args = process.argv.slice(1).filter((arg) => arg !== LOGIN_ARGUMENT);
+  app.relaunch(launchedFile ? { execPath: launchedFile, args } : { args });
   // app.exit skips the normal quit, and Windows would otherwise leave this instance's icon in the
   // tray until the pointer passes over it.
   tray?.destroy();
@@ -1113,9 +1211,15 @@ async function startApp() {
     createWindow();
     if (usesTray) createTray();
     if (usesTray && startHidden) {
-      // It was hidden before the restart, so the notice that it is still running was already given.
-      hideNoticeShown = true;
+      // Hidden before the restart, so the notice that it is still running was already given. A start
+      // at login has not shown it, so the first close of the window still says where MyTV went.
+      if (restartedHidden) hideNoticeShown = true;
       if (process.platform === "darwin") app.dock?.hide();
+    }
+    // The zip's folder or the Mac app may have moved since start at login was turned on.
+    if (loginItemOffered && repairLoginItem(loginItemContext())) {
+      console.log(`Start at login now runs ${process.execPath}`);
+      updateTray();
     }
 
     try {

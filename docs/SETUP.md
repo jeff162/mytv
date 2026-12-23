@@ -333,6 +333,7 @@ The app works anywhere, but it syncs only when it can reach the server, and the 
 
 The desktop app's **Settings** covers the common settings:
 
+- **Start at login** (Windows and macOS): MyTV starts when you log in, with its icon in the notification area (the menu bar on a Mac) and no window. It applies as soon as it's switched, and it's also in the menu of MyTV's tray icon. On a Mac, move MyTV to the Applications folder first. macOS lists it in **System Settings → General → Login Items**, under **Allow in the Background**.
 - **TMDB tab**: the key, with a link to TMDB's page for getting a free one and a **Test** button that asks TMDB whether it accepts the key (a newly saved key is checked automatically). Also the watch region and whether devices can copy the key. These apply as soon as they're saved.
 - **Advanced tab**: server name, network name, port, and whether to start MyTV's own Caddy. The defaults work, and changes apply after **Restart MyTV**.
 
