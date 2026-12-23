@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Jeffrey Orlin
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -43,6 +44,41 @@ class CertificatePanelPage extends StatefulWidget {
 
 class _CertificatePanelPageState extends State<CertificatePanelPage> {
   String _deviceId = defaultCertificateDeviceId();
+  bool _copied = false;
+
+  /// This server's address, for opening it in another browser (on an
+  /// iPhone, Safari, the only one there that can install the certificate).
+  String get _address => '${widget.certificate.downloadUrl.origin}/';
+
+  /// Opens the address in Safari from another iPhone browser: iOS 17 and
+  /// later hand an `x-safari-https://` link to Safari. Apple does not
+  /// document it, so Copy address stays beside it; where it does nothing,
+  /// nothing breaks.
+  Future<void> _openInSafari() async {
+    final url = Uri.parse('x-safari-$_address');
+    try {
+      await launchUrl(
+        url,
+        mode: kIsWeb
+            ? LaunchMode.platformDefault
+            : LaunchMode.externalApplication,
+        webOnlyWindowName: kIsWeb ? '_self' : null,
+      );
+    } catch (error) {
+      debugPrint('Opening $url failed: $error');
+    }
+  }
+
+  Future<void> _copyAddress() async {
+    var copied = true;
+    try {
+      await Clipboard.setData(ClipboardData(text: _address));
+    } catch (error) {
+      debugPrint('Copying $_address failed: $error');
+      copied = false;
+    }
+    if (mounted) setState(() => _copied = copied);
+  }
 
   CertificateDeviceText get _device => CertificatePanelText.devices.firstWhere(
     (device) => device.id == _deviceId,
@@ -122,6 +158,14 @@ class _CertificatePanelPageState extends State<CertificatePanelPage> {
                 text: device.steps[i],
                 standsOut:
                     device.lastStepStandsOut && i == device.steps.length - 1,
+                below: i == 0 && device.firstStepCopiesAddress
+                    ? _CopyAddress(
+                        address: _address,
+                        copied: _copied,
+                        onCopy: _copyAddress,
+                        onOpenInSafari: _openInSafari,
+                      )
+                    : null,
               ),
             if (device.note.isNotEmpty) ...[
               const SizedBox(height: 4),
@@ -219,15 +263,72 @@ class _Callout extends StatelessWidget {
   }
 }
 
+/// The buttons that open the server's address in Safari and copy it, with
+/// the address beside them for copying by hand.
+class _CopyAddress extends StatelessWidget {
+  const _CopyAddress({
+    required this.address,
+    required this.copied,
+    required this.onCopy,
+    required this.onOpenInSafari,
+  });
+
+  final String address;
+  final bool copied;
+  final VoidCallback onCopy;
+  final VoidCallback onOpenInSafari;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Wrap(
+        spacing: 12,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          FilledButton.icon(
+            onPressed: onOpenInSafari,
+            icon: const Icon(Icons.explore, size: 16),
+            label: const Text(CertificatePanelText.openInSafari),
+          ),
+          OutlinedButton.icon(
+            onPressed: onCopy,
+            icon: Icon(copied ? Icons.check : Icons.copy, size: 16),
+            label: Text(
+              copied
+                  ? CertificatePanelText.addressCopied
+                  : CertificatePanelText.copyAddress,
+            ),
+          ),
+          SelectableText(
+            address,
+            style: TextStyle(
+              fontSize: 12,
+              fontFamily: 'monospace',
+              color: palette.textSecondary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _Step extends StatelessWidget {
   const _Step({
     required this.number,
     required this.text,
     required this.standsOut,
+    this.below,
   });
 
   final int number;
   final String text;
+
+  /// Shown under the step's text, such as a button the step needs.
+  final Widget? below;
 
   /// A step that is easy to miss (an iPhone's full trust) is boxed and bold.
   final bool standsOut;
@@ -251,14 +352,22 @@ class _Step extends StatelessWidget {
           ),
         ),
         Expanded(
-          child: Text(
-            text,
-            style: TextStyle(
-              fontSize: 14,
-              height: 1.625,
-              fontWeight: standsOut ? FontWeight.w700 : FontWeight.normal,
-              color: standsOut ? palette.onAccentTint : palette.textSecondary,
-            ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                text,
+                style: TextStyle(
+                  fontSize: 14,
+                  height: 1.625,
+                  fontWeight: standsOut ? FontWeight.w700 : FontWeight.normal,
+                  color: standsOut
+                      ? palette.onAccentTint
+                      : palette.textSecondary,
+                ),
+              ),
+              ?below,
+            ],
           ),
         ),
       ],

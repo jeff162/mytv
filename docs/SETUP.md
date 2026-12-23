@@ -237,7 +237,7 @@ Devices download the MyTV app from the server's HTTPS address, which the server'
 
 ### iPhone and iPad
 
-1. Scan the server's QR code with the Camera and open the link in Safari.
+1. Scan the server's QR code with the Camera and open the link in Safari. Only Safari can install the certificate. The Camera opens the link in your default browser, so if that isn't Safari, tap **Open in Safari** on the certificate steps (step 3). If nothing happens, tap **Copy address** and paste the address into Safari.
 
 2. Safari warns that the connection is not private.
    - Tap **Show Details**

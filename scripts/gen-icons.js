@@ -43,7 +43,8 @@ const PWA_TARGETS = [
 ];
 
 // Sizes embedded in build/icon.ico. Entries ≤ SMALL_THRESHOLD use
-// `icon-small.png` when it exists; everything else uses `icon.png`.
+// `icon-small.png` when it exists, otherwise `icon.png`, with the border trimmed; everything else
+// uses `icon.png` as it is.
 const ICO_SIZES = [16, 24, 32, 48, 64, 128, 256];
 const SMALL_THRESHOLD = 48;
 
@@ -100,10 +101,16 @@ for (const { size, out } of PWA_TARGETS) {
 }
 
 // --- Windows ICO (multi-resolution) ---
+// The small entries are what the taskbar and the notification area show, next to icons that fill
+// their square. The source leaves a wide transparent border around the TV, which at 16 px left it
+// about 9 px wide, so those entries are made from the source with the border trimmed. The larger
+// ones keep it, as Explorer's large icons and the installer expect some space around the picture.
+const smallIcon = await sharp(smallSourceExists ? SMALL_SOURCE : SOURCE)
+  .trim()
+  .png()
+  .toBuffer();
 const icoBuffers = await Promise.all(
-  ICO_SIZES.map((size) =>
-    resample(smallSourceExists && size <= SMALL_THRESHOLD ? SMALL_SOURCE : SOURCE, size),
-  ),
+  ICO_SIZES.map((size) => resample(size <= SMALL_THRESHOLD ? smallIcon : SOURCE, size)),
 );
 const icoData = await pngToIco(icoBuffers);
 const icoPath = path.join(PROJECT_ROOT, "build", "icon.ico");
@@ -186,7 +193,7 @@ async function badged(sourcePng, color) {
 }
 const badgedTargets = [
   [await badged(trimmedSilhouette, { r: 0, g: 0, b: 0 }), "trayConnectedTemplate", [1, 2]],
-  [await badged(SOURCE, { r: 0x22, g: 0xc5, b: 0x5e }), "trayConnected", [1, 1.5, 2]],
+  [await badged(smallIcon, { r: 0x22, g: 0xc5, b: 0x5e }), "trayConnected", [1, 1.5, 2]],
 ];
 for (const [image, base, scales] of badgedTargets) {
   for (const scale of scales) {

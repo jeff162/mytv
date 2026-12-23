@@ -16,6 +16,9 @@ abstract final class CertificatePanelText {
   static const whatTrustingMeans =
       "Installing the certificate tells this device to trust anything this server vouches for, and that could be any website, not just MyTV. Best practice is to remove this if it is no longer needed.";
   static const download = "Download the certificate";
+  static const copyAddress = "Copy address";
+  static const addressCopied = "Copied. Paste it into Safari.";
+  static const openInSafari = "Open in Safari";
   static const deviceLabel = "Steps for";
   static const reopen =
       "Afterwards, close the browser and open this address again. Once the certificate is trusted, the warning is gone.";
@@ -37,11 +40,13 @@ abstract final class CertificatePanelText {
       id: "iphone",
       name: "iPhone and iPad",
       steps: [
-        "Download the certificate in Safari and allow the configuration profile.",
+        "Use Safari. Other browsers on iPhone and iPad can download the certificate but cannot install it. If this page is open in another browser, copy its address into Safari.",
+        "Download the certificate and allow the configuration profile.",
         "In Settings, open General, then VPN & Device Management, and install the downloaded profile.",
         "In Settings, open General, then About, then Certificate Trust Settings, and turn on full trust for the certificate.",
       ],
       lastStepStandsOut: true,
+      firstStepCopiesAddress: true,
       note: "",
       install: "In Safari, tap Share, then Add to Home Screen.",
       removing:
@@ -56,6 +61,7 @@ abstract final class CertificatePanelText {
         "Choose CA certificate, confirm the warning, and pick the downloaded file.",
       ],
       lastStepStandsOut: false,
+      firstStepCopiesAddress: false,
       note:
           "Android then says the network may be monitored. That is expected for a certificate installed this way.",
       install: "In Chrome's menu, tap Add to Home screen, then Install.",
@@ -73,6 +79,7 @@ abstract final class CertificatePanelText {
         "Accept the security warning.",
       ],
       lastStepStandsOut: false,
+      firstStepCopiesAddress: false,
       note:
           "The browser's own certificate manager can import the file as well; the store to choose is the same.",
       install:
@@ -89,6 +96,7 @@ abstract final class CertificatePanelText {
         "Set \"When using this certificate\" to Always Trust.",
       ],
       lastStepStandsOut: false,
+      firstStepCopiesAddress: false,
       note: "",
       install:
           "In Safari, choose File, then Add to Dock. In Chrome, choose the install button at the right of the address bar.",
@@ -104,6 +112,7 @@ abstract final class CertificatePanelText {
         "Import the downloaded file and trust it for identifying websites.",
       ],
       lastStepStandsOut: false,
+      firstStepCopiesAddress: false,
       note: "",
       install:
           "In Chrome, choose the install button at the right of the address bar.",
@@ -122,6 +131,9 @@ abstract final class CertificatePanelText {
     'whatItIs': whatItIs,
     'whatTrustingMeans': whatTrustingMeans,
     'download': download,
+    'copyAddress': copyAddress,
+    'addressCopied': addressCopied,
+    'openInSafari': openInSafari,
     'deviceLabel': deviceLabel,
     'reopen': reopen,
     'installTitle': installTitle,
@@ -144,6 +156,7 @@ class CertificateDeviceText {
     required this.name,
     required this.steps,
     required this.lastStepStandsOut,
+    required this.firstStepCopiesAddress,
     required this.note,
     required this.install,
     required this.removing,
@@ -155,6 +168,10 @@ class CertificateDeviceText {
 
   /// The last step is easy to miss, so it is shown apart from the rest.
   final bool lastStepStandsOut;
+
+  /// The first step has buttons that open the server's address in Safari and copy it, for an
+  /// iPhone, where only Safari can install the certificate.
+  final bool firstStepCopiesAddress;
 
   /// Shown after the steps; empty for none.
   final String note;
@@ -168,6 +185,7 @@ class CertificateDeviceText {
     'name': name,
     'steps': steps,
     'lastStepStandsOut': lastStepStandsOut,
+    'firstStepCopiesAddress': firstStepCopiesAddress,
     'note': note,
     'install': install,
     'removing': removing,

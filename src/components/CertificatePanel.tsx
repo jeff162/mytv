@@ -9,7 +9,7 @@
 // on to installing MyTV.
 
 import React, { useState } from "react";
-import { ChevronLeft, Download } from "lucide-react";
+import { Check, ChevronLeft, Compass, Copy, Download } from "lucide-react";
 
 import PageHeader from "./PageHeader";
 import panel from "../../shared/certificate-panel.json";
@@ -30,6 +30,36 @@ export function defaultCertificateDeviceId(
   return "linux";
 }
 
+// Opens an https address in Safari from another iPhone browser: iOS 17 and later hand an
+// `x-safari-https://` link to Safari. Apple does not document it, so Copy address stays beside it;
+// where it does nothing, nothing breaks.
+export function safariLink(origin: string): string {
+  return `x-safari-${origin}/`;
+}
+
+// Copies this server's address, for opening it in another browser (on an iPhone, Safari, the only one
+// there that can install the certificate). The clipboard API is refused on some pages, such as one
+// whose certificate the browser was told to accept, so a hidden field and the older copy command are
+// the fallback. The address is shown beside the button as well, for copying by hand.
+async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const field = document.createElement("textarea");
+    field.value = text;
+    field.setAttribute("readonly", "");
+    field.style.position = "fixed";
+    field.style.opacity = "0";
+    document.body.appendChild(field);
+    field.select();
+    field.setSelectionRange(0, text.length);
+    const copied = document.execCommand("copy");
+    field.remove();
+    return copied;
+  }
+}
+
 export default function CertificatePanel({
   certificate,
   onClose,
@@ -38,6 +68,8 @@ export default function CertificatePanel({
   onClose: () => void;
 }) {
   const [deviceId, setDeviceId] = useState(defaultCertificateDeviceId);
+  const [copied, setCopied] = useState(false);
+  const address = window.location.origin;
   const device = panel.devices.find((d) => d.id === deviceId) ?? panel.devices[0];
   const expires = new Date(certificate.expires).toLocaleDateString(undefined, {
     dateStyle: "medium",
@@ -116,7 +148,29 @@ export default function CertificatePanel({
                     }
                   >
                     <span className="w-5 shrink-0 font-bold">{i + 1}.</span>
-                    <span>{step}</span>
+                    <span>
+                      {step}
+                      {i === 0 && device.firstStepCopiesAddress && (
+                        <span className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+                          <a
+                            href={safariLink(address)}
+                            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-3 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
+                          >
+                            <Compass size={16} />
+                            {panel.openInSafari}
+                          </a>
+                          <button
+                            type="button"
+                            onClick={async () => setCopied(await copyText(address))}
+                            className="inline-flex items-center gap-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-3 py-2 text-sm font-semibold text-zinc-800 dark:text-zinc-200"
+                          >
+                            {copied ? <Check size={16} /> : <Copy size={16} />}
+                            {copied ? panel.addressCopied : panel.copyAddress}
+                          </button>
+                          <span className="font-mono text-xs break-all select-all">{address}</span>
+                        </span>
+                      )}
+                    </span>
                   </li>
                 );
               })}

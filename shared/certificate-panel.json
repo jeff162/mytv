@@ -6,6 +6,9 @@
   "whatItIs": "The connection to this server is encrypted with a certificate issued by the server. Installing MyTV as a web app requires a trusted certificate. Until the certificate is installed and marked as trusted, the browser keeps warning about this server.",
   "whatTrustingMeans": "Installing the certificate tells this device to trust anything this server vouches for, and that could be any website, not just MyTV. Best practice is to remove this if it is no longer needed.",
   "download": "Download the certificate",
+  "copyAddress": "Copy address",
+  "addressCopied": "Copied. Paste it into Safari.",
+  "openInSafari": "Open in Safari",
   "deviceLabel": "Steps for",
   "reopen": "Afterwards, close the browser and open this address again. Once the certificate is trusted, the warning is gone.",
   "installTitle": "Then install MyTV",
@@ -22,11 +25,13 @@
       "id": "iphone",
       "name": "iPhone and iPad",
       "steps": [
-        "Download the certificate in Safari and allow the configuration profile.",
+        "Use Safari. Other browsers on iPhone and iPad can download the certificate but cannot install it. If this page is open in another browser, copy its address into Safari.",
+        "Download the certificate and allow the configuration profile.",
         "In Settings, open General, then VPN & Device Management, and install the downloaded profile.",
         "In Settings, open General, then About, then Certificate Trust Settings, and turn on full trust for the certificate."
       ],
       "lastStepStandsOut": true,
+      "firstStepCopiesAddress": true,
       "note": "",
       "install": "In Safari, tap Share, then Add to Home Screen.",
       "removing": "In Settings, open General, then VPN & Device Management; select the certificate's profile and choose Remove Profile."
@@ -40,6 +45,7 @@
         "Choose CA certificate, confirm the warning, and pick the downloaded file."
       ],
       "lastStepStandsOut": false,
+      "firstStepCopiesAddress": false,
       "note": "Android then says the network may be monitored. That is expected for a certificate installed this way.",
       "install": "In Chrome's menu, tap Add to Home screen, then Install.",
       "removing": "In Settings, search for \"Trusted credentials\" (usually under Security, then Encryption & credentials); on the User tab, select the certificate and choose Remove."
@@ -55,6 +61,7 @@
         "Accept the security warning."
       ],
       "lastStepStandsOut": false,
+      "firstStepCopiesAddress": false,
       "note": "The browser's own certificate manager can import the file as well; the store to choose is the same.",
       "install": "In Chrome or Edge, choose the install button at the right of the address bar.",
       "removing": "Press Windows+R and run certmgr.msc; open Trusted Root Certification Authorities, then Certificates; select the certificate and delete it."
@@ -68,6 +75,7 @@
         "Set \"When using this certificate\" to Always Trust."
       ],
       "lastStepStandsOut": false,
+      "firstStepCopiesAddress": false,
       "note": "",
       "install": "In Safari, choose File, then Add to Dock. In Chrome, choose the install button at the right of the address bar.",
       "removing": "Open Keychain Access and search for the certificate by name; select it and delete it."
@@ -81,6 +89,7 @@
         "Import the downloaded file and trust it for identifying websites."
       ],
       "lastStepStandsOut": false,
+      "firstStepCopiesAddress": false,
       "note": "",
       "install": "In Chrome, choose the install button at the right of the address bar.",
       "removing": "In the browser's settings, open the certificate manager and its Authorities list; select the certificate and delete it."

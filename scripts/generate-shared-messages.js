@@ -92,6 +92,7 @@ ${devices
       name: ${dartString(device.name)},
       steps: ${stringList(device.steps)},
       lastStepStandsOut: ${device.lastStepStandsOut},
+      firstStepCopiesAddress: ${device.firstStepCopiesAddress},
       note: ${dartString(device.note)},
       install: ${dartString(device.install)},
       removing: ${dartString(device.removing)},
@@ -117,6 +118,7 @@ class CertificateDeviceText {
     required this.name,
     required this.steps,
     required this.lastStepStandsOut,
+    required this.firstStepCopiesAddress,
     required this.note,
     required this.install,
     required this.removing,
@@ -128,6 +130,10 @@ class CertificateDeviceText {
 
   /// The last step is easy to miss, so it is shown apart from the rest.
   final bool lastStepStandsOut;
+
+  /// The first step has buttons that open the server's address in Safari and copy it, for an
+  /// iPhone, where only Safari can install the certificate.
+  final bool firstStepCopiesAddress;
 
   /// Shown after the steps; empty for none.
   final String note;
@@ -141,6 +147,7 @@ class CertificateDeviceText {
     'name': name,
     'steps': steps,
     'lastStepStandsOut': lastStepStandsOut,
+    'firstStepCopiesAddress': firstStepCopiesAddress,
     'note': note,
     'install': install,
     'removing': removing,

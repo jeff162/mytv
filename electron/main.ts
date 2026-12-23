@@ -353,16 +353,18 @@ function createWindow() {
   startupViewReady = false;
   pendingStartupLogs = [];
 
-  // Linux X11 / Wayland reads the window icon from BrowserWindow's
-  // `icon` option; without it the title bar and taskbar show the
-  // default placeholder. Windows and macOS get the icon from the
-  // packaged .exe / .app metadata, so this option is effectively a
-  // no-op for them — but it's still safe to set unconditionally.
-  // Path resolves both in dev (__dirname = repo/dist-electron, so
-  // `../build/icon.png` reaches the repo's build dir) and in a
-  // packaged app where `build/icon.png` is bundled alongside the
-  // main script inside asar (see `build.files` in package.json).
-  const iconPath = path.join(__dirname, "..", "build", "icon.png");
+  // The window's icon, which the title bar and taskbar show on Linux and Windows (macOS takes the
+  // Dock icon from the .app). Windows gets the .ico, whose small sizes are made to fill the taskbar
+  // button (scripts/gen-icons.js); given the PNG, it shrank the whole picture, transparent border
+  // included, and the TV came out small. Path resolves both in dev (__dirname = repo/dist-electron,
+  // so `../build/` reaches the repo's build dir) and in a packaged app, where both files are bundled
+  // alongside the main script inside asar (see `build.files` in package.json).
+  const iconPath = path.join(
+    __dirname,
+    "..",
+    "build",
+    process.platform === "win32" ? "icon.ico" : "icon.png",
+  );
 
   mainWindow = new BrowserWindow({
     width: 700,

@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mytv_flutter/src/generated/certificate_panel_text.dart';
@@ -137,6 +138,47 @@ void main() {
       expect(find.text(_device('iphone').install), findsOneWidget);
       await pumpPanel(tester, forInstall: false);
       expect(find.text(_device('iphone').install), findsNothing);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  testWidgets('an iPhone\'s steps open the server\'s address in Safari or '
+      'copy it', (tester) async {
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String;
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    try {
+      await pumpPanel(tester, forInstall: true);
+      expect(find.text('http://tv.home.arpa:3000/'), findsOneWidget);
+      expect(find.text(CertificatePanelText.openInSafari), findsOneWidget);
+      await tester.tap(find.text(CertificatePanelText.copyAddress));
+      await tester.pump();
+      expect(copied, 'http://tv.home.arpa:3000/');
+      expect(find.text(CertificatePanelText.addressCopied), findsOneWidget);
+
+      // Other devices' steps have no such button.
+      await tester.tap(find.text(_device('iphone').name));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(_device('android').name).last);
+      await tester.pumpAndSettle();
+      expect(find.text(CertificatePanelText.copyAddress), findsNothing);
+      expect(find.text(CertificatePanelText.openInSafari), findsNothing);
+      expect(find.text(CertificatePanelText.addressCopied), findsNothing);
     } finally {
       debugDefaultTargetPlatformOverride = null;
     }
