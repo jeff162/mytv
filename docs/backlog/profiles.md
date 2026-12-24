@@ -48,13 +48,53 @@ app.
 
 ## Questions to settle
 
-- **Household sources and private profiles.** The household list syncs as its own log, but a request
-  for it acts as a profile that uses the list, and the server refuses sync for a profile it does not
-  have. A private profile is registered by identity, not as a profile, so it is refused too. Decide whether it may sync the household source list
-  (shared by definition, so not private data) and how the server limits it to that. This waits on a
-  clearer picture of the use case for device-only profiles; until then one keeps its own source list
-  on the device.
+- **Household sources and private profiles.** Proposed design below, waiting for the user's review.
 - **Removing a profile from the server.** Two things need the server to know which devices use a
   profile, which it does not track today: deleting a server profile from a device, offered only once no
   other device uses it or with a warning naming the ones that do; and Add Profile showing which devices
   already use each profile, which would help pick the right one of two with the same name.
+
+## Private profiles using the household source list (proposed)
+
+Status: designed on 2026-12-23, waiting for the user's review before it is built. A private profile
+cannot use the household list today, not because the list is private (it is shared by definition) but
+because of how sync works: every request for the household log acts as a profile that uses the list,
+the server refuses `/api/sync/*` for a profile with no row in `profiles`, and whether a profile uses the
+list is `profiles.useHouseholdSources`, which a registration does not have. The use case it serves: a
+profile kept on its own device by someone who lives in the house and uses the household's services.
+
+The design:
+
+- **The registration carries the choice.** `private_profiles` gains `useHouseholdSources` (a schema
+  migration, and the full backup's export and import of registrations carry it). The device already
+  registers a private profile on every sync (`PUT /api/share/private-profiles/:id`), so the flag goes
+  with it. Only one device holds a private profile, so its flag has no other writer.
+- **Sync lets a registered private profile through for the household log only.** The sync guard in
+  `server/routes/sync.ts` accepts a registration's id for `?scope=household` when its flag is on, and
+  refuses it for its own log as now, so none of its own data can reach the server. The household log
+  already takes only household source changes. A registration with the flag off gets the usual 409
+  `householdSourcesNotUsed`.
+- **The server counts registrations as users of the list.** `householdSourcesInUse` and
+  `dropHouseholdSourcesIfUnused` count registrations with the flag, so the list is not deleted while a
+  private profile still uses it. Removing a registration (from its device or the web's Remove) drops the
+  list if that was its last user. Keep this separate from `usesHouseholdSources`, which
+  `getSourceScopeId` uses for the web app's routes, so nothing else changes meaning.
+- **Joining only a list in use.** A private profile can turn on Household Sources only while another
+  profile uses the list. Starting the list would copy the joiner's own list into it, and a private
+  profile's list is not on the server; sending it for that is a path of its own for a rare case. When
+  nobody uses the list, the Settings note says it needs a profile on the household server to start it.
+  A profile waiting to join the server gets the choice once it has joined.
+- **Order on the device, as for a server profile.** A private profile's sync registers first and then
+  runs the household log while the profile uses the list. On a leave, queued household changes are sent
+  while the server still counts the profile as using the list, then the registration is sent with the
+  flag off. Joining and leaving work offline while the device holds the household list, as now. A leave
+  that adds the household's sources to the profile's own list does it on the device
+  (`addHouseholdSourcesToOwn`), since the own list is only there.
+- **Taking a profile local keeps its choice.** The server registers it with the profile's flag, so it
+  stops merging the household's sources into its own and leaving the list (`takeProfileLocal` calls
+  `keepOnDeviceOnly` with `leftHousehold`, which goes).
+- **It also settles a known gap.** A profile that uses the household list and disappears from the
+  server is kept as private with `useHouseholdSources` still on (`keepOnDeviceOnly` without
+  `leftHousehold`), which today points it at a household list a private profile cannot sync and the
+  device may drop. With this design it goes on using the list. Not verified end to end; check it when
+  building.
