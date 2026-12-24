@@ -23,7 +23,7 @@ import { SHARED_MESSAGES } from "../src/lib/sharedMessages";
 
 // Format 11 is where MyTV went public. Older formats came from test
 // installs before then and are refused rather than upgraded.
-export const BACKUP_FORMAT_VERSION = 12;
+export const BACKUP_FORMAT_VERSION = 13;
 
 // Backups older than this are refused. Backups without `backupFormat`
 // predate format versioning and are treated as too old.
@@ -71,7 +71,35 @@ const BACKUP_FORMAT_UPGRADES: Record<number, (backup: Backup) => Backup> = {
     }
     return result;
   },
+  // Format 13 names a profile's device fields for who it belongs to, not
+  // where it was made, since the web app can give it to another device:
+  // `originKind`, `originDeviceId` and `originDeviceName` become `ownerKind`,
+  // `ownerDeviceId` and `ownerDeviceName`, on profiles and registrations.
+  13: (backup) => {
+    const result: Backup = { ...backup };
+    if (result.profile && typeof result.profile === "object") {
+      result.profile = withOwnerFields(result.profile as Backup);
+    }
+    for (const list of ["profiles", "privateProfiles"]) {
+      if (Array.isArray(result[list])) {
+        result[list] = (result[list] as unknown[]).map((row) =>
+          row && typeof row === "object" ? withOwnerFields(row as Backup) : row,
+        );
+      }
+    }
+    return result;
+  },
 };
+
+function withOwnerFields(row: Backup): Backup {
+  const { originKind, originDeviceId, originDeviceName, ...rest } = row;
+  return {
+    ...rest,
+    ...(originKind !== undefined && { ownerKind: originKind }),
+    ...(originDeviceId !== undefined && { ownerDeviceId: originDeviceId }),
+    ...(originDeviceName !== undefined && { ownerDeviceName: originDeviceName }),
+  };
+}
 
 function withoutAccount(row: unknown): unknown {
   if (!row || typeof row !== "object" || Array.isArray(row)) return row;

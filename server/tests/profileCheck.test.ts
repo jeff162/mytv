@@ -35,6 +35,8 @@ const NO_PROFILE = new Set([
   "DELETE /api/profiles/:id",
   "GET /api/profiles/:id/household-sources",
   "PUT /api/profiles/:id/household-sources",
+  "GET /api/profiles/:id/devices",
+  "PUT /api/profiles/:id/owner",
   "PUT /api/share/private-profiles/:id",
   "DELETE /api/share/private-profiles/:id",
   "POST /api/search",
@@ -135,7 +137,7 @@ test("a profile route refuses a request that names no profile, or one the server
       assert.equal(unknown.status, 404, `${route} for a profile the server doesn't have`);
       assert.deepEqual(
         { ...(await unknown.json()), error: undefined },
-        { error: undefined, profileNotFound: true, takenLocal: false },
+        { error: undefined, profileNotFound: true, takenLocal: false, takenLocalBy: null },
         route,
       );
     }

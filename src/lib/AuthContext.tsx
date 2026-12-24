@@ -56,6 +56,7 @@ interface AuthContextType {
     useHouseholdSources: boolean,
     householdLeave?: HouseholdLeave,
   ) => Promise<void>;
+  setProfileOwner: (id: string, deviceId: string | null) => Promise<void>;
   createProfile: (input: ProfileInput) => Promise<void>;
   deleteProfile: (id: string) => Promise<void>;
 }
@@ -178,6 +179,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     window.dispatchEvent(new CustomEvent("mytv-force-refresh-data"));
   };
 
+  // Gives the profile to a device, or to the household with null. Throws
+  // when the server refuses or can't be reached, for the editor to say so.
+  const setProfileOwner = async (id: string, deviceId: string | null) => {
+    const updated = await api.setProfileOwner(id, deviceId);
+    await fetchProfiles();
+    if (activeProfile?.id === id) setActiveProfile({ ...activeProfile, ...updated });
+  };
+
   const createProfile = async (input: ProfileInput) => {
     try {
       const newProfile = await api.createProfile(input);
@@ -219,6 +228,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         switchProfile,
         updateProfile,
         setHouseholdSources,
+        setProfileOwner,
         createProfile,
         deleteProfile,
       }}

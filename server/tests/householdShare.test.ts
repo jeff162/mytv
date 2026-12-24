@@ -218,7 +218,7 @@ test("a private profile is registered by identity and listed only as a recipient
     const registered = await register(baseUrl, "dana", {
       name: " Dana ",
       color: "2E7D32",
-      originDeviceName: "Dana's iPhone",
+      ownerDeviceName: "Dana's iPhone",
     });
     assert.equal(registered.status, 200);
     // Registering again (each time the device connects) updates it.
@@ -235,13 +235,13 @@ test("a private profile is registered by identity and listed only as a recipient
     );
     const recipients = (await (
       await fetch(`${baseUrl}/api/share/recipients`, { headers: { "x-profile-id": "alice" } })
-    ).json()) as Array<{ id: string; name: string; private: boolean; originKind: string }>;
+    ).json()) as Array<{ id: string; name: string; private: boolean; ownerKind: string }>;
     assert.deepEqual(
-      recipients.map(({ id, name, private: isPrivate, originKind }) => [
+      recipients.map(({ id, name, private: isPrivate, ownerKind }) => [
         id,
         name,
         isPrivate,
-        originKind,
+        ownerKind,
       ]),
       [
         ["bob", "Bob", false, "server"],
@@ -483,7 +483,7 @@ test("a private profile that joins the household keeps its waiting sends", async
       headers: { "content-type": "application/json", "x-profile-id": "dana" },
       body: JSON.stringify({
         deviceId: "dana-phone",
-        profile: { id: "dana", name: "Dana", originKind: "device" },
+        profile: { id: "dana", name: "Dana", ownerKind: "device" },
         operations: [],
       }),
     });
@@ -506,7 +506,7 @@ test("a profile taken local keeps only its identity and its waiting sends", asyn
   const { server, baseUrl } = await startApp([shareRoutes, syncRoutes]);
   try {
     db.exec(`
-      INSERT INTO profiles (id, name, initials, color, originKind, originDeviceId, originDeviceName, useHouseholdSources)
+      INSERT INTO profiles (id, name, initials, color, ownerKind, ownerDeviceId, ownerDeviceName, useHouseholdSources)
         VALUES ('dana', 'Dana', 'DN', '2563eb', 'device', 'dana-phone', 'Pixel', 1);
       INSERT INTO shows (id, profileId, title) VALUES ('dana-show', 'dana', 'Andor');
       INSERT INTO sources (id, profileId, name, type, isActive, updatedAt)
@@ -519,7 +519,7 @@ test("a profile taken local keeps only its identity and its waiting sends", asyn
     const takeLocal = (deviceId: string) =>
       post(baseUrl, "/api/sync/take-local", "dana", { deviceId });
 
-    // Only the device that made it.
+    // Only the device it belongs to.
     assert.equal((await takeLocal("tablet")).status, 403);
     assert.equal(count("SELECT COUNT(*) AS count FROM shows WHERE profileId = 'dana'"), 1);
 
@@ -528,8 +528,8 @@ test("a profile taken local keeps only its identity and its waiting sends", asyn
     assert.equal(count("SELECT COUNT(*) AS count FROM profiles WHERE id = 'dana'"), 0);
     assert.equal(count("SELECT COUNT(*) AS count FROM shows WHERE profileId = 'dana'"), 0);
     assert.deepEqual(
-      db.prepare("SELECT name, initials, color, originDeviceName FROM private_profiles").get(),
-      { name: "Dana", initials: "DN", color: "2563eb", originDeviceName: "Pixel" },
+      db.prepare("SELECT name, initials, color, ownerDeviceName FROM private_profiles").get(),
+      { name: "Dana", initials: "DN", color: "2563eb", ownerDeviceName: "Pixel" },
     );
     // Its waiting send is still listed for it, from the registration.
     assert.equal((await inboxOf(baseUrl, "dana")).length, 1);
@@ -550,6 +550,7 @@ test("a profile taken local keeps only its identity and its waiting sends", asyn
       error: "This profile isn't on this server.",
       profileNotFound: true,
       takenLocal: true,
+      takenLocalBy: "dana-phone",
     });
     assert.equal((await (await pull("zed")).json()).takenLocal, false);
   } finally {
@@ -564,6 +565,77 @@ test("a profile made in the web app is never taken local", async () => {
     assert.equal(taken.status, 403);
     assert.equal(count("SELECT COUNT(*) AS count FROM profiles WHERE id = 'alice'"), 1);
     assert.equal(count("SELECT COUNT(*) AS count FROM private_profiles"), 0);
+  } finally {
+    server.close();
+  }
+});
+
+test("the web app gives a profile to a device that syncs it, which alone can take it local", async () => {
+  const { server, baseUrl } = await startApp([shareRoutes, syncRoutes, profilesRoutes]);
+  try {
+    const request = (method: string, path: string, body?: unknown) =>
+      fetch(`${baseUrl}${path}`, {
+        method,
+        headers: { "content-type": "application/json" },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+    const giveTo = (deviceId: string | null) =>
+      request("PUT", "/api/profiles/alice/owner", { deviceId });
+    const owner = () =>
+      db
+        .prepare(
+          "SELECT ownerKind, ownerDeviceId, ownerDeviceName FROM profiles WHERE id = 'alice'",
+        )
+        .get();
+    for (const [deviceId, name] of [
+      ["old-phone", "Pixel"],
+      ["new-phone", "iPhone"],
+    ]) {
+      await post(baseUrl, "/api/sync/devices", "alice", { deviceId, name });
+    }
+    const devices = (await (await request("GET", "/api/profiles/alice/devices")).json()) as Array<{
+      deviceId: string;
+    }>;
+    assert.deepEqual(devices.map((d) => d.deviceId).sort(), ["new-phone", "old-phone"]);
+
+    // Only a device the server has a record of for the profile.
+    assert.equal((await giveTo("stranger")).status, 400);
+    assert.equal((await request("PUT", "/api/profiles/alice/owner", {})).status, 400);
+    assert.equal(
+      (await request("PUT", "/api/profiles/nobody/owner", { deviceId: null })).status,
+      404,
+    );
+    assert.deepEqual(owner(), { ownerKind: "server", ownerDeviceId: null, ownerDeviceName: null });
+
+    assert.equal((await giveTo("old-phone")).status, 200);
+    // Back to the household, then on to the new phone.
+    assert.equal((await giveTo(null)).status, 200);
+    assert.deepEqual(owner(), { ownerKind: "server", ownerDeviceId: null, ownerDeviceName: null });
+    const given = await giveTo("new-phone");
+    assert.equal(given.status, 200);
+    assert.equal(((await given.json()) as { ownerDeviceId: string }).ownerDeviceId, "new-phone");
+    assert.deepEqual(owner(), {
+      ownerKind: "device",
+      ownerDeviceId: "new-phone",
+      ownerDeviceName: "iPhone",
+    });
+
+    const takeLocal = (deviceId: string) =>
+      post(baseUrl, "/api/sync/take-local", "alice", { deviceId });
+    // The device it belonged to before cannot.
+    assert.equal((await takeLocal("old-phone")).status, 403);
+    assert.equal((await takeLocal("new-phone")).status, 200);
+    // The registration says who took it local, and keeps that when the
+    // device registers the profile again.
+    await register(baseUrl, "alice", { name: "Alice", ownerDeviceName: "iPhone" });
+    assert.deepEqual(
+      db.prepare("SELECT takenLocalBy FROM private_profiles WHERE id = 'alice'").get(),
+      { takenLocalBy: "new-phone" },
+    );
+    const refused = await fetch(`${baseUrl}/api/sync/pull?deviceId=old-phone`, {
+      headers: { "x-profile-id": "alice" },
+    });
+    assert.equal(((await refused.json()) as { takenLocalBy: string }).takenLocalBy, "new-phone");
   } finally {
     server.close();
   }

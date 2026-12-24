@@ -255,7 +255,7 @@ class ProfileSetupContent extends StatelessWidget {
   }
 
   String _profileLabel(AppProfile profile, Set<String> duplicateNames) {
-    final origin = _profileOriginLabel(profile);
+    final origin = _profileOwnerLabel(profile);
     if (origin != null) {
       return '${profile.name} - $origin';
     }
@@ -267,9 +267,9 @@ class ProfileSetupContent extends StatelessWidget {
     return '${profile.name} - Server';
   }
 
-  String? _profileOriginLabel(AppProfile profile) {
-    if (profile.originKind != 'device') return null;
-    final deviceName = profile.originDeviceName?.trim();
+  String? _profileOwnerLabel(AppProfile profile) {
+    if (profile.ownerKind != 'device') return null;
+    final deviceName = profile.ownerDeviceName?.trim();
     if (deviceName == null || deviceName.isEmpty) return 'Device profile';
     return deviceName;
   }

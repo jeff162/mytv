@@ -932,15 +932,16 @@ function importFullBackup(
   const insertPrivateProfile = (r: any) =>
     db
       .prepare(
-        `INSERT OR IGNORE INTO private_profiles (id, name, initials, color, originDeviceName, registeredAt)
-         SELECT ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM profiles WHERE id = ?)`,
+        `INSERT OR IGNORE INTO private_profiles (id, name, initials, color, ownerDeviceName, takenLocalBy, registeredAt)
+         SELECT ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM profiles WHERE id = ?)`,
       )
       .run(
         r.id,
         r.name,
         r.initials ?? null,
         r.color ?? null,
-        r.originDeviceName ?? null,
+        r.ownerDeviceName ?? null,
+        r.takenLocalBy ?? null,
         r.registeredAt ?? Date.now(),
         r.id,
       );
@@ -950,7 +951,7 @@ function importFullBackup(
     const shared = backupFlag(p.useHouseholdSources) === 1;
     db.prepare(
       `
-      INSERT INTO profiles (id, name, initials, color, originKind, originDeviceId, originDeviceName, createdAt, useHouseholdSources, householdJoinedAt, searchForMatches)
+      INSERT INTO profiles (id, name, initials, color, ownerKind, ownerDeviceId, ownerDeviceName, createdAt, useHouseholdSources, householdJoinedAt, searchForMatches)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `,
     ).run(
@@ -958,9 +959,9 @@ function importFullBackup(
       p.name,
       backupPicture(p).initials,
       backupPicture(p).color,
-      p.originKind === "device" ? "device" : "server",
-      p.originDeviceId || null,
-      p.originDeviceName || null,
+      p.ownerKind === "device" ? "device" : "server",
+      p.ownerDeviceId || null,
+      p.ownerDeviceName || null,
       p.createdAt ?? Date.now(),
       shared ? 1 : 0,
       shared ? (typeof p.householdJoinedAt === "number" ? p.householdJoinedAt : exportedAt) : null,

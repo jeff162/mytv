@@ -13,7 +13,7 @@ import '../shows/show_payload_helper.dart';
 /// `BACKUP_FORMAT_VERSION` (server/backupFormat.ts) so a device backup
 /// restores wherever a server backup does. The shared fixture
 /// test/fixtures/backup-export.json holds both sides to it.
-const backupFormatVersion = 12;
+const backupFormatVersion = 13;
 
 /// The oldest format a device restores, as on the server
 /// (`OLDEST_RESTORABLE_BACKUP_FORMAT`). Older formats came from test
@@ -125,9 +125,9 @@ Future<Map<String, Object?>> buildDeviceBackup(
             'name': input.profile.name,
             'initials': input.profile.initials,
             'color': input.profile.color,
-            'originKind': input.profile.originKind,
-            'originDeviceId': input.profile.originDeviceId,
-            'originDeviceName': input.profile.originDeviceName,
+            'ownerKind': input.profile.ownerKind,
+            'ownerDeviceId': input.profile.ownerDeviceId,
+            'ownerDeviceName': input.profile.ownerDeviceName,
             'createdAt': null,
             'useHouseholdSources': input.profile.useHouseholdSources ? 1 : 0,
             'householdJoinedAt': input.profile.householdJoinedAt,

@@ -174,6 +174,10 @@ class SessionBootstrapService {
     final serverProfiles = (await _withPendingProfileEdits(
       profilesJson.map(AppProfile.fromJson).toList(),
     ))..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    // Read before the list is stored, from the list this device had.
+    final givenAway = sameServerAsCached
+        ? await _profilesGivenAway(serverProfiles)
+        : <ProfileGivenAway>[];
     // On a switch too: the old server may be gone (restored from another
     // system's backup), and a profile hidden with it would leave its data
     // here with no way to reach it.
@@ -181,6 +185,7 @@ class SessionBootstrapService {
         ? await _keepProfilesRemovedFromServer(
             serverProfiles,
             server: sameServerAsCached ? server : null,
+            givenAway: givenAway,
           )
         : const <AppProfile>[];
     // A profile this device synced with the old server that the new one
@@ -237,8 +242,41 @@ class SessionBootstrapService {
       deviceOnlyProfileIds: deviceOnlyProfileIds,
       waitingToJoinProfileIds: waitingToJoinProfileIds,
       profilesRemovedFromServer: removedFromServer,
+      profilesGivenAway: givenAway,
     );
   }
+
+  /// The profiles added to this device that belonged to it as it last
+  /// loaded them and that [listed], the server's list now, gives to the
+  /// household or another device: the web app changed the owner while
+  /// this device was away (`server/services/profileOwner.ts`). Nothing else
+  /// tells the device, so its user hears it from here. A profile it
+  /// removed is left out, as no concern of its user's.
+  Future<List<ProfileGivenAway>> _profilesGivenAway(
+    List<AppProfile> listed,
+  ) async {
+    final deviceId = await database.getSetting(_deviceIdKey);
+    final cached = {
+      for (final profile in _parseProfiles(
+        await database.getSetting(_serverProfilesKey),
+      ))
+        profile.id: profile,
+    };
+    final added = await _addedProfileIds(database, cached.values.toList());
+    return [
+      for (final profile in listed)
+        if (added.contains(profile.id) &&
+            _belongsTo(cached[profile.id], deviceId) &&
+            !_belongsTo(profile, deviceId))
+          ProfileGivenAway(profile),
+    ];
+  }
+
+  static bool _belongsTo(AppProfile? profile, String? deviceId) =>
+      profile != null &&
+      deviceId != null &&
+      profile.ownerKind == 'device' &&
+      profile.ownerDeviceId == deviceId;
 
   /// Finds profiles this device had cached from the server that the server
   /// no longer lists, usually because they were deleted there. One this
@@ -248,10 +286,12 @@ class SessionBootstrapService {
   /// there is nothing of it to keep. So is one another device took local,
   /// which [server], the server this device knows, still registers (see
   /// [takenLocalElsewhere]); on a switch to another server there is none
-  /// to ask.
+  /// to ask. One of those that belonged to this device was given to the
+  /// device that took it local, and is added to [givenAway].
   Future<List<AppProfile>> _keepProfilesRemovedFromServer(
     List<AppProfile> serverProfiles, {
     required ServerClient? server,
+    required List<ProfileGivenAway> givenAway,
   }) async {
     final listedIds = {for (final profile in serverProfiles) profile.id};
     final cached = _parseProfiles(
@@ -260,9 +300,10 @@ class SessionBootstrapService {
     final activeProfileId = await database.getSetting(
       'session.activeProfileId',
     );
-    Set<String>? registered;
-    Future<Set<String>> registeredIds() async =>
-        registered ??= await _registeredPrivateIds(server);
+    Map<String, String?>? registered;
+    Future<Map<String, String?>> registrations() async =>
+        registered ??= await _registeredPrivateProfiles(server);
+    final deviceId = await database.getSetting(_deviceIdKey);
     final kept = <AppProfile>[];
     for (final profile in cached) {
       if (listedIds.contains(profile.id)) continue;
@@ -270,11 +311,16 @@ class SessionBootstrapService {
         await _forgetAddedProfile(database, profile.id);
         continue;
       }
+      final registration = await registrations();
       if (await takenLocalElsewhere(
         database,
         profile,
-        registered: (await registeredIds()).contains(profile.id),
+        registered: registration.containsKey(profile.id),
+        takenLocalBy: registration[profile.id],
       )) {
+        if (_belongsTo(profile, deviceId)) {
+          givenAway.add(ProfileGivenAway(profile, takenLocal: true));
+        }
         await dropProfileTakenLocal(database, profile.id);
         continue;
       }
@@ -284,9 +330,12 @@ class SessionBootstrapService {
     return kept;
   }
 
-  /// The ids of the private profiles [server] registers, or none when it
+  /// The private profiles [server] registers, by id, each with the device
+  /// that took it local when the registration records one. None when it
   /// cannot say, so a profile that disappeared is kept as before.
-  Future<Set<String>> _registeredPrivateIds(ServerClient? server) async {
+  Future<Map<String, String?>> _registeredPrivateProfiles(
+    ServerClient? server,
+  ) async {
     if (server == null) return const {};
     try {
       final recipients = await _getJsonList(
@@ -295,7 +344,8 @@ class SessionBootstrapService {
       );
       return {
         for (final recipient in recipients)
-          if (recipient['private'] == true) recipient['id'] as String,
+          if (recipient['private'] == true)
+            recipient['id'] as String: recipient['takenLocalBy'] as String?,
       };
     } on Object catch (error) {
       debugPrint('Could not read the registered private profiles: $error');
@@ -304,21 +354,27 @@ class SessionBootstrapService {
   }
 
   /// Whether [profile], a server profile the server no longer has, was
-  /// taken local by the device that made it: the server [registered] it as
-  /// private under the same id (`server/services/profileTakeLocal.ts`). A
-  /// profile only ever private was never on the server, so no other device
-  /// holds it. This device's own profile is never one to drop: it took the
-  /// profile local, and only the step that makes it private here was cut
-  /// short.
+  /// taken local by another device: the server [registered] it as private
+  /// under the same id (`server/services/profileTakeLocal.ts`). A profile
+  /// only ever private was never on the server, so no other device holds
+  /// it. The device that took it local is never one to drop it, since only
+  /// the step that makes it private there was cut short.
+  ///
+  /// That device is [takenLocalBy], as the registration records it. A
+  /// registration from before it was recorded leaves it to this device's
+  /// record of the owner, which can be out of date: the web app may have
+  /// given the profile to another device while this one was away.
   static Future<bool> takenLocalElsewhere(
     LocalDatabase database,
     AppProfile profile, {
     required bool registered,
-  }) async =>
-      registered &&
-      !(profile.originKind == 'device' &&
-          profile.originDeviceId != null &&
-          profile.originDeviceId == await database.getSetting(_deviceIdKey));
+    String? takenLocalBy,
+  }) async {
+    if (!registered) return false;
+    final deviceId = await database.getSetting(_deviceIdKey);
+    if (takenLocalBy != null) return takenLocalBy != deviceId;
+    return !_belongsTo(profile, deviceId);
+  }
 
   /// Takes a profile another device took local off this device, with
   /// everything it holds here and its unsent changes: the profile belongs to
@@ -431,15 +487,15 @@ class SessionBootstrapService {
       ...json,
       if (!json.containsKey('private')) 'private': true,
     });
-    if (json.containsKey('originKind')) return profile;
+    if (json.containsKey('ownerKind')) return profile;
     return AppProfile(
       id: profile.id,
       name: profile.name,
       initials: profile.initials,
       color: profile.color,
-      originKind: 'device',
-      originDeviceId: profile.originDeviceId,
-      originDeviceName: profile.originDeviceName ?? 'This device',
+      ownerKind: 'device',
+      ownerDeviceId: profile.ownerDeviceId,
+      ownerDeviceName: profile.ownerDeviceName ?? 'This device',
       private: profile.private,
       searchForMatches: profile.searchForMatches,
     );
@@ -660,7 +716,7 @@ class SessionBootstrapService {
   }
 
   /// The fields a device-made profile goes to the server with: the same id,
-  /// so friends who added it by id still have it, and its origin.
+  /// so friends who added it by id still have it, and its owner.
   static Future<Map<String, Object?>> serverProfileFields(
     LocalDatabase database,
     AppProfile profile,
@@ -670,11 +726,11 @@ class SessionBootstrapService {
       'name': profile.name,
       'initials': ?profile.initials,
       'color': ?profile.color,
-      'originKind': 'device',
-      'originDeviceId':
-          profile.originDeviceId ?? await database.getSetting(_deviceIdKey),
-      'originDeviceName':
-          profile.originDeviceName ??
+      'ownerKind': 'device',
+      'ownerDeviceId':
+          profile.ownerDeviceId ?? await database.getSetting(_deviceIdKey),
+      'ownerDeviceName':
+          profile.ownerDeviceName ??
           await DeviceIdentityService(database: database).getDeviceName(),
     };
   }
@@ -790,9 +846,9 @@ class SessionBootstrapService {
         'name': name,
         'initials': initials,
         'color': color ?? randomProfileColor(),
-        'originKind': 'device',
-        'originDeviceId': deviceId,
-        'originDeviceName': await _originDeviceName(),
+        'ownerKind': 'device',
+        'ownerDeviceId': deviceId,
+        'ownerDeviceName': await _thisDeviceName(),
       },
     );
     return AppProfile.fromJson(profileJson);
@@ -810,9 +866,9 @@ class SessionBootstrapService {
       name: name,
       initials: initials,
       color: color ?? randomProfileColor(),
-      originKind: 'device',
-      originDeviceId: await database.getSetting(_deviceIdKey),
-      originDeviceName: await _originDeviceName(),
+      ownerKind: 'device',
+      ownerDeviceId: await database.getSetting(_deviceIdKey),
+      ownerDeviceName: await _thisDeviceName(),
       private: private,
     );
     profiles.add(profile);
@@ -841,9 +897,9 @@ class SessionBootstrapService {
       name: name,
       initials: initials,
       color: color,
-      originKind: profiles[index].originKind,
-      originDeviceId: profiles[index].originDeviceId,
-      originDeviceName: profiles[index].originDeviceName,
+      ownerKind: profiles[index].ownerKind,
+      ownerDeviceId: profiles[index].ownerDeviceId,
+      ownerDeviceName: profiles[index].ownerDeviceName,
       private: private,
       searchForMatches: profiles[index].searchForMatches,
     );
@@ -875,9 +931,9 @@ class SessionBootstrapService {
       name: name,
       initials: initials,
       color: color,
-      originKind: profile.originKind,
-      originDeviceId: profile.originDeviceId,
-      originDeviceName: profile.originDeviceName,
+      ownerKind: profile.ownerKind,
+      ownerDeviceId: profile.ownerDeviceId,
+      ownerDeviceName: profile.ownerDeviceName,
       useHouseholdSources: profile.useHouseholdSources,
       householdJoinedAt: profile.householdJoinedAt,
       searchForMatches: profile.searchForMatches,
@@ -1156,7 +1212,7 @@ class SessionBootstrapService {
         .toList();
   }
 
-  Future<String> _originDeviceName() async {
+  Future<String> _thisDeviceName() async {
     return DeviceIdentityService(database: database).getDeviceName();
   }
 

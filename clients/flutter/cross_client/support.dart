@@ -322,9 +322,9 @@ class WebClient {
       body: {
         'name': name,
         if (madeOnDevice != null) ...{
-          'originKind': 'device',
-          'originDeviceId': madeOnDevice,
-          'originDeviceName': 'Test phone',
+          'ownerKind': 'device',
+          'ownerDeviceId': madeOnDevice,
+          'ownerDeviceName': 'Test phone',
         },
       },
     );

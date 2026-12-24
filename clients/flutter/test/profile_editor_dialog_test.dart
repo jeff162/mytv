@@ -211,9 +211,9 @@ void main() {
     const fromPhone = AppProfile(
       id: 'p',
       name: 'Sid',
-      originKind: 'device',
-      originDeviceId: 'phone-1',
-      originDeviceName: 'Pixel',
+      ownerKind: 'device',
+      ownerDeviceId: 'phone-1',
+      ownerDeviceName: 'Pixel',
     );
     ProfileOwner owner(AppProfile profile, String deviceId, String name) =>
         profileOwner(profile, deviceId: deviceId, deviceName: name);

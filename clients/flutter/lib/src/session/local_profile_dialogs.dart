@@ -348,7 +348,7 @@ Set<String> _duplicateProfileNames(List<AppProfile> profiles) {
 }
 
 String _profileLabel(AppProfile profile, Set<String> duplicateNames) {
-  final origin = _profileOriginLabel(profile);
+  final origin = _profileOwnerLabel(profile);
   if (origin != null) {
     return '${profile.name} - $origin';
   }
@@ -356,17 +356,17 @@ String _profileLabel(AppProfile profile, Set<String> duplicateNames) {
   if (!duplicateNames.contains(profile.name.trim().toLowerCase())) {
     return profile.name;
   }
-  final qualifier = profile.originKind == 'device'
-      ? (profile.originDeviceName?.trim().isNotEmpty == true
-            ? profile.originDeviceName!.trim()
+  final qualifier = profile.ownerKind == 'device'
+      ? (profile.ownerDeviceName?.trim().isNotEmpty == true
+            ? profile.ownerDeviceName!.trim()
             : 'Device profile')
       : 'Server';
   return '${profile.name} - $qualifier';
 }
 
-String? _profileOriginLabel(AppProfile profile) {
-  if (profile.originKind != 'device') return null;
-  final deviceName = profile.originDeviceName?.trim();
+String? _profileOwnerLabel(AppProfile profile) {
+  if (profile.ownerKind != 'device') return null;
+  final deviceName = profile.ownerDeviceName?.trim();
   if (deviceName == null || deviceName.isEmpty) return 'Device profile';
   return deviceName;
 }

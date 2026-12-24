@@ -14,6 +14,7 @@ import { DEFAULT_PROFILE_COLOR, normalizeInitials, PROFILE_COLORS } from "../lib
 import { api } from "../lib/api";
 import type { HouseholdRecipient, Profile } from "../lib/types";
 import ProfileAvatar from "./ProfileAvatar";
+import ProfileOwnerField, { HOUSEHOLD_OWNER, profileOwnerValue } from "./ProfileOwnerField";
 
 export default function LocalProfileManager({
   hideAddProfile,
@@ -22,7 +23,8 @@ export default function LocalProfileManager({
   hideAddProfile?: boolean;
   onProfileSelect?: () => void;
 }) {
-  const { profiles, switchProfile, createProfile, deleteProfile, updateProfile } = useAuth();
+  const { profiles, switchProfile, createProfile, deleteProfile, updateProfile, setProfileOwner } =
+    useAuth();
   const toast = useToast();
   const [isAdding, setIsAdding] = useState(profiles.length === 0);
   const [editingProfile, setEditingProfile] = useState<Profile | null>(null);
@@ -32,6 +34,7 @@ export default function LocalProfileManager({
   const [editName, setEditName] = useState("");
   const [editInitials, setEditInitials] = useState("");
   const [editColor, setEditColor] = useState<string>(DEFAULT_PROFILE_COLOR);
+  const [editOwner, setEditOwner] = useState(HOUSEHOLD_OWNER);
   // Private profiles registered from devices. They cannot be picked here,
   // since their data is on their device, but one whose device is gone can
   // be removed.
@@ -88,6 +91,16 @@ export default function LocalProfileManager({
       initials: normalizeInitials(editInitials) ?? null,
       color: editColor,
     });
+    if (editOwner !== profileOwnerValue(editingProfile)) {
+      try {
+        await setProfileOwner(editingProfile.id, editOwner === HOUSEHOLD_OWNER ? null : editOwner);
+      } catch (e) {
+        toast.error(
+          `Couldn't change who ${editName.trim()} belongs to: ${e instanceof Error ? e.message : String(e)}`,
+        );
+        return;
+      }
+    }
 
     setEditingProfile(null);
   };
@@ -109,6 +122,7 @@ export default function LocalProfileManager({
     setEditName(profile.name);
     setEditColor(profile.color || DEFAULT_PROFILE_COLOR);
     setEditInitials(profile.initials ?? "");
+    setEditOwner(profileOwnerValue(profile));
   };
 
   return (
@@ -260,6 +274,14 @@ export default function LocalProfileManager({
                   );
                 })}
               </div>
+
+              {editingProfile && (
+                <ProfileOwnerField
+                  profile={editingProfile}
+                  value={editOwner}
+                  onChange={setEditOwner}
+                />
+              )}
 
               <div className="flex gap-2 pt-2">
                 <button

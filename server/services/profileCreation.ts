@@ -17,16 +17,16 @@ import { normalizeColor, normalizeInitials, randomProfileColor } from "../../src
 // profile picker before anyone has chosen a profile. Columns are named,
 // not `*`, so a new column stays private until added here.
 export const PUBLIC_PROFILE_COLUMNS =
-  "id, name, initials, color, originKind, originDeviceId, originDeviceName, createdAt, useHouseholdSources, householdJoinedAt, searchForMatches";
+  "id, name, initials, color, ownerKind, ownerDeviceId, ownerDeviceName, createdAt, useHouseholdSources, householdJoinedAt, searchForMatches";
 
 export interface CreatedProfile {
   id: string;
   name: string;
   initials: string | null;
   color: string;
-  originKind: "device" | "server";
-  originDeviceId: string | null;
-  originDeviceName: string | null;
+  ownerKind: "device" | "server";
+  ownerDeviceId: string | null;
+  ownerDeviceName: string | null;
   useHouseholdSources: 0 | 1;
   householdJoinedAt: number | null;
   searchForMatches: 0 | 1;
@@ -86,7 +86,7 @@ export function insertProfile(
   body: Record<string, unknown>,
   { ownSources = false }: { ownSources?: boolean } = {},
 ): { ok: true; profile: CreatedProfile } | { ok: false; error: string } {
-  const { id: requestedId, name, originKind, originDeviceId, originDeviceName } = body;
+  const { id: requestedId, name, ownerKind, ownerDeviceId, ownerDeviceName } = body;
   if (typeof name !== "string" || !name.trim()) {
     return { ok: false, error: "Profile name is required." };
   }
@@ -101,16 +101,16 @@ export function insertProfile(
     return { ok: false, error: "That profile id is reserved." };
   }
   const id = typeof requestedId === "string" && requestedId ? requestedId : crypto.randomUUID();
-  const normalizedOriginKind = originKind === "device" ? "device" : "server";
-  const normalizedOriginDeviceId =
-    normalizedOriginKind === "device" && typeof originDeviceId === "string" && originDeviceId
-      ? originDeviceId
+  const normalizedOwnerKind = ownerKind === "device" ? "device" : "server";
+  const normalizedOwnerDeviceId =
+    normalizedOwnerKind === "device" && typeof ownerDeviceId === "string" && ownerDeviceId
+      ? ownerDeviceId
       : null;
-  const normalizedOriginDeviceName =
-    normalizedOriginKind === "device" &&
-    typeof originDeviceName === "string" &&
-    originDeviceName.trim()
-      ? originDeviceName.trim()
+  const normalizedOwnerDeviceName =
+    normalizedOwnerKind === "device" &&
+    typeof ownerDeviceName === "string" &&
+    ownerDeviceName.trim()
+      ? ownerDeviceName.trim()
       : null;
   const initials = picture.initials ?? null;
   const color = picture.color ?? randomProfileColor();
@@ -119,7 +119,7 @@ export function insertProfile(
   const searchForMatchesValue = searchForMatches.value ?? 1;
   db.prepare(
     `
-    INSERT INTO profiles (id, name, initials, color, originKind, originDeviceId, originDeviceName, useHouseholdSources, householdJoinedAt, searchForMatches)
+    INSERT INTO profiles (id, name, initials, color, ownerKind, ownerDeviceId, ownerDeviceName, useHouseholdSources, householdJoinedAt, searchForMatches)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `,
   ).run(
@@ -127,9 +127,9 @@ export function insertProfile(
     name.trim(),
     initials,
     color,
-    normalizedOriginKind,
-    normalizedOriginDeviceId,
-    normalizedOriginDeviceName,
+    normalizedOwnerKind,
+    normalizedOwnerDeviceId,
+    normalizedOwnerDeviceName,
     useHouseholdSources,
     householdJoinedAt,
     searchForMatchesValue,
@@ -141,9 +141,9 @@ export function insertProfile(
       name: name.trim(),
       initials,
       color,
-      originKind: normalizedOriginKind,
-      originDeviceId: normalizedOriginDeviceId,
-      originDeviceName: normalizedOriginDeviceName,
+      ownerKind: normalizedOwnerKind,
+      ownerDeviceId: normalizedOwnerDeviceId,
+      ownerDeviceName: normalizedOwnerDeviceName,
       useHouseholdSources,
       householdJoinedAt,
       searchForMatches: searchForMatchesValue,

@@ -131,3 +131,29 @@ async function withApp(run: (baseUrl: string) => Promise<void>) {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 }
+
+test("a backup from before profiles had owners reads its device fields as the owner's", async () => {
+  const { upgradeBackupFormat } = await import("../backupFormat");
+  const result = upgradeBackupFormat({
+    backupFormat: 12,
+    profile: {
+      id: "p",
+      originKind: "device",
+      originDeviceId: "phone-1",
+      originDeviceName: "Pixel",
+    },
+    profiles: [{ id: "w", originKind: "server", originDeviceId: null, originDeviceName: null }],
+    privateProfiles: [{ id: "r", originDeviceName: "iPad" }],
+  });
+  assert.ok(result.ok);
+  assert.deepEqual(result.backup.profile, {
+    id: "p",
+    ownerKind: "device",
+    ownerDeviceId: "phone-1",
+    ownerDeviceName: "Pixel",
+  });
+  assert.deepEqual(result.backup.profiles, [
+    { id: "w", ownerKind: "server", ownerDeviceId: null, ownerDeviceName: null },
+  ]);
+  assert.deepEqual(result.backup.privateProfiles, [{ id: "r", ownerDeviceName: "iPad" }]);
+});

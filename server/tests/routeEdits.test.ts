@@ -193,23 +193,23 @@ test("profiles allow duplicate display names and preserve origin metadata", asyn
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         name: "Jamie",
-        originKind: "device",
-        originDeviceId: "device-1",
-        originDeviceName: "Kitchen tablet",
+        ownerKind: "device",
+        ownerDeviceId: "device-1",
+        ownerDeviceName: "Kitchen tablet",
       }),
     });
     assert.equal(secondResponse.status, 200);
     const created = (await secondResponse.json()) as Record<string, unknown>;
     assert.equal(created.name, "Jamie");
-    assert.equal(created.originKind, "device");
-    assert.equal(created.originDeviceId, "device-1");
-    assert.equal(created.originDeviceName, "Kitchen tablet");
+    assert.equal(created.ownerKind, "device");
+    assert.equal(created.ownerDeviceId, "device-1");
+    assert.equal(created.ownerDeviceName, "Kitchen tablet");
 
     const rows = db.prepare("SELECT * FROM profiles WHERE name = ?").all("Jamie") as Array<
       Record<string, unknown>
     >;
     assert.equal(rows.length, 2);
-    assert.deepEqual(new Set(rows.map((row) => row.originKind)), new Set(["server", "device"]));
+    assert.deepEqual(new Set(rows.map((row) => row.ownerKind)), new Set(["server", "device"]));
   } finally {
     await new Promise<void>((resolve, reject) =>
       server.close((error) => (error ? reject(error) : resolve())),
@@ -662,12 +662,12 @@ test("a device adds its profile, its data and itself in one step", async () => {
     const first = await postAddProfile(baseUrl, body);
     assert.equal(first.status, 200);
     const added = (await first.json()) as {
-      profile: { id: string; name: string; originKind: string };
+      profile: { id: string; name: string; ownerKind: string };
       applied: number;
       cursor: number;
     };
     assert.equal(added.profile.name, "Jo");
-    assert.equal(added.profile.originKind, "device");
+    assert.equal(added.profile.ownerKind, "device");
     assert.equal(added.applied, 1);
     const show = db.prepare("SELECT profileId FROM shows WHERE id = ?").get("show-from-device") as {
       profileId: string;
@@ -1420,9 +1420,9 @@ function addProfileBody(profileId: string, showId: string): Record<string, unkno
     profile: {
       id: profileId,
       name: "Jo",
-      originKind: "device",
-      originDeviceId: "phone-1",
-      originDeviceName: "Jo's phone",
+      ownerKind: "device",
+      ownerDeviceId: "phone-1",
+      ownerDeviceName: "Jo's phone",
     },
     operations: [
       {
@@ -2201,7 +2201,7 @@ test("sync is refused for a profile the server does not have", async () => {
     const created = await fetchAsProfile(`${baseUrl}/api/profiles`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ id: "local-phone", name: "Jamie", originKind: "device" }),
+      body: JSON.stringify({ id: "local-phone", name: "Jamie", ownerKind: "device" }),
     });
     assert.equal(created.status, 200);
     const accepted = await push();

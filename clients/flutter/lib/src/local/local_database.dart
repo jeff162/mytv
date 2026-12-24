@@ -44,7 +44,7 @@ class LocalDatabase {
   /// `_createSchema` the same change. When the API protocol goes up
   /// (`shared/protocol.json`), the step that goes with it converts the
   /// device's rows and its queued changes to the new shapes.
-  static const int schemaVersion = 22;
+  static const int schemaVersion = 23;
   static const String _fileName = 'mytv_flutter_local.db';
   Database? _db;
   Future<void>? _initializing;
@@ -86,6 +86,7 @@ class LocalDatabase {
         // if (oldVersion < N) { ... }
         if (oldVersion < 21) await _moveDetailsToTitles(db);
         if (oldVersion < 22) await _takeDetailsOutOfQueue(db);
+        if (oldVersion < 23) await _nameProfileOwners(db);
       },
     );
   }
@@ -497,6 +498,58 @@ class LocalDatabase {
       whereArgs: tasksKey,
     );
   }
+
+  /// Protocol 6 names a profile's device fields for who it belongs to,
+  /// since the web app can give a profile to another device: the stored
+  /// profile lists (`SessionBootstrapService`) take `ownerKind`,
+  /// `ownerDeviceId` and `ownerDeviceName` for `originKind`,
+  /// `originDeviceId` and `originDeviceName`. A list that can't be read is
+  /// left as it is, for the session to set aside as it reads it.
+  Future<void> _nameProfileOwners(Database db) async {
+    const renamed = {
+      'originKind': 'ownerKind',
+      'originDeviceId': 'ownerDeviceId',
+      'originDeviceName': 'ownerDeviceName',
+    };
+    for (final key in _storedProfileListKeys) {
+      final stored = await db.query(
+        'app_settings',
+        where: 'key = ?',
+        whereArgs: [key],
+      );
+      if (stored.isEmpty) continue;
+      final List<Object?> profiles;
+      try {
+        profiles =
+            jsonDecode(stored.single['value'] as String) as List<Object?>;
+      } on Object {
+        continue;
+      }
+      await db.update(
+        'app_settings',
+        {
+          'value': jsonEncode([
+            for (final profile in profiles)
+              profile is Map
+                  ? {
+                      for (final MapEntry(:key, :value) in profile.entries)
+                        renamed[key] ?? key: value,
+                    }
+                  : profile,
+          ]),
+        },
+        where: 'key = ?',
+        whereArgs: [key],
+      );
+    }
+  }
+
+  /// Where `SessionBootstrapService` keeps the profiles this device has
+  /// alone and those it knows from the server.
+  static const _storedProfileListKeys = [
+    'session.localProfilesJson',
+    'session.serverProfilesJson',
+  ];
 
   /// Where `SchedulerService` keeps its tasks.
   static const _taskQueueKey = 'scheduler.taskQueue';

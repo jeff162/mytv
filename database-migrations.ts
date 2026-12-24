@@ -37,7 +37,7 @@ export const BASELINE_SCHEMA_VERSION = 47;
  * bump the version in `shared/protocol.json` (see `src/lib/protocol.ts`)
  * and convert the sync log here along with the rows.
  */
-export const LATEST_SCHEMA_VERSION = 53;
+export const LATEST_SCHEMA_VERSION = 54;
 
 /**
  * Instants are stored as INTEGER UTC epoch milliseconds (see
@@ -68,9 +68,9 @@ export function buildBaseSchema(db: Database.Database): void {
       name TEXT NOT NULL,
       initials TEXT,
       color TEXT,
-      originKind TEXT NOT NULL DEFAULT 'server',
-      originDeviceId TEXT,
-      originDeviceName TEXT,
+      ownerKind TEXT NOT NULL DEFAULT 'server',
+      ownerDeviceId TEXT,
+      ownerDeviceName TEXT,
       createdAt INTEGER NOT NULL DEFAULT ${NOW_MS},
       useHouseholdSources INTEGER NOT NULL DEFAULT 0,
       householdJoinedAt INTEGER,
@@ -206,7 +206,8 @@ export function buildBaseSchema(db: Database.Database): void {
       name TEXT NOT NULL,
       initials TEXT,
       color TEXT,
-      originDeviceName TEXT,
+      ownerDeviceName TEXT,
+      takenLocalBy TEXT,
       registeredAt INTEGER NOT NULL DEFAULT ${NOW_MS}
     );
 
@@ -670,6 +671,20 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
           removedCopy TEXT NOT NULL,
           keptCopy TEXT NOT NULL
         )
+      `);
+    },
+
+    // A profile's device fields say who it belongs to, which the web app can
+    // change, not where it was made (server/services/profileOwner.ts). A
+    // registration records the device that took the profile local, if one did
+    // (server/services/profileTakeLocal.ts).
+    54: (db) => {
+      db.exec(`
+        ALTER TABLE profiles RENAME COLUMN originKind TO ownerKind;
+        ALTER TABLE profiles RENAME COLUMN originDeviceId TO ownerDeviceId;
+        ALTER TABLE profiles RENAME COLUMN originDeviceName TO ownerDeviceName;
+        ALTER TABLE private_profiles RENAME COLUMN originDeviceName TO ownerDeviceName;
+        ALTER TABLE private_profiles ADD COLUMN takenLocalBy TEXT;
       `);
     },
   };

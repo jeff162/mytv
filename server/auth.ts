@@ -72,7 +72,7 @@ function refuseUnknownProfile(res: Response, profileId: string) {
   return res.status(404).json({
     error: "This profile isn't on this server.",
     profileNotFound: true,
-    takenLocal: takenLocal(profileId),
+    ...takenLocal(profileId),
   });
 }
 

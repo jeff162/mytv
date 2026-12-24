@@ -195,7 +195,7 @@ void main() {
     setUp(() async {
       await saveProfiles(
         serverSide: [
-          {'id': 'sid', 'name': 'Sid', 'originKind': 'server'},
+          {'id': 'sid', 'name': 'Sid', 'ownerKind': 'server'},
         ],
       );
     });
@@ -264,10 +264,10 @@ void main() {
       () async {
         await saveProfiles(
           local: [
-            {'id': 'jo', 'name': 'Jo', 'originKind': 'device'},
+            {'id': 'jo', 'name': 'Jo', 'ownerKind': 'device'},
           ],
           serverSide: [
-            {'id': 'sid', 'name': 'Sid', 'originKind': 'server'},
+            {'id': 'sid', 'name': 'Sid', 'ownerKind': 'server'},
           ],
         );
         expect(await orchestrator().needsJoin('jo'), isFalse);
@@ -286,9 +286,9 @@ void main() {
       name: 'Jo',
       initials: 'JX',
       color: '00695c',
-      originKind: 'device',
-      originDeviceId: 'device-1',
-      originDeviceName: "Jo's phone",
+      ownerKind: 'device',
+      ownerDeviceId: 'device-1',
+      ownerDeviceName: "Jo's phone",
     );
 
     setUp(() async {
@@ -320,9 +320,9 @@ void main() {
         'name': 'Jo',
         'initials': 'JX',
         'color': '00695c',
-        'originKind': 'device',
-        'originDeviceId': 'device-1',
-        'originDeviceName': "Jo's phone",
+        'ownerKind': 'device',
+        'ownerDeviceId': 'device-1',
+        'ownerDeviceName': "Jo's phone",
       });
       expect(
         [
@@ -360,11 +360,11 @@ void main() {
   });
 
   group('a profile waiting to join', () {
-    const jo = AppProfile(id: 'jo', name: 'Jo', originKind: 'device');
+    const jo = AppProfile(id: 'jo', name: 'Jo', ownerKind: 'device');
     const pat = AppProfile(
       id: 'pat',
       name: 'Pat',
-      originKind: 'device',
+      ownerKind: 'device',
       private: true,
     );
 
@@ -464,7 +464,7 @@ void main() {
       () async {
         await saveProfiles(
           local: [
-            {'id': 'jo', 'name': 'Jo', 'originKind': 'device'},
+            {'id': 'jo', 'name': 'Jo', 'ownerKind': 'device'},
           ],
         );
 
@@ -478,7 +478,7 @@ void main() {
     test('a profile the server lost is kept private, not sent back', () async {
       await saveProfiles(
         serverSide: [
-          {'id': 'sid', 'name': 'Sid', 'originKind': 'server'},
+          {'id': 'sid', 'name': 'Sid', 'ownerKind': 'server'},
         ],
       );
 

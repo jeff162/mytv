@@ -12,9 +12,9 @@
       "name": "Jamie",
       "initials": null,
       "color": "2e7d32",
-      "originKind": "server",
-      "originDeviceId": null,
-      "originDeviceName": null,
+      "ownerKind": "server",
+      "ownerDeviceId": null,
+      "ownerDeviceName": null,
       "useHouseholdSources": false,
       "householdJoinedAt": null,
       "searchForMatches": true
@@ -176,7 +176,7 @@
   "expected": {
     "profile": {
       "type": "mytv-backup-all",
-      "backupFormat": 12,
+      "backupFormat": 13,
       "schemaVersion": 6,
       "exportedAt": 1780000000000,
       "instanceId": "instance-1",
@@ -322,9 +322,9 @@
         "name": "Jamie",
         "initials": null,
         "color": "2e7d32",
-        "originKind": "server",
-        "originDeviceId": null,
-        "originDeviceName": null,
+        "ownerKind": "server",
+        "ownerDeviceId": null,
+        "ownerDeviceName": null,
         "createdAt": null,
         "useHouseholdSources": 0,
         "householdJoinedAt": null,
@@ -352,11 +352,11 @@
           "updatedAt": 1780000000009
         }
       ],
-      "integrityHash": "b97fcafd78b945b50773f7e29823832377cdba9e64ccc4f00896bed0f01437eb"
+      "integrityHash": "90f1029deabbcdd597e17d09c5106f5930eb2ce116109e996f923c128d4707bd"
     },
     "showsOnly": {
       "type": "mytv-backup-shows",
-      "backupFormat": 12,
+      "backupFormat": 13,
       "schemaVersion": 6,
       "exportedAt": 1780000000000,
       "instanceId": "instance-1",
@@ -458,7 +458,7 @@
           "updatedAt": 1780000000009
         }
       ],
-      "integrityHash": "1775bc9133837535510226fe4ddf7dcd60b19cc874f98ed6b727fd0ea4aa2237"
+      "integrityHash": "718ca94cabc49c841fa56872888ffbf781b51baddbc325113c5450ecff071707"
     }
   },
   "hashVectors": [

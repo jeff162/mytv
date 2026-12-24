@@ -92,8 +92,8 @@ void main() {
                 AppProfile(
                   id: 'device-profile',
                   name: 'Jamie',
-                  originKind: 'device',
-                  originDeviceName: 'Phone',
+                  ownerKind: 'device',
+                  ownerDeviceName: 'Phone',
                 ),
               ],
               activeProfileId: null,

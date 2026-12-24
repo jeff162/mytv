@@ -291,6 +291,31 @@ test("the sync log drops the title details its shows and recommendations carried
   });
 });
 
+test("a profile's device fields become its owner's, and registrations keep theirs", () => {
+  const db = baselineDatabase();
+  applyMigrations(db, 53);
+  db.exec(`
+    INSERT INTO profiles (id, name, originKind, originDeviceId, originDeviceName)
+      VALUES ('p', 'Pat', 'device', 'phone-1', 'Pixel'), ('w', 'Web', 'server', NULL, NULL);
+    INSERT INTO private_profiles (id, name, originDeviceName) VALUES ('r', 'Robin', 'iPad');
+  `);
+
+  applyMigrations(db);
+  assert.deepEqual(
+    db
+      .prepare("SELECT id, ownerKind, ownerDeviceId, ownerDeviceName FROM profiles ORDER BY id")
+      .all(),
+    [
+      { id: "p", ownerKind: "device", ownerDeviceId: "phone-1", ownerDeviceName: "Pixel" },
+      { id: "w", ownerKind: "server", ownerDeviceId: null, ownerDeviceName: null },
+    ],
+  );
+  assert.deepEqual(db.prepare("SELECT ownerDeviceName, takenLocalBy FROM private_profiles").get(), {
+    ownerDeviceName: "iPad",
+    takenLocalBy: null,
+  });
+});
+
 test("every timestamp column is an integer with no text default", () => {
   // Derived from the schema so a timestamp column added later is checked
   // without anyone remembering to list it here.

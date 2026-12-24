@@ -26,16 +26,14 @@ export function registerPrivateProfile(
   profileId: string,
   body: Record<string, unknown>,
 ): RegistrationResult {
-  const { name, originDeviceName } = body;
+  const { name, ownerDeviceName } = body;
   if (typeof name !== "string" || !name.trim()) {
     return { ok: false, status: 400, error: "Profile name is required." };
   }
   const picture = readPictureFields(body);
   if (!picture.ok) return { ok: false, status: 400, error: picture.error };
   const deviceName =
-    typeof originDeviceName === "string" && originDeviceName.trim()
-      ? originDeviceName.trim()
-      : null;
+    typeof ownerDeviceName === "string" && ownerDeviceName.trim() ? ownerDeviceName.trim() : null;
 
   return db.transaction((): RegistrationResult => {
     if (db.prepare("SELECT id FROM profiles WHERE id = ?").get(profileId)) {
@@ -47,11 +45,11 @@ export function registerPrivateProfile(
     }
     db.prepare(
       `
-      INSERT INTO private_profiles (id, name, initials, color, originDeviceName)
+      INSERT INTO private_profiles (id, name, initials, color, ownerDeviceName)
       VALUES (?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         name = excluded.name, initials = excluded.initials, color = excluded.color,
-        originDeviceName = excluded.originDeviceName
+        ownerDeviceName = excluded.ownerDeviceName
     `,
     ).run(
       profileId,

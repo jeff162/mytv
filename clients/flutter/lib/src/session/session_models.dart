@@ -12,9 +12,9 @@ class AppProfile {
     required this.name,
     this.initials,
     this.color,
-    this.originKind = 'server',
-    this.originDeviceId,
-    this.originDeviceName,
+    this.ownerKind = 'server',
+    this.ownerDeviceId,
+    this.ownerDeviceName,
     this.private = false,
     this.useHouseholdSources = false,
     this.householdJoinedAt,
@@ -29,9 +29,15 @@ class AppProfile {
   /// null for the default.
   final String? initials;
   final String? color;
-  final String originKind;
-  final String? originDeviceId;
-  final String? originDeviceName;
+
+  /// Who the profile belongs to: `server` (the household) or `device`, the
+  /// device with [ownerDeviceId] and [ownerDeviceName]. Only that device
+  /// can take a server profile local. A profile belongs to the device that
+  /// made it until the web app gives it to another
+  /// (`server/services/profileOwner.ts`).
+  final String ownerKind;
+  final String? ownerDeviceId;
+  final String? ownerDeviceName;
 
   /// Kept on this device with nothing sent to a server, by the user's
   /// choice in the profile editor, or because the server lost it and this
@@ -62,9 +68,9 @@ class AppProfile {
       name: (json['name'] as String?) ?? 'Unnamed',
       initials: json['initials'] as String?,
       color: json['color'] as String?,
-      originKind: (json['originKind'] as String?) ?? 'server',
-      originDeviceId: json['originDeviceId'] as String?,
-      originDeviceName: json['originDeviceName'] as String?,
+      ownerKind: (json['ownerKind'] as String?) ?? 'server',
+      ownerDeviceId: json['ownerDeviceId'] as String?,
+      ownerDeviceName: json['ownerDeviceName'] as String?,
       private: json['private'] == true,
       // The server sends 0 and 1.
       useHouseholdSources: _flag(json['useHouseholdSources'], false),
@@ -95,9 +101,9 @@ class AppProfile {
       name: name ?? this.name,
       initials: initials ?? this.initials,
       color: color ?? this.color,
-      originKind: originKind,
-      originDeviceId: originDeviceId,
-      originDeviceName: originDeviceName,
+      ownerKind: ownerKind,
+      ownerDeviceId: ownerDeviceId,
+      ownerDeviceName: ownerDeviceName,
       private: private ?? this.private,
       useHouseholdSources: useHouseholdSources ?? this.useHouseholdSources,
       householdJoinedAt: householdJoinedAt != null
@@ -113,9 +119,9 @@ class AppProfile {
       'name': name,
       'initials': initials,
       'color': color,
-      'originKind': originKind,
-      'originDeviceId': originDeviceId,
-      'originDeviceName': originDeviceName,
+      'ownerKind': ownerKind,
+      'ownerDeviceId': ownerDeviceId,
+      'ownerDeviceName': ownerDeviceName,
       'private': private,
       'useHouseholdSources': useHouseholdSources,
       'householdJoinedAt': householdJoinedAt,
@@ -138,6 +144,17 @@ class ServerIdentityChange {
   final String serverName;
 }
 
+/// A profile that belonged to this device and now belongs to the household
+/// or another device, as the server lists it, or as this device had it when
+/// the new owner has since taken it local ([takenLocal]), which took it off
+/// this device.
+class ProfileGivenAway {
+  const ProfileGivenAway(this.profile, {this.takenLocal = false});
+
+  final AppProfile profile;
+  final bool takenLocal;
+}
+
 class SessionBootstrapResult {
   const SessionBootstrapResult({
     required this.instanceId,
@@ -150,6 +167,7 @@ class SessionBootstrapResult {
     this.deviceOnlyProfileIds = const <String>{},
     this.waitingToJoinProfileIds = const <String>{},
     this.profilesRemovedFromServer = const <AppProfile>[],
+    this.profilesGivenAway = const <ProfileGivenAway>[],
     this.serverIdentityChange,
   });
 
@@ -179,6 +197,11 @@ class SessionBootstrapResult {
   /// Profiles this load found missing from the server and kept on this
   /// device instead, so the user can be told once.
   final List<AppProfile> profilesRemovedFromServer;
+
+  /// Profiles that belonged to this device until the web app gave them to
+  /// the household or another device, found by this load, so the user can
+  /// be told once.
+  final List<ProfileGivenAway> profilesGivenAway;
 
   /// Set when this load stayed offline because the saved address answered
   /// as a different server, so the user can be asked whether to switch.

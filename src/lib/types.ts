@@ -38,9 +38,9 @@ export interface Profile {
   // The picture's fields (src/lib/profileAvatar.ts).
   initials: string | null;
   color: string | null;
-  originKind?: "server" | "device";
-  originDeviceId?: string | null;
-  originDeviceName?: string | null;
+  ownerKind?: "server" | "device";
+  ownerDeviceId?: string | null;
+  ownerDeviceName?: string | null;
   createdAt?: number;
   // Profile settings. Absent on a profile saved offline from an older
   // server, which means the defaults: own sources, search on.
@@ -72,9 +72,9 @@ export interface ProfileInput {
   name: string;
   initials?: string | null;
   color?: string;
-  originKind?: "server" | "device";
-  originDeviceId?: string | null;
-  originDeviceName?: string | null;
+  ownerKind?: "server" | "device";
+  ownerDeviceId?: string | null;
+  ownerDeviceName?: string | null;
 }
 
 export interface ProfileUpdate {
@@ -451,6 +451,14 @@ export interface SentRecommendation {
 // which holds no data on the server.
 export interface HouseholdRecipient extends Profile {
   private: boolean;
+}
+
+// A device that has synced a profile recently, which the profile can be given
+// to (GET /api/profiles/:id/devices).
+export interface ProfileDevice {
+  deviceId: string;
+  name: string | null;
+  lastSeenAt: number;
 }
 
 // A show offered in a household send. The send carries it as it is now;

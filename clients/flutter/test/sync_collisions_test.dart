@@ -93,7 +93,7 @@ void main() {
       await database.setSetting(
         key: 'session.serverProfilesJson',
         value: jsonEncode([
-          {'id': _profileId, 'name': 'Jo', 'originKind': 'server'},
+          {'id': _profileId, 'name': 'Jo', 'ownerKind': 'server'},
         ]),
       );
       await database.setSetting(

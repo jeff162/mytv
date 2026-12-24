@@ -47,7 +47,7 @@ void main() {
     required List<String> server,
   }) async {
     String encode(List<String> ids) => jsonEncode([
-      for (final id in ids) {'id': id, 'name': id, 'originKind': 'device'},
+      for (final id in ids) {'id': id, 'name': id, 'ownerKind': 'device'},
     ]);
     await database.setSetting(
       key: 'session.localProfilesJson',
@@ -145,15 +145,15 @@ void main() {
   });
 
   group('a profile the server has only registered as private', () {
-    Future<void> holdFiona({required String originDeviceId}) async {
+    Future<void> holdFiona({required String ownerDeviceId}) async {
       await database.setSetting(
         key: 'session.serverProfilesJson',
         value: jsonEncode([
           {
             'id': 'fiona',
             'name': 'Fiona',
-            'originKind': 'device',
-            'originDeviceId': originDeviceId,
+            'ownerKind': 'device',
+            'ownerDeviceId': ownerDeviceId,
           },
         ]),
       );
@@ -206,7 +206,7 @@ void main() {
     }
 
     test('is dropped from another device, unsent changes and all', () async {
-      await holdFiona(originDeviceId: 'device-2');
+      await holdFiona(ownerDeviceId: 'device-2');
       final (:orchestrator, :events) = refusing();
 
       await orchestrator.synchronizeNow();
@@ -223,7 +223,7 @@ void main() {
 
     test('is kept as private on the device that made it', () async {
       // Taking it local was cut short after the server's part.
-      await holdFiona(originDeviceId: 'device-1');
+      await holdFiona(ownerDeviceId: 'device-1');
       final (:orchestrator, :events) = refusing();
 
       await orchestrator.synchronizeNow();

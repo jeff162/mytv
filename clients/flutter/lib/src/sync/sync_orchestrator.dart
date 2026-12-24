@@ -54,8 +54,11 @@ class SyncOrchestrator {
   /// it has been made device-only again (see [_keepOnDeviceOnly]).
   final void Function(AppProfile profile)? onProfileRemovedFromServer;
 
-  /// The active profile was taken off this device because the device that
-  /// made it took it local (see [SessionBootstrapService.dropProfileTakenLocal]).
+  /// The active profile was taken off this device because the device it
+  /// belonged to took it local (see
+  /// [SessionBootstrapService.dropProfileTakenLocal]). [profile] is as this
+  /// device had it, so it may say the profile belonged to this device, if
+  /// the web app gave it to the other device while this one was away.
   final void Function(AppProfile profile)? onProfileTakenLocalElsewhere;
 
   /// Called when a sync stopped because the server's data was reset, or
@@ -185,6 +188,7 @@ class SyncOrchestrator {
             database,
             profile,
             registered: error.takenLocal,
+            takenLocalBy: error.takenLocalBy,
           )) {
         await SessionBootstrapService.dropProfileTakenLocal(
           database,
@@ -201,13 +205,13 @@ class SyncOrchestrator {
     }
   }
 
-  /// Takes [profileId], a server profile this device made, local to this
-  /// device: a sync first, so this device holds the other devices' latest
-  /// changes, then the server keeps only its registration for household
-  /// sends (`server/services/profileTakeLocal.ts`), and then it becomes
-  /// private here. A profile using the household source list takes the
-  /// household's sources into its own on the way, since a profile on this
-  /// device alone cannot use that list. Its queue is replaced by a create
+  /// Takes [profileId], a server profile that belongs to this device, local
+  /// to this device: a sync first, so this device holds the other devices'
+  /// latest changes, then the server keeps only its registration for
+  /// household sends (`server/services/profileTakeLocal.ts`), and then it
+  /// becomes private here. A profile using the household source list takes
+  /// the household's sources into its own on the way, since a profile on
+  /// this device alone cannot use that list. Its queue is replaced by a create
   /// of everything it has, as for any profile the server no longer has
   /// ([SessionBootstrapService.keepOnDeviceOnly]), so Sync with server later
   /// puts it all back. Any failure before the server's answer, such as a

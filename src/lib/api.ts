@@ -27,6 +27,7 @@ import type {
   HttpsInfo,
   ImportDataResponse,
   Profile,
+  ProfileDevice,
   ProfileInput,
   ProfileUpdate,
   Recommendation,
@@ -1004,6 +1005,21 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify(updates),
     });
+  },
+  async getProfileDevices(id: string): Promise<ProfileDevice[]> {
+    return fetchWithAuth(
+      `/api/profiles/${encodeURIComponent(id)}/devices?t=${Date.now()}`,
+      {},
+      { onlineOnly: true },
+    );
+  },
+  // Gives the profile to a device, or to the household with null.
+  async setProfileOwner(id: string, deviceId: string | null): Promise<Profile> {
+    return fetchWithAuth(
+      `/api/profiles/${encodeURIComponent(id)}/owner`,
+      { method: "PUT", body: JSON.stringify({ deviceId }) },
+      { onlineOnly: true },
+    );
   },
   async deleteProfile(id: string): Promise<ApiSuccess> {
     return fetchWithAuth(`/api/profiles/${id}`, {

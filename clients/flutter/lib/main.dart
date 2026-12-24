@@ -287,9 +287,18 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       deviceIdProvider: () => _deviceIdFuture,
       profileIdProvider: _getStoredActiveProfileId,
       onProfileRemovedFromServer: _handleProfileRemovedFromServer,
-      // Nothing to say: the profile is another device's now.
-      onProfileTakenLocalElsewhere: (profile) {
+      // Nothing to say, as the profile is another device's now, unless it
+      // was this device's until the web app gave it away.
+      onProfileTakenLocalElsewhere: (profile) async {
         if (!mounted) return;
+        final deviceId = await _deviceIdFuture;
+        if (!mounted) return;
+        if (profile.ownerKind == 'device' &&
+            profile.ownerDeviceId == deviceId) {
+          _announceProfileGivenAway(
+            ProfileGivenAway(profile, takenLocal: true),
+          );
+        }
         _refreshSnapshot(
           updateState: () {
             if (_activeProfileId == profile.id) _activeProfileId = null;
@@ -440,6 +449,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     final data = await _loadSnapshot();
     _noteServerReachability(data);
     _announceProfilesKeptOnDevice(data);
+    _announceProfilesGivenAway(data);
     _offerServerSwitch(data.session.serverIdentityChange);
     unawaited(_refreshHouseholdInbox(data));
     return data;
@@ -633,6 +643,27 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     for (final profile in data.session.profilesRemovedFromServer) {
       _announceProfileKeptOnDevice(profile, data.session.serverName);
     }
+  }
+
+  void _announceProfilesGivenAway(HomeSnapshot data) {
+    data.session.profilesGivenAway.forEach(_announceProfileGivenAway);
+  }
+
+  void _announceProfileGivenAway(ProfileGivenAway given) {
+    final name = given.profile.name;
+    if (given.takenLocal) {
+      _showMessage(
+        '$name now belongs to another device, which made it Local to device, '
+        "so it's no longer on this device.",
+      );
+      return;
+    }
+    final owner = given.profile.ownerKind == 'device'
+        ? (given.profile.ownerDeviceName?.trim().isNotEmpty == true
+              ? given.profile.ownerDeviceName!.trim()
+              : 'another device')
+        : 'the household';
+    _showMessage('$name now belongs to $owner instead of this device.');
   }
 
   void _announceProfileKeptOnDevice(AppProfile profile, String serverName) {
@@ -994,6 +1025,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         unawaited(_evaluateScheduledTasks());
       }
       _announceProfilesKeptOnDevice(data);
+      _announceProfilesGivenAway(data);
       _offerServerSwitch(data.session.serverIdentityChange);
       // The inbox follows the reload's online state, so it goes offline and
       // back with the banner.
@@ -2551,7 +2583,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   }) {
     final serverName = _serverLabel(session);
     if (profile != null && !session.deviceOnlyProfileIds.contains(profile.id)) {
-      final madeOn = profile.originDeviceName?.trim() ?? '';
+      final ownerName = profile.ownerDeviceName?.trim() ?? '';
       return OnServerSync(
         serverName: serverName,
         connected: session.instanceId.isNotEmpty,
@@ -2560,7 +2592,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
           deviceId: deviceId,
           deviceName: deviceName,
         ),
-        ownerDeviceName: madeOn.isEmpty ? null : madeOn,
+        ownerDeviceName: ownerName.isEmpty ? null : ownerName,
       );
     }
     final hasServer =
@@ -3541,7 +3573,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
               id: id,
               label: _profileShareLabel(
                 row['name'] as String? ?? '',
-                row['originDeviceName'] as String?,
+                row['ownerDeviceName'] as String?,
               ),
             ),
       ]..sort((a, b) => a.label.toLowerCase().compareTo(b.label.toLowerCase()));
@@ -4005,8 +4037,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  String _profileShareLabel(String name, String? originDeviceName) {
-    final deviceName = originDeviceName?.trim();
+  String _profileShareLabel(String name, String? ownerDeviceName) {
+    final deviceName = ownerDeviceName?.trim();
     if (deviceName != null && deviceName.isNotEmpty) {
       return '$name ($deviceName)';
     }

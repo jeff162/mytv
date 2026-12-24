@@ -275,7 +275,7 @@ void main() {
     await database.setSetting(
       key: 'session.serverProfilesJson',
       value: jsonEncode([
-        {'id': _profileId, 'name': 'Jo', 'originKind': 'server'},
+        {'id': _profileId, 'name': 'Jo', 'ownerKind': 'server'},
       ]),
     );
     server = _FakeServer();
@@ -298,7 +298,7 @@ void main() {
         {
           'id': _profileId,
           'name': 'Jo',
-          'originKind': 'server',
+          'ownerKind': 'server',
           'useHouseholdSources': 1,
         },
       ]),

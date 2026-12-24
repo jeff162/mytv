@@ -32,9 +32,9 @@ const NOT_EDITABLE: Record<string, { allowed: Set<string>; columns: string[] }> 
     // (applyHouseholdSourcesChange), not the allow-list.
     columns: [
       "id",
-      "originKind",
-      "originDeviceId",
-      "originDeviceName",
+      "ownerKind",
+      "ownerDeviceId",
+      "ownerDeviceName",
       "createdAt",
       "useHouseholdSources",
       "householdJoinedAt",

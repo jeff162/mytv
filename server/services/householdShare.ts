@@ -87,21 +87,25 @@ export function findHouseholdMember(profileId: string): HouseholdMember | undefi
 /**
  * Everyone in the household a profile can send to: household profiles and
  * registered private profiles, other than `profileId`. The rows have the
- * profile list's shape, a private profile showing as made on its device,
- * so the clients label both alike.
+ * profile list's shape, a private profile showing as belonging to its
+ * device, so the clients label both alike. A private one says which device
+ * took it local, if one did (server/services/profileTakeLocal.ts).
  */
 export function listRecipients(profileId: string | undefined) {
-  type Row = Pick<ProfileRow, "id" | "name" | "initials" | "color" | "originKind"> & {
-    originDeviceName: string | null;
+  type Row = Pick<ProfileRow, "id" | "name" | "initials" | "color" | "ownerKind"> & {
+    ownerDeviceName: string | null;
+    takenLocalBy: string | null;
     private: 0 | 1;
   };
   const rows = db
     .prepare(
       `
-      SELECT id, name, initials, color, originKind, originDeviceName, 0 AS private
+      SELECT id, name, initials, color, ownerKind, ownerDeviceName, NULL AS takenLocalBy,
+        0 AS private
       FROM profiles WHERE id != ?
       UNION ALL
-      SELECT id, name, initials, color, 'device' AS originKind, originDeviceName, 1 AS private
+      SELECT id, name, initials, color, 'device' AS ownerKind, ownerDeviceName, takenLocalBy,
+        1 AS private
       FROM private_profiles WHERE id != ?
       ORDER BY name COLLATE NOCASE ASC
     `,

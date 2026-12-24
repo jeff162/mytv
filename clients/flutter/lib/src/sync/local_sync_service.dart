@@ -375,7 +375,7 @@ class LocalSyncService {
   }
 
   /// Adds this profile to the server in one step, with [profile] (its id,
-  /// name and origin) and everything queued for it, which is then settled
+  /// name and owner) and everything queued for it, which is then settled
   /// as a push's changes are. The caller records the profile as on the
   /// server.
   Future<AddProfileResponse> addProfileToServer(

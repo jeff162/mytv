@@ -37,19 +37,22 @@ class ChoosableSync extends ProfileSyncSetting {
 }
 
 /// Who a profile on the server belongs to, which decides whether this
-/// device can take it local.
+/// device can take it local. A profile belongs to the device that made it,
+/// or to the household when made in the web app, until the web app gives it
+/// to another device or the household (`server/services/profileOwner.ts`).
 enum ProfileOwner {
-  /// This device made it, so it can take it local.
+  /// It belongs to this device, so this device can take it local.
   thisDevice,
 
-  /// Another device made it.
+  /// It belongs to another device.
   otherDevice,
 
-  /// This device made it before it was reset or replaced, which gave it a
-  /// new id, so the profile stays on the server.
+  /// It belongs to this device as it was before it was reset or replaced,
+  /// which gave it a new id, so the profile stays on the server until the
+  /// web app gives it to this device.
   earlierInstall,
 
-  /// It was made in the web app, so no device has a copy to fall back to.
+  /// It belongs to the household, so no device has a copy to fall back to.
   server,
 }
 
@@ -60,17 +63,17 @@ ProfileOwner profileOwner(
   required String? deviceId,
   required String deviceName,
 }) {
-  if (profile.originKind != 'device') return ProfileOwner.server;
-  if (deviceId != null && profile.originDeviceId == deviceId) {
+  if (profile.ownerKind != 'device') return ProfileOwner.server;
+  if (deviceId != null && profile.ownerDeviceId == deviceId) {
     return ProfileOwner.thisDevice;
   }
-  final madeOn = profile.originDeviceName?.trim() ?? '';
-  return madeOn.isNotEmpty && madeOn == deviceName.trim()
+  final ownerName = profile.ownerDeviceName?.trim() ?? '';
+  return ownerName.isNotEmpty && ownerName == deviceName.trim()
       ? ProfileOwner.earlierInstall
       : ProfileOwner.otherDevice;
 }
 
-/// The profile is on the server. Only the device that made it can take it
+/// The profile is on the server. Only the device it belongs to can take it
 /// local, and only while it can reach the server: taking it local removes it
 /// from the server and from the household's other devices
 /// (`SyncOrchestrator.takeProfileLocal`). Everywhere else the choice is shown
@@ -87,10 +90,13 @@ class OnServerSync extends ProfileSyncSetting {
   final bool connected;
   final ProfileOwner owner;
 
-  /// The name of the device that made it, for [ProfileOwner.otherDevice]
+  /// The name of the device it belongs to, for [ProfileOwner.otherDevice]
   /// and [ProfileOwner.earlierInstall].
   final String? ownerDeviceName;
 }
+
+// Where a profile is given to another device (src/components/ProfileOwnerField.tsx).
+const _giveInWebApp = 'The web app can give it to this device.';
 
 /// The editor's fields as the user left them.
 class ProfileEdit {
@@ -536,14 +542,19 @@ class _PrivateRow extends StatelessWidget {
             true,
           ),
           ProfileOwner.otherDevice => (
-            'This profile belongs to ${ownerDeviceName ?? 'another device'}.',
+            'This profile belongs to ${ownerDeviceName ?? 'another device'}. '
+                '$_giveInWebApp',
             false,
           ),
           ProfileOwner.earlierInstall => (
-            'This profile belongs to an earlier install of $ownerDeviceName.',
+            'This profile belongs to an earlier install of $ownerDeviceName. '
+                '$_giveInWebApp',
             false,
           ),
-          ProfileOwner.server => ('This profile belongs to the server.', false),
+          ProfileOwner.server => (
+            'This profile belongs to the household. $_giveInWebApp',
+            false,
+          ),
         },
     };
     return Column(

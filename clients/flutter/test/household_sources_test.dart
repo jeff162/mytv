@@ -121,7 +121,7 @@ class _FakeServer {
 Map<String, Object?> _profileRow(String id, String name, bool shares) => {
   'id': id,
   'name': name,
-  'originKind': 'server',
+  'ownerKind': 'server',
   'useHouseholdSources': shares ? 1 : 0,
 };
 

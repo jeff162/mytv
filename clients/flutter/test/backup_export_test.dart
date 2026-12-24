@@ -29,7 +29,7 @@ void main() {
         name: profile['name'] as String,
         initials: profile['initials'] as String?,
         color: profile['color'] as String?,
-        originKind: profile['originKind'] as String,
+        ownerKind: profile['ownerKind'] as String,
         useHouseholdSources: profile['useHouseholdSources'] as bool,
         householdJoinedAt: profile['householdJoinedAt'] as int?,
         searchForMatches: profile['searchForMatches'] as bool,

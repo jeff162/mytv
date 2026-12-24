@@ -25,6 +25,7 @@ import {
   readPictureFields,
   readSearchForMatches,
 } from "../services/profileCreation";
+import { profileDevices, setProfileOwner } from "../services/profileOwner";
 import {
   applyHouseholdSourcesChange,
   compareWithHousehold,
@@ -178,6 +179,25 @@ router.put("/api/profiles/:id/household-sources", (req: ParamsRequest, res) => {
   })();
   if (!result.ok) return res.status(400).json({ error: result.error });
   res.json(db.prepare(`SELECT ${PUBLIC_PROFILE_COLUMNS} FROM profiles WHERE id = ?`).get(id));
+});
+
+// The devices the profile can be given to (services/profileOwner.ts).
+router.get("/api/profiles/:id/devices", (req: ParamsRequest, res) => {
+  const exists = db.prepare("SELECT 1 FROM profiles WHERE id = ?").get(req.params.id);
+  if (!exists) return res.status(404).json({ error: "Profile not found." });
+  res.json(profileDevices(req.params.id));
+});
+
+// Gives the profile to a device (`deviceId`), or to the household (`deviceId`
+// null).
+router.put("/api/profiles/:id/owner", (req: ParamsRequest, res) => {
+  const { deviceId } = (req.body ?? {}) as Record<string, unknown>;
+  if (deviceId !== null && (typeof deviceId !== "string" || !deviceId)) {
+    return res.status(400).json({ error: "deviceId must be a device's id or null." });
+  }
+  const result = setProfileOwner(req.params.id, deviceId);
+  if (!result.ok) return res.status(result.status).json({ error: result.error });
+  res.json(result.profile);
 });
 
 router.delete("/api/profiles/:id", (req: ParamsRequest, res) => {

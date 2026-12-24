@@ -61,7 +61,7 @@ void main() {
               );
             case '/api/profiles':
               return http.Response(
-                '[{"id":"profile-1","name":"Jamie","originKind":"server"}]',
+                '[{"id":"profile-1","name":"Jamie","ownerKind":"server"}]',
                 200,
               );
           }
@@ -107,7 +107,7 @@ void main() {
               );
             case '/api/profiles':
               return http.Response(
-                '[{"id":"profile-1","name":"Jamie","color":"283593","originKind":"server"}]',
+                '[{"id":"profile-1","name":"Jamie","color":"283593","ownerKind":"server"}]',
                 200,
               );
           }
@@ -127,7 +127,7 @@ void main() {
       await database.setSetting(
         key: 'session.localProfilesJson',
         value:
-            '[{"id":"local-profile","name":"Device Profile","originKind":"device"}]',
+            '[{"id":"local-profile","name":"Device Profile","ownerKind":"device"}]',
       );
       await database.setSetting(
         key: 'session.activeProfileId',
@@ -145,7 +145,7 @@ void main() {
               );
             case '/api/profiles':
               return http.Response(
-                '[{"id":"server-profile","name":"Server Profile","originKind":"server"}]',
+                '[{"id":"server-profile","name":"Server Profile","ownerKind":"server"}]',
                 200,
               );
           }
@@ -179,7 +179,7 @@ void main() {
                 );
               case '/api/profiles':
                 return http.Response(
-                  '[{"id":"profile-1","name":"Jamie","originKind":"server"}]',
+                  '[{"id":"profile-1","name":"Jamie","ownerKind":"server"}]',
                   200,
                 );
             }
@@ -279,7 +279,7 @@ void main() {
         await database.setSetting(
           key: 'session.serverProfilesJson',
           value: jsonEncode([
-            {'id': 'cathy-id', 'name': 'Cathy', 'originKind': 'server'},
+            {'id': 'cathy-id', 'name': 'Cathy', 'ownerKind': 'server'},
           ]),
         );
         final service = SessionBootstrapService(
@@ -319,9 +319,9 @@ void main() {
         await database.setSetting(
           key: 'session.serverProfilesJson',
           value: jsonEncode([
-            {'id': 'fiona', 'name': 'Fiona', 'originKind': 'device'},
-            {'id': 'jamie', 'name': 'Jamie', 'originKind': 'server'},
-            {'id': 'sid', 'name': 'Sid', 'originKind': 'server'},
+            {'id': 'fiona', 'name': 'Fiona', 'ownerKind': 'device'},
+            {'id': 'jamie', 'name': 'Jamie', 'ownerKind': 'server'},
+            {'id': 'sid', 'name': 'Sid', 'ownerKind': 'server'},
           ]),
         );
         await database.setSetting(
@@ -360,7 +360,7 @@ void main() {
                 );
               case '/api/profiles':
                 return http.Response(
-                  '[{"id":"jamie","name":"Jamie","originKind":"server"}]',
+                  '[{"id":"jamie","name":"Jamie","ownerKind":"server"}]',
                   200,
                 );
               case '/api/share/recipients' when registered.isNotEmpty:
@@ -502,6 +502,150 @@ void main() {
       );
     });
 
+    group('a profile the web app gave away', () {
+      // This phone made Fiona (active, with a show) and Jamie (never used
+      // here, so never added).
+      Future<void> seedOwnedProfiles() async {
+        await database.saveClientConfig(
+          const ClientAppConfig(
+            serverBaseUrl: 'http://mytv.local:3000',
+            useMdnsDiscovery: false,
+          ),
+        );
+        await database.setSetting(
+          key: SessionBootstrapService.serverInstanceIdKey,
+          value: 'server-a',
+        );
+        await database.setSetting(key: 'device.id', value: 'this-phone');
+        final mine = {'ownerKind': 'device', 'ownerDeviceId': 'this-phone'};
+        await database.setSetting(
+          key: 'session.serverProfilesJson',
+          value: jsonEncode([
+            {'id': 'fiona', 'name': 'Fiona', ...mine},
+            {'id': 'jamie', 'name': 'Jamie', ...mine},
+          ]),
+        );
+        await database.setSetting(
+          key: 'session.activeProfileId',
+          value: 'fiona',
+        );
+        await database.upsertShow(
+          const LocalShow(
+            id: 'show-1',
+            profileId: 'fiona',
+            title: 'Severance',
+            status: 'watching',
+            updatedAt: 1782864000000,
+          ),
+        );
+      }
+
+      SessionBootstrapService serverListing(
+        List<Map<String, Object?>> profiles, {
+        List<Map<String, Object?>> registered = const [],
+      }) {
+        return SessionBootstrapService(
+          startupNetworkBudget: _untilAnswered,
+          database: database,
+          discoveryService: const _NoServersDiscoveryService(),
+          httpClient: MockClient((request) async {
+            switch (request.url.path) {
+              case '/api/config':
+                return http.Response(
+                  jsonEncode({
+                    'instanceId': 'server-a',
+                    'serverName': 'Den',
+                    'protocol': ApiProtocol.version,
+                  }),
+                  200,
+                );
+              case '/api/profiles':
+                return http.Response(jsonEncode(profiles), 200);
+              case '/api/share/recipients':
+                return http.Response(
+                  jsonEncode([
+                    for (final registration in registered)
+                      {...registration, 'private': true},
+                  ]),
+                  200,
+                );
+            }
+            return http.Response('not found', 404);
+          }),
+        );
+      }
+
+      final tablets = {
+        'ownerKind': 'device',
+        'ownerDeviceId': 'tablet',
+        'ownerDeviceName': 'Tablet',
+      };
+
+      test('is reported once, when the server says it belongs to another '
+          'device', () async {
+        await seedOwnedProfiles();
+        final service = serverListing([
+          {'id': 'fiona', 'name': 'Fiona', ...tablets},
+          {'id': 'jamie', 'name': 'Jamie', ...tablets},
+        ]);
+
+        final session = await service.bootstrap();
+
+        // Jamie was never added here, so its user has nothing to hear.
+        final given = session.profilesGivenAway.single;
+        expect(given.profile.id, 'fiona');
+        expect(given.profile.ownerDeviceName, 'Tablet');
+        expect(given.takenLocal, isFalse);
+        expect(session.activeProfileId, 'fiona');
+        expect((await service.bootstrap()).profilesGivenAway, isEmpty);
+      });
+
+      test('is reported when it went to the household', () async {
+        await seedOwnedProfiles();
+
+        final session = await serverListing([
+          {'id': 'fiona', 'name': 'Fiona', 'ownerKind': 'server'},
+        ]).bootstrap();
+
+        expect(session.profilesGivenAway.single.profile.ownerKind, 'server');
+      });
+
+      test('is dropped and reported when the device it went to took it '
+          'local while this one was away', () async {
+        await seedOwnedProfiles();
+
+        final session = await serverListing(
+          const [],
+          registered: [
+            {'id': 'fiona', 'name': 'Fiona', 'takenLocalBy': 'tablet'},
+          ],
+        ).bootstrap();
+
+        final given = session.profilesGivenAway.single;
+        expect(given.profile.id, 'fiona');
+        expect(given.takenLocal, isTrue);
+        expect(session.profiles, isEmpty);
+        expect(session.activeProfileId, isNull);
+        expect(await database.getShows(profileId: 'fiona'), isEmpty);
+      });
+
+      test('is kept as private when this device took it local and only '
+          'making it private here was cut short', () async {
+        await seedOwnedProfiles();
+
+        final session = await serverListing(
+          const [],
+          registered: [
+            {'id': 'fiona', 'name': 'Fiona', 'takenLocalBy': 'this-phone'},
+          ],
+        ).bootstrap();
+
+        expect(session.profilesGivenAway, isEmpty);
+        expect(session.deviceOnlyProfileIds, {'fiona'});
+        expect(await database.getShows(profileId: 'fiona'), hasLength(1));
+      });
+    });
+
     test('the offline session does not contact the server', () async {
       await database.saveClientConfig(
         const ClientAppConfig(
@@ -546,7 +690,7 @@ void main() {
         httpClient: MockClient((request) async {
           requestedUrl = request.url;
           return http.Response(
-            '{"id":"profile-new","name":"New Profile","originKind":"device"}',
+            '{"id":"profile-new","name":"New Profile","ownerKind":"device"}',
             200,
           );
         }),
@@ -651,9 +795,9 @@ void main() {
               case '/api/profiles':
                 return http.Response(
                   jsonEncode([
-                    {'id': 'ana', 'name': 'Ana', 'originKind': 'server'},
-                    {'id': 'ben', 'name': 'Ben', 'originKind': 'server'},
-                    {'id': 'cal', 'name': 'Cal', 'originKind': 'server'},
+                    {'id': 'ana', 'name': 'Ana', 'ownerKind': 'server'},
+                    {'id': 'ben', 'name': 'Ben', 'ownerKind': 'server'},
+                    {'id': 'cal', 'name': 'Cal', 'ownerKind': 'server'},
                   ]),
                   200,
                 );

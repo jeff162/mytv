@@ -183,6 +183,25 @@ _backupFormatUpgrades = {
     }
     return result;
   },
+  // Format 13 names the profile's device fields for who it belongs to:
+  // `ownerKind`, `ownerDeviceId` and `ownerDeviceName` for `originKind`,
+  // `originDeviceId` and `originDeviceName`.
+  13: (backup) {
+    final profile = backup['profile'];
+    if (profile is! Map) return backup;
+    const renamed = {
+      'originKind': 'ownerKind',
+      'originDeviceId': 'ownerDeviceId',
+      'originDeviceName': 'ownerDeviceName',
+    };
+    return {
+      ...backup,
+      'profile': {
+        for (final MapEntry(:key, :value) in profile.entries)
+          renamed[key] ?? key: value,
+      },
+    };
+  },
 };
 
 Object? _withoutAccount(Object? row) => row is Map

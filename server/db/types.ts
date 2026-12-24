@@ -29,9 +29,9 @@ export interface ProfileRow {
   // The profile picture's fields (src/lib/profileAvatar.ts).
   initials: string | null;
   color: string | null;
-  originKind: "server" | "device";
-  originDeviceId: string | null;
-  originDeviceName: string | null;
+  ownerKind: "server" | "device";
+  ownerDeviceId: string | null;
+  ownerDeviceName: string | null;
   createdAt: number;
   // The profile's Options (server/services/householdSources.ts).
   useHouseholdSources: 0 | 1;
@@ -195,7 +195,10 @@ export interface PrivateProfileRow {
   name: string;
   initials: string | null;
   color: string | null;
-  originDeviceName: string | null;
+  ownerDeviceName: string | null;
+  // The device that took the profile local (server/services/profileTakeLocal.ts),
+  // or null for a profile only ever private.
+  takenLocalBy: string | null;
   registeredAt: number;
 }
 

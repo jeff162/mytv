@@ -264,6 +264,10 @@ const QUEUED_REQUEST_UPGRADES: Record<
   // Protocol 5 answers a device's refused change with the server's row
   // (ADR-022). The web app's requests are as they were.
   4: (item) => item,
+  // Protocol 6 names a profile's device fields for who it belongs to
+  // (`ownerKind` for `originKind`, and so on). The web app's requests never
+  // send them.
+  5: (item) => item,
 };
 
 // The protocol a queued request was written under, from the header it was

@@ -121,8 +121,8 @@ class SyncClient {
     _expectSuccess(response);
   }
 
-  /// Takes the active profile local to this device, which made it: the
-  /// server keeps only its registration for household sends
+  /// Takes the active profile local to this device, which it belongs to:
+  /// the server keeps only its registration for household sends
   /// (`server/services/profileTakeLocal.ts`).
   Future<void> takeProfileLocal() async {
     final response = await _httpClient.post(
@@ -171,7 +171,7 @@ class SyncClient {
 
   /// Adds the profile this client acts as to the server, with [operations]
   /// (everything queued for it) and this device's record, in one step.
-  /// [profile] is the profile's id, name, picture and origin.
+  /// [profile] is the profile's id, name, picture and owner.
   Future<AddProfileResponse> addProfile({
     required Map<String, Object?> profile,
     required List<SyncOperation> operations,
@@ -404,7 +404,7 @@ class SyncClient {
         'name': profile.name,
         'initials': profile.initials,
         'color': ?profile.color,
-        'originDeviceName': profile.originDeviceName,
+        'ownerDeviceName': profile.ownerDeviceName,
       }),
     );
     _expectSuccess(response);
@@ -508,6 +508,7 @@ class SyncClient {
         response.statusCode,
         profileNotFound: payload['profileNotFound'] == true,
         takenLocal: payload['takenLocal'] == true,
+        takenLocalBy: payload['takenLocalBy'] as String?,
         householdSourcesNotUsed: payload['householdSourcesNotUsed'] == true,
       );
     }
@@ -538,6 +539,7 @@ class SyncClientException implements Exception {
     this.statusCode, {
     this.profileNotFound = false,
     this.takenLocal = false,
+    this.takenLocalBy,
     this.householdSourcesNotUsed = false,
   });
 
@@ -548,9 +550,13 @@ class SyncClientException implements Exception {
   /// example because it was deleted there.
   final bool profileNotFound;
 
-  /// With [profileNotFound]: the device that made the profile took it
+  /// With [profileNotFound]: the device the profile belonged to took it
   /// local, so the server has it only as a private profile's registration.
   final bool takenLocal;
+
+  /// With [takenLocal]: the id of the device that took it local, when the
+  /// registration records one.
+  final String? takenLocalBy;
 
   /// The server refused the household log because the profile does not
   /// use the household source list there.

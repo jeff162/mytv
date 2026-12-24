@@ -749,7 +749,7 @@ void main() {
           {
             'id': profileId,
             'name': 'Sharing',
-            'originKind': 'server',
+            'ownerKind': 'server',
             'useHouseholdSources': 1,
           },
         ]),

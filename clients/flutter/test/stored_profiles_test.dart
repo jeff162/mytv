@@ -27,7 +27,7 @@ void main() {
   Map<String, Object?> profile(String id) => {
     'id': id,
     'name': 'Profile $id',
-    'originKind': 'device',
+    'ownerKind': 'device',
     'private': true,
   };
 

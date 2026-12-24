@@ -144,8 +144,8 @@ void main() {
                       AppProfile(
                         id: 'profile-3',
                         name: 'Main',
-                        originKind: 'device',
-                        originDeviceName: 'Kitchen tablet',
+                        ownerKind: 'device',
+                        ownerDeviceName: 'Kitchen tablet',
                       ),
                     ],
                   );
