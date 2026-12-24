@@ -89,8 +89,8 @@ it and holds an unsent change to it. A household send waits for it.
 device**, save and confirm. Then open the editor on the second device, and
 sync it.
 
-**Expected:** On the second device, and for a profile that belongs to the
-household, the choice is locked and the note says who the profile belongs to
+**Expected:** On the second device, and for an unowned profile, the choice is
+locked and the note says who the profile belongs to, or that no device owns it,
 and that the web app can give it to this device. The device it belongs to
 syncs first, then the server removes the profile's data and keeps
 only its name, picture and device name, so the waiting send stays and
@@ -113,8 +113,8 @@ profile, choose the second device under **Belongs to** and save. Open the app
 on the first device. Then repeat from the start, but take the profile local on
 the second device before opening the first.
 
-**Expected:** **Belongs to** lists the household and, by name, the devices that
-have synced the profile recently. The first device says once that the profile now
+**Expected:** **Belongs to** lists **unowned (server profile)** and, by name, the
+devices that have synced the profile recently. The first device says once that the profile now
 belongs to the second device, keeps its copy, still syncs it, and shows Local
 to device locked. The second device can now choose it. In the repeat, the
 first device drops its copy, although it last knew the profile as its own, and

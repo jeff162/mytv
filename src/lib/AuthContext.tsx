@@ -179,7 +179,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     window.dispatchEvent(new CustomEvent("mytv-force-refresh-data"));
   };
 
-  // Gives the profile to a device, or to the household with null. Throws
+  // Gives the profile to a device, or leaves it unowned with null. Throws
   // when the server refuses or can't be reached, for the editor to say so.
   const setProfileOwner = async (id: string, deviceId: string | null) => {
     const updated = await api.setProfileOwner(id, deviceId);

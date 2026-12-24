@@ -45,8 +45,8 @@ Backup, and Replace and Delete All My Data for a profile on the server.
   ([backlog](backlog/profiles.md)). A profile only on the device cannot use the household source list.
   The device a server profile belongs to can take it local the same way, which the web app cannot,
   having no copy of its own to keep.
-- **Belongs to.** Only the web app's profile editor changes who a profile belongs to, the household or
-  a device that has synced it recently. Flutter shows the owner when Local to device is locked, and
+- **Belongs to.** Only the web app's profile editor changes who a profile belongs to: a device that
+  has synced it recently, or none (unowned). Flutter shows the owner when Local to device is locked, and
   tells the user when a profile no longer belongs to their device
   ([architecture.md](architecture.md#local-first-sync-model)).
 - **Profile chooser.** Flutter adds the device name to a profile that belongs to a device, to tell same-named

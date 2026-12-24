@@ -658,11 +658,15 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       );
       return;
     }
-    final owner = given.profile.ownerKind == 'device'
-        ? (given.profile.ownerDeviceName?.trim().isNotEmpty == true
-              ? given.profile.ownerDeviceName!.trim()
-              : 'another device')
-        : 'the household';
+    if (given.profile.ownerKind != 'device') {
+      _showMessage(
+        '$name is now an unowned server profile and no longer belongs to '
+        'this device.',
+      );
+      return;
+    }
+    final ownerName = given.profile.ownerDeviceName?.trim() ?? '';
+    final owner = ownerName.isEmpty ? 'another device' : ownerName;
     _showMessage('$name now belongs to $owner instead of this device.');
   }
 

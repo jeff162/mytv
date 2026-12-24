@@ -188,7 +188,7 @@ router.get("/api/profiles/:id/devices", (req: ParamsRequest, res) => {
   res.json(profileDevices(req.params.id));
 });
 
-// Gives the profile to a device (`deviceId`), or to the household (`deviceId`
+// Gives the profile to a device (`deviceId`), or leaves it unowned (`deviceId`
 // null).
 router.put("/api/profiles/:id/owner", (req: ParamsRequest, res) => {
   const { deviceId } = (req.body ?? {}) as Record<string, unknown>;

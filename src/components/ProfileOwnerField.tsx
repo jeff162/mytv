@@ -9,14 +9,12 @@ import { useServerCheck } from "../lib/useServerReachable";
 import type { Profile, ProfileDevice } from "../lib/types";
 import { OfflineNote } from "./NeedsServer";
 
-// The household, rather than a device, as the select's value.
-export const HOUSEHOLD_OWNER = "";
+// No device, as the select's value.
+export const UNOWNED = "";
 
 /** The owner [profile] has now, as the select's value. */
 export function profileOwnerValue(profile: Profile): string {
-  return profile.ownerKind === "device" && profile.ownerDeviceId
-    ? profile.ownerDeviceId
-    : HOUSEHOLD_OWNER;
+  return profile.ownerKind === "device" && profile.ownerDeviceId ? profile.ownerDeviceId : UNOWNED;
 }
 
 // Who the profile belongs to (server/services/profileOwner.ts), which the
@@ -64,8 +62,7 @@ export default function ProfileOwnerField({
       ? `${named(device)} (synced ${new Date(device.lastSeenAt).toLocaleDateString()})`
       : named(device);
   const current = profileOwnerValue(profile);
-  const currentListed =
-    current === HOUSEHOLD_OWNER || (devices ?? []).some((d) => d.deviceId === current);
+  const currentListed = current === UNOWNED || (devices ?? []).some((d) => d.deviceId === current);
 
   return (
     <div>
@@ -82,7 +79,7 @@ export default function ProfileOwnerField({
         onChange={(e) => onChange(e.target.value)}
         className="w-full px-4 py-3 bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl outline-none focus:border-indigo-500 font-bold disabled:opacity-60"
       >
-        <option value={HOUSEHOLD_OWNER}>The household</option>
+        <option value={UNOWNED}>unowned (server profile)</option>
         {!currentListed && (
           <option value={current}>
             {profile.ownerDeviceName?.trim() || "A device"} (not synced recently)

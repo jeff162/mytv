@@ -600,7 +600,7 @@ void main() {
         expect((await service.bootstrap()).profilesGivenAway, isEmpty);
       });
 
-      test('is reported when it went to the household', () async {
+      test('is reported when it became unowned', () async {
         await seedOwnedProfiles();
 
         final session = await serverListing([

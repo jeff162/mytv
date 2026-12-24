@@ -14,7 +14,7 @@ import { DEFAULT_PROFILE_COLOR, normalizeInitials, PROFILE_COLORS } from "../lib
 import { api } from "../lib/api";
 import type { HouseholdRecipient, Profile } from "../lib/types";
 import ProfileAvatar from "./ProfileAvatar";
-import ProfileOwnerField, { HOUSEHOLD_OWNER, profileOwnerValue } from "./ProfileOwnerField";
+import ProfileOwnerField, { UNOWNED, profileOwnerValue } from "./ProfileOwnerField";
 
 export default function LocalProfileManager({
   hideAddProfile,
@@ -34,7 +34,7 @@ export default function LocalProfileManager({
   const [editName, setEditName] = useState("");
   const [editInitials, setEditInitials] = useState("");
   const [editColor, setEditColor] = useState<string>(DEFAULT_PROFILE_COLOR);
-  const [editOwner, setEditOwner] = useState(HOUSEHOLD_OWNER);
+  const [editOwner, setEditOwner] = useState(UNOWNED);
   // Private profiles registered from devices. They cannot be picked here,
   // since their data is on their device, but one whose device is gone can
   // be removed.
@@ -93,7 +93,7 @@ export default function LocalProfileManager({
     });
     if (editOwner !== profileOwnerValue(editingProfile)) {
       try {
-        await setProfileOwner(editingProfile.id, editOwner === HOUSEHOLD_OWNER ? null : editOwner);
+        await setProfileOwner(editingProfile.id, editOwner === UNOWNED ? null : editOwner);
       } catch (e) {
         toast.error(
           `Couldn't change who ${editName.trim()} belongs to: ${e instanceof Error ? e.message : String(e)}`,

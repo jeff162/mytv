@@ -10,7 +10,7 @@
 //   - Only the device the profile belongs to may, as recorded on it
 //     (`ownerKind`, `ownerDeviceId`). That is the device that made it, unless
 //     the web app gave it to another (server/services/profileOwner.ts). A
-//     profile belonging to the household has no device to fall back to, and
+//     profile that is unowned has no device to fall back to, and
 //     a device reset or replaced since has a new id, so its profiles stay on
 //     the server until the web app gives them to it again.
 //   - In one transaction the profile's rows go, as deleting it does, and

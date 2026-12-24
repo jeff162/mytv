@@ -608,7 +608,7 @@ test("the web app gives a profile to a device that syncs it, which alone can tak
     assert.deepEqual(owner(), { ownerKind: "server", ownerDeviceId: null, ownerDeviceName: null });
 
     assert.equal((await giveTo("old-phone")).status, 200);
-    // Back to the household, then on to the new phone.
+    // Back to unowned, then on to the new phone.
     assert.equal((await giveTo(null)).status, 200);
     assert.deepEqual(owner(), { ownerKind: "server", ownerDeviceId: null, ownerDeviceName: null });
     const given = await giveTo("new-phone");

@@ -3,14 +3,14 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-// Who a household profile belongs to: the household, or one device
+// Who a server profile belongs to: one device, or none (unowned)
 // (`ownerKind`, `ownerDeviceId`, `ownerDeviceName` on the profile). Only the
 // device it belongs to can take it local (server/services/profileTakeLocal.ts),
 // which removes it from the server and from the household's other devices.
 //
-//   - A profile belongs to the device that made it, or to the household when
+//   - A profile belongs to the device that made it, or is unowned when
 //     it was made in the web app. The web app can give it to another device,
-//     or back to the household: a profile made in the web app for someone who
+//     or leave it unowned: a profile made in the web app for someone who
 //     then uses it on their phone, or one whose device was reset or replaced,
 //     which comes back with a new id.
 //   - Only a device the server has a record of for the profile can be given
@@ -70,7 +70,7 @@ export type SetOwnerResult =
   { ok: true; profile: ProfileRow } | { ok: false; status: number; error: string };
 
 /**
- * Gives [profileId] to the device [deviceId], or to the household when it is
+ * Gives [profileId] to the device [deviceId], or leaves it unowned when it is
  * null.
  */
 export function setProfileOwner(profileId: string, deviceId: string | null): SetOwnerResult {

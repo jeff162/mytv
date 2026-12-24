@@ -1013,7 +1013,7 @@ export const api = {
       { onlineOnly: true },
     );
   },
-  // Gives the profile to a device, or to the household with null.
+  // Gives the profile to a device, or leaves it unowned with null.
   async setProfileOwner(id: string, deviceId: string | null): Promise<Profile> {
     return fetchWithAuth(
       `/api/profiles/${encodeURIComponent(id)}/owner`,

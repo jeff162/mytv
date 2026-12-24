@@ -52,7 +52,7 @@ enum ProfileOwner {
   /// web app gives it to this device.
   earlierInstall,
 
-  /// It belongs to the household, so no device has a copy to fall back to.
+  /// It is unowned, so no device has a copy to fall back to.
   server,
 }
 
@@ -552,7 +552,7 @@ class _PrivateRow extends StatelessWidget {
             false,
           ),
           ProfileOwner.server => (
-            'This profile belongs to the household. $_giveInWebApp',
+            'This is a server profile that no device owns. $_giveInWebApp',
             false,
           ),
         },

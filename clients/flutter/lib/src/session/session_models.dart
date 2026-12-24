@@ -30,7 +30,7 @@ class AppProfile {
   final String? initials;
   final String? color;
 
-  /// Who the profile belongs to: `server` (the household) or `device`, the
+  /// Who the profile belongs to: `server` (no device) or `device`, the
   /// device with [ownerDeviceId] and [ownerDeviceName]. Only that device
   /// can take a server profile local. A profile belongs to the device that
   /// made it until the web app gives it to another
@@ -145,8 +145,8 @@ class ServerIdentityChange {
   final String serverName;
 }
 
-/// A profile that belonged to this device and now belongs to the household
-/// or another device, as the server lists it, or as this device had it when
+/// A profile that belonged to this device and is now unowned or belongs to
+/// another device, as the server lists it, or as this device had it when
 /// the new owner has since taken it local ([takenLocal]), which took it off
 /// this device.
 class ProfileGivenAway {
@@ -200,8 +200,8 @@ class SessionBootstrapResult {
   final List<AppProfile> profilesRemovedFromServer;
 
   /// Profiles that belonged to this device until the web app gave them to
-  /// the household or another device, found by this load, so the user can
-  /// be told once.
+  /// another device or left them unowned, found by this load, so the user
+  /// can be told once.
   final List<ProfileGivenAway> profilesGivenAway;
 
   /// Set when this load stayed offline because the saved address answered
