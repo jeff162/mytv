@@ -34,6 +34,7 @@ import {
   setLoginItem,
   type LoginItemContext,
 } from "./loginItem";
+import { PORTABLE_PROGRAM_FOLDER, repairPortableShortcut } from "./portableShortcut";
 import {
   claimInstance,
   conflictMessage,
@@ -1111,10 +1112,33 @@ function portableFolder(): string | null {
   return null;
 }
 
+/** The shortcut beside the Windows zip's `mytv-bin` (electron/portableShortcut.ts). */
+function writePortableShortcut() {
+  if (process.platform !== "win32" || !app.isPackaged) return;
+  const repair = repairPortableShortcut(process.execPath, portableFolder(), {
+    exists: fs.existsSync,
+    read: (file) => {
+      try {
+        return shell.readShortcutLink(file).target;
+      } catch {
+        return null;
+      }
+    },
+    write: (file, target, replace) =>
+      shell.writeShortcutLink(file, replace ? "replace" : "create", {
+        target,
+        cwd: path.dirname(target),
+        icon: target,
+        iconIndex: 0,
+        description: "MyTV",
+      }),
+  });
+  if (repair?.result === "written") console.log(`Wrote ${repair.file}`);
+  if (repair?.result === "failed") console.error(`Could not write ${repair.file}`);
+}
+
 // What electron-builder's installer names its uninstaller ("Uninstall ${productName}.exe").
 const WINDOWS_UNINSTALLER = "Uninstall MyTV.exe";
-// The folder the Windows zip holds the program in (`PORTABLE_PROGRAM_FOLDER` in scripts/pack.js).
-const PORTABLE_PROGRAM_FOLDER = "mytv-bin";
 
 /**
  * Whether this is the Windows zip run from inside the zip. Opening MyTV.exe in a zip, in Explorer
@@ -1221,6 +1245,7 @@ async function startApp() {
       console.log(`Start at login now runs ${process.execPath}`);
       updateTray();
     }
+    writePortableShortcut();
 
     try {
       const PORT = await getPort();

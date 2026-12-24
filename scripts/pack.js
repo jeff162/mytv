@@ -27,6 +27,8 @@
 //   MyTV keeps its data in a `mytv-data` folder beside it (`portableFolder` in electron/main.ts), so
 //   upgrading is deleting `mytv-bin` and unpacking the new zip in its place. Windows' own tar.exe
 //   writes it; Git's tar, which comes first on the path in a Git Bash shell, cannot write a zip.
+//   The zip carries no shortcut to the program: MyTV writes one beside `mytv-bin` when it starts
+//   (electron/portableShortcut.ts).
 
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
