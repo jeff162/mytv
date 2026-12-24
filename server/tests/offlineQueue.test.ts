@@ -52,7 +52,7 @@ globalThis.fetch = (input: string | URL | Request, init: RequestInit = {}) => {
 const { db } = await import("../db");
 const { buildApi } = await import("../api");
 const { raiseSyncGeneration } = await import("../services/syncGenerations");
-const { api, ServerSlowError } = await import("../../src/lib/api");
+const { api, PROFILE_GONE_EVENT, ServerSlowError } = await import("../../src/lib/api");
 const { API_PROTOCOL_HEADER, API_PROTOCOL_VERSION } = await import("../../src/lib/protocol");
 const { claimQueue, queuedRequestProtocol, readOfflineQueue, releaseQueue, upgradeQueuedRequest } =
   await import("../../src/lib/offlineQueue");
@@ -418,6 +418,27 @@ test("a change queued before the profile was restored is refused and reported", 
   await offline(() => api.updateShow(id, { comments: "after" }));
   assert.deepEqual(await replay(), {});
   assert.equal(showRow(id).comments, "after");
+});
+
+test("a change queued for a profile the server no longer has is refused, and the page told", async () => {
+  const id = await addShow("Gone");
+  await api.getShows();
+  await offline(() => api.updateShow(id, { comments: "offline" }));
+  // Its restore generation is no longer the one the change was made under,
+  // which must not hide that the profile itself is gone.
+  raiseSyncGeneration(PROFILE);
+  db.prepare("DELETE FROM profiles WHERE id = ?").run(PROFILE);
+  const gone: unknown[] = [];
+  const listener = (event: Event) => gone.push((event as CustomEvent).detail);
+  window.addEventListener(PROFILE_GONE_EVENT, listener);
+  try {
+    assert.deepEqual(await replay(), { profileGone: 1 });
+  } finally {
+    window.removeEventListener(PROFILE_GONE_EVENT, listener);
+  }
+  assert.deepEqual(gone, [{ profileId: PROFILE, takenLocal: false }]);
+  assert.equal(showRow(id).comments, null);
+  assert.equal(readOfflineQueue().length, 0);
 });
 
 test("an edit of a row deleted meanwhile is reported, on every route that edits one", async () => {

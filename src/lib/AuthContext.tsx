@@ -11,14 +11,41 @@
 // All HTTP goes through the shared `api` client (src/lib/api.ts) so
 // this context inherits the same offline queueing, cached-fallback
 // behavior, and profile-header scheme as everything else in the app.
+//
+// When the server answers that it no longer has the active profile
+// (PROFILE_GONE_EVENT from api.ts), the page leaves it for the profile list
+// and says why there, since staying would only fail each request, and a
+// change made to it could not be saved anywhere. The note is kept in
+// sessionStorage because leaving a profile remounts the whole app.
 
 /// <reference types="vite/client" />
 import React, { createContext, useContext, useEffect, useState } from "react";
-import { api } from "./api";
+import { api, PROFILE_GONE_EVENT, type ProfileGone } from "./api";
 import type { AppConfig, HouseholdLeave, Profile, ProfileInput, ProfileUpdate } from "./types";
+
+const PROFILE_GONE_NOTICE_KEY = "mytv_profile_gone";
+
+/** Why the page left a profile for the profile list. */
+export interface ProfileGoneNotice {
+  name: string;
+  takenLocal: boolean;
+}
+
+function readProfileGoneNotice(): ProfileGoneNotice | null {
+  try {
+    const notice = JSON.parse(sessionStorage.getItem(PROFILE_GONE_NOTICE_KEY) ?? "null");
+    return typeof notice?.name === "string"
+      ? { name: notice.name, takenLocal: notice.takenLocal === true }
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 interface AuthContextType {
   activeProfile: Profile | null;
+  profileGoneNotice: ProfileGoneNotice | null;
+  dismissProfileGoneNotice: () => void;
   loading: boolean;
   profiles: Profile[];
   serverConfig: AppConfig | null;
@@ -40,6 +67,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [serverConfig, setServerConfig] = useState<AppConfig | null>(null);
+  const [profileGoneNotice, setProfileGoneNotice] = useState(readProfileGoneNotice);
 
   const fetchProfiles = async (): Promise<Profile[]> => {
     try {
@@ -79,8 +107,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     init();
   }, []);
 
+  const dismissProfileGoneNotice = () => {
+    sessionStorage.removeItem(PROFILE_GONE_NOTICE_KEY);
+    setProfileGoneNotice(null);
+  };
+
   const switchProfile = (profile: Profile | null) => {
     if (profile) {
+      dismissProfileGoneNotice();
       localStorage.setItem("mytv_profile_id", profile.id);
       setActiveProfile(profile);
     } else {
@@ -90,6 +124,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // Need to trigger a refresh across the app so API loads user data
     window.dispatchEvent(new CustomEvent("mytv-hard-refresh"));
   };
+
+  useEffect(() => {
+    const handleProfileGone = (event: Event) => {
+      const gone = (event as CustomEvent<ProfileGone>).detail;
+      if (!activeProfile || gone.profileId !== activeProfile.id) return;
+      const notice = { name: activeProfile.name, takenLocal: gone.takenLocal };
+      sessionStorage.setItem(PROFILE_GONE_NOTICE_KEY, JSON.stringify(notice));
+      setProfileGoneNotice(notice);
+      switchProfile(null);
+    };
+    window.addEventListener(PROFILE_GONE_EVENT, handleProfileGone);
+    return () => window.removeEventListener(PROFILE_GONE_EVENT, handleProfileGone);
+  }, [activeProfile]);
 
   const updateProfile = async (id: string, updates: ProfileUpdate) => {
     try {
@@ -164,6 +211,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     <AuthContext.Provider
       value={{
         activeProfile,
+        profileGoneNotice,
+        dismissProfileGoneNotice,
         loading,
         profiles,
         serverConfig,

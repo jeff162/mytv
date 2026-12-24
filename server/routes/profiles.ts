@@ -6,7 +6,7 @@
 import { apiRouter } from "../apiRouter";
 import crypto from "crypto";
 import { compactDatabase, db } from "../db";
-import { authMiddleware, type AuthedRequest } from "../auth";
+import type { ParamsRequest } from "../auth";
 import { cleanupCachedImage } from "../imageCache";
 import {
   fieldEditTimes,
@@ -47,14 +47,14 @@ function syncPayload(changes: Record<string, unknown>): Record<string, unknown> 
   );
 }
 
-router.get("/api/profiles", authMiddleware, (req: AuthedRequest, res) => {
+router.get("/api/profiles", (req: ParamsRequest, res) => {
   const profiles = db
     .prepare(`SELECT ${PUBLIC_PROFILE_COLUMNS} FROM profiles ORDER BY name ASC`)
     .all();
   res.json(profiles);
 });
 
-router.post("/api/profiles", authMiddleware, (req: AuthedRequest, res) => {
+router.post("/api/profiles", (req: ParamsRequest, res) => {
   // The same create arriving again from an offline replay changes nothing.
   const requestedId = (req.body ?? {}).id;
   if (typeof requestedId === "string" && requestedId) {
@@ -68,7 +68,7 @@ router.post("/api/profiles", authMiddleware, (req: AuthedRequest, res) => {
   res.json(result.profile);
 });
 
-router.patch("/api/profiles/:id", authMiddleware, (req: AuthedRequest, res) => {
+router.patch("/api/profiles/:id", (req: ParamsRequest, res) => {
   const body = (req.body ?? {}) as Record<string, unknown>;
   const { id } = req.params;
 
@@ -129,7 +129,7 @@ router.patch("/api/profiles/:id", authMiddleware, (req: AuthedRequest, res) => {
 // confirmations tell its user: when it joined, how many sources its own
 // list holds and how that list compares with the household's, and whether
 // another profile uses the household list.
-router.get("/api/profiles/:id/household-sources", authMiddleware, (req: AuthedRequest, res) => {
+router.get("/api/profiles/:id/household-sources", (req: ParamsRequest, res) => {
   const profile = db
     .prepare("SELECT useHouseholdSources, householdJoinedAt FROM profiles WHERE id = ?")
     .get(req.params.id) as
@@ -146,7 +146,7 @@ router.get("/api/profiles/:id/household-sources", authMiddleware, (req: AuthedRe
 // Joins or leaves the household source list. The body is the setting
 // (`useHouseholdSources`) and, to leave, what to do with the profile's own
 // list (`householdLeave`: "restore" or "copy").
-router.put("/api/profiles/:id/household-sources", authMiddleware, (req: AuthedRequest, res) => {
+router.put("/api/profiles/:id/household-sources", (req: ParamsRequest, res) => {
   const { id } = req.params;
   const exists = db.prepare("SELECT id FROM profiles WHERE id = ?").get(id);
   if (!exists) return res.status(404).json({ error: "Profile not found." });
@@ -180,7 +180,7 @@ router.put("/api/profiles/:id/household-sources", authMiddleware, (req: AuthedRe
   res.json(db.prepare(`SELECT ${PUBLIC_PROFILE_COLUMNS} FROM profiles WHERE id = ?`).get(id));
 });
 
-router.delete("/api/profiles/:id", authMiddleware, (req: AuthedRequest, res) => {
+router.delete("/api/profiles/:id", (req: ParamsRequest, res) => {
   const { id } = req.params;
   const profile = db.prepare("SELECT id FROM profiles WHERE id = ?").get(id);
   if (!profile) {

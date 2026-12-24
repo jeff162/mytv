@@ -12,9 +12,15 @@ const { db } = await import("../db");
 const showsRoutes = (await import("../routes/shows")).default;
 const syncRoutes = (await import("../routes/sync")).default;
 
-// Requests without x-profile-id act as `primary-user` when there is no
-// profile, and sync refuses an unknown profile, so it has to exist.
-db.prepare("INSERT INTO profiles (id, name) VALUES ('primary-user', 'Primary')").run();
+db.prepare("INSERT INTO profiles (id, name) VALUES ('pat', 'Pat')").run();
+
+// Every request acts as "pat" unless it names another profile.
+function fetchAsProfile(url: string, init: RequestInit = {}) {
+  return fetch(url, {
+    ...init,
+    headers: { "x-profile-id": "pat", ...(init.headers as Record<string, string>) },
+  });
+}
 const count = (sql: string) => (db.prepare(sql).get() as { n: number }).n;
 
 // Every entry point refuses a rating the dialog cannot show.
@@ -22,7 +28,7 @@ test("routes and sync push refuse a rating outside 0 to 3", async () => {
   const { server, baseUrl } = await startApp([showsRoutes, syncRoutes]);
   try {
     const json = { "content-type": "application/json" };
-    const refusedCreate = await fetch(`${baseUrl}/api/shows`, {
+    const refusedCreate = await fetchAsProfile(`${baseUrl}/api/shows`, {
       method: "POST",
       headers: json,
       body: JSON.stringify({ title: "Too good", rating: 5 }),
@@ -31,7 +37,7 @@ test("routes and sync push refuse a rating outside 0 to 3", async () => {
     assert.equal(count("SELECT COUNT(*) AS n FROM shows WHERE title = 'Too good'"), 0);
 
     const created = (await (
-      await fetch(`${baseUrl}/api/shows`, {
+      await fetchAsProfile(`${baseUrl}/api/shows`, {
         method: "POST",
         headers: json,
         body: JSON.stringify({ title: "Severance", rating: 3 }),
@@ -42,7 +48,7 @@ test("routes and sync push refuse a rating outside 0 to 3", async () => {
         .rating;
 
     for (const bad of [4, -1, 2.5, "2"]) {
-      const patched = await fetch(`${baseUrl}/api/shows/${created.id}`, {
+      const patched = await fetchAsProfile(`${baseUrl}/api/shows/${created.id}`, {
         method: "PATCH",
         headers: json,
         body: JSON.stringify({ rating: bad }),
@@ -53,7 +59,7 @@ test("routes and sync push refuse a rating outside 0 to 3", async () => {
 
     // Clearing is allowed, as 0 or null.
     for (const cleared of [0, null]) {
-      const patched = await fetch(`${baseUrl}/api/shows/${created.id}`, {
+      const patched = await fetchAsProfile(`${baseUrl}/api/shows/${created.id}`, {
         method: "PATCH",
         headers: json,
         body: JSON.stringify({ rating: cleared }),
@@ -62,7 +68,7 @@ test("routes and sync push refuse a rating outside 0 to 3", async () => {
       assert.equal(rating(), cleared);
     }
 
-    const push = await fetch(`${baseUrl}/api/sync/push`, {
+    const push = await fetchAsProfile(`${baseUrl}/api/sync/push`, {
       method: "POST",
       headers: json,
       body: JSON.stringify({
@@ -72,7 +78,7 @@ test("routes and sync push refuse a rating outside 0 to 3", async () => {
           {
             operationId: "op-bad-rating",
             deviceId: "phone-1",
-            profileId: "primary-user",
+            profileId: "pat",
             entityType: "show",
             entityId: created.id,
             action: "update",
@@ -103,7 +109,7 @@ test("Suggest to others is stored from the web and from a device, and synced as 
   try {
     const json = { "content-type": "application/json" };
     const created = (await (
-      await fetch(`${baseUrl}/api/shows`, {
+      await fetchAsProfile(`${baseUrl}/api/shows`, {
         method: "POST",
         headers: json,
         body: JSON.stringify({ title: "Silo" }),
@@ -117,7 +123,7 @@ test("Suggest to others is stored from the web and from a device, and synced as 
       ).suggestToOthers;
     assert.equal(flag(), 0);
 
-    const patched = await fetch(`${baseUrl}/api/shows/${created.id}`, {
+    const patched = await fetchAsProfile(`${baseUrl}/api/shows/${created.id}`, {
       method: "PATCH",
       headers: json,
       body: JSON.stringify({ suggestToOthers: 1 }),
@@ -131,7 +137,7 @@ test("Suggest to others is stored from the web and from a device, and synced as 
       .get(created.id) as { payload: string };
     assert.equal(JSON.parse(logged.payload).suggestToOthers, true);
 
-    const push = await fetch(`${baseUrl}/api/sync/push`, {
+    const push = await fetchAsProfile(`${baseUrl}/api/sync/push`, {
       method: "POST",
       headers: json,
       body: JSON.stringify({
@@ -141,7 +147,7 @@ test("Suggest to others is stored from the web and from a device, and synced as 
           {
             operationId: "op-unsuggest",
             deviceId: "phone-1",
-            profileId: "primary-user",
+            profileId: "pat",
             entityType: "show",
             entityId: created.id,
             action: "update",

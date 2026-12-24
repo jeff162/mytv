@@ -15,6 +15,9 @@ const { buildApi } = await import("../api");
 const { allowedHostNames, hostNameOf, refuseOtherHost } = await import("../hostCheck");
 const { API_PROTOCOL_HEADER, API_PROTOCOL_VERSION } = await import("../../src/lib/protocol");
 
+// The export the requests ask for is a profile's.
+db.prepare("INSERT INTO profiles (id, name) VALUES ('pat', 'Pat')").run();
+
 test.after(() => {
   db.close();
   fs.rmSync(tempDir, { recursive: true, force: true });
@@ -41,7 +44,11 @@ async function withServer(allowed: Set<string>, run: (port: number) => Promise<v
 // `fetch` sets Host from the URL, so the request goes through `http` to name another.
 function get(port: number, route: string, host: string) {
   return new Promise<{ status: number | undefined; body: string }>((resolve, reject) => {
-    const headers = { host, [API_PROTOCOL_HEADER]: String(API_PROTOCOL_VERSION) };
+    const headers = {
+      host,
+      [API_PROTOCOL_HEADER]: String(API_PROTOCOL_VERSION),
+      "x-profile-id": "pat",
+    };
     http
       .get({ host: "127.0.0.1", port, path: route, headers }, (res) => {
         let body = "";

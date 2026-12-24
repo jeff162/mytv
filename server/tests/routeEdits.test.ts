@@ -28,27 +28,33 @@ test.after(() => {
   fs.rmSync(tempDir, { recursive: true, force: true });
 });
 
+// Every request acts as "pat" unless it names another profile.
+function fetchAsProfile(url: string, init: RequestInit = {}) {
+  return fetch(url, {
+    ...init,
+    headers: { "x-profile-id": "pat", ...(init.headers as Record<string, string>) },
+  });
+}
+
 test.beforeEach(() => {
   db.exec(
     "DELETE FROM sync_operations; DELETE FROM sync_devices; DELETE FROM sync_log_floors; DELETE FROM sync_tombstones; DELETE FROM sync_field_edits; DELETE FROM shows; DELETE FROM recommendations; DELETE FROM contacts; DELETE FROM profiles; DELETE FROM received_recommendations; DELETE FROM pending_recommendations;",
   );
-  // Requests without x-profile-id act as the first profile, or as
-  // `primary-user` when there is none. Sync refuses unknown profiles, so
-  // that fallback profile has to exist.
-  db.prepare("INSERT INTO profiles (id, name) VALUES ('primary-user', 'Primary')").run();
+  // The profile requests act as when they name no other (fetchAsProfile).
+  db.prepare("INSERT INTO profiles (id, name) VALUES ('pat', 'Pat')").run();
   delete process.env.MYTV_SYNC_DEVICE_ACTIVE_DAYS;
 });
 
 /** Refreshes as opening the app a day later does. */
 function refreshAgedTitles(baseUrl: string): Promise<Response> {
   db.prepare("UPDATE titles SET fetchedAt = fetchedAt - 24 * 60 * 60 * 1000").run();
-  return fetch(`${baseUrl}/api/shows/refresh`, { method: "POST" });
+  return fetchAsProfile(`${baseUrl}/api/shows/refresh`, { method: "POST" });
 }
 
 test("web show updates are recorded for device sync pulls", async () => {
   const { server, baseUrl } = await startApp([showsRoutes, syncRoutes]);
   try {
-    const createResponse = await fetch(`${baseUrl}/api/shows`, {
+    const createResponse = await fetchAsProfile(`${baseUrl}/api/shows`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -64,7 +70,7 @@ test("web show updates are recorded for device sync pulls", async () => {
     assert.equal(createResponse.status, 200);
     const created = (await createResponse.json()) as { id: string };
 
-    const patchResponse = await fetch(`${baseUrl}/api/shows/${created.id}`, {
+    const patchResponse = await fetchAsProfile(`${baseUrl}/api/shows/${created.id}`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -94,7 +100,7 @@ test("web show updates are recorded for device sync pulls", async () => {
     assert.equal(payload.isArchived, true);
     assert.ok(!("tmdbData" in payload), "titles sync on their own");
 
-    const pullResponse = await fetch(`${baseUrl}/api/sync/pull?deviceId=phone-1&since=0`);
+    const pullResponse = await fetchAsProfile(`${baseUrl}/api/sync/pull?deviceId=phone-1&since=0`);
     assert.equal(pullResponse.status, 200);
     const pullBody = (await pullResponse.json()) as {
       operations: Array<{ entityId: string; action: string }>;
@@ -116,7 +122,7 @@ test("web show updates are recorded for device sync pulls", async () => {
 test("a profile's picture is its initials and color, checked by the server", async () => {
   const { server, baseUrl } = await startApp([profilesRoutes]);
   const send = (method: string, url: string, body: unknown) =>
-    fetch(`${baseUrl}${url}`, {
+    fetchAsProfile(`${baseUrl}${url}`, {
       method,
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
@@ -175,14 +181,14 @@ test("a profile's picture is its initials and color, checked by the server", asy
 test("profiles allow duplicate display names and preserve origin metadata", async () => {
   const { server, baseUrl } = await startApp([profilesRoutes]);
   try {
-    const firstResponse = await fetch(`${baseUrl}/api/profiles`, {
+    const firstResponse = await fetchAsProfile(`${baseUrl}/api/profiles`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ name: "Jamie" }),
     });
     assert.equal(firstResponse.status, 200);
 
-    const secondResponse = await fetch(`${baseUrl}/api/profiles`, {
+    const secondResponse = await fetchAsProfile(`${baseUrl}/api/profiles`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -214,7 +220,7 @@ test("profiles allow duplicate display names and preserve origin metadata", asyn
 test("sync pull completes when only same-device operations remain", async () => {
   const { server, baseUrl } = await startApp([syncRoutes]);
   try {
-    const pushResponse = await fetch(`${baseUrl}/api/sync/push`, {
+    const pushResponse = await fetchAsProfile(`${baseUrl}/api/sync/push`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -223,7 +229,7 @@ test("sync pull completes when only same-device operations remain", async () => 
           {
             operationId: "op-phone-1-only",
             deviceId: "phone-1",
-            profileId: "primary-user",
+            profileId: "pat",
             entityType: "show",
             entityId: "show-phone-1-only",
             action: "create",
@@ -241,7 +247,7 @@ test("sync pull completes when only same-device operations remain", async () => 
     const pushBody = (await pushResponse.json()) as { cursor: number };
     assert.ok(pushBody.cursor > 0);
 
-    const pullResponse = await fetch(`${baseUrl}/api/sync/pull?deviceId=phone-1&since=0`);
+    const pullResponse = await fetchAsProfile(`${baseUrl}/api/sync/pull?deviceId=phone-1&since=0`);
     assert.equal(pullResponse.status, 200);
     const pullBody = (await pullResponse.json()) as {
       cursor: number;
@@ -259,7 +265,7 @@ test("sync pull completes when only same-device operations remain", async () => 
       .get("phone-1") as { lastPulledSequence: number };
     assert.equal(beforeAckDevice.lastPulledSequence, 0);
 
-    const ackResponse = await fetch(`${baseUrl}/api/sync/devices/phone-1/cursor`, {
+    const ackResponse = await fetchAsProfile(`${baseUrl}/api/sync/devices/phone-1/cursor`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ cursor: pushBody.cursor }),
@@ -315,7 +321,7 @@ test("active devices hold the sync log purge floor", async () => {
 
   const { server, baseUrl } = await startApp([syncRoutes]);
   try {
-    const ackResponse = await fetch(`${baseUrl}/api/sync/devices/phone-1/cursor`, {
+    const ackResponse = await fetchAsProfile(`${baseUrl}/api/sync/devices/phone-1/cursor`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ cursor: 2 }),
@@ -406,8 +412,8 @@ test("tombstones are pruned with the log they belong to", async () => {
   const insertTombstone = db.prepare(
     "INSERT INTO sync_tombstones (profileId, entityType, entityId, deletedAt, operationId) VALUES (?, ?, ?, 1782046800000, ?)",
   );
-  insertTombstone.run("primary-user", "show", "show-deleted-old", "op-delete-old");
-  insertTombstone.run("primary-user", "show", "show-deleted-new", "op-delete-new");
+  insertTombstone.run("pat", "show", "show-deleted-old", "op-delete-old");
+  insertTombstone.run("pat", "show", "show-deleted-new", "op-delete-new");
   insertTombstone.run("__household__", "source", "source-deleted", "op-delete-old");
   seedSyncDevice("phone-1", 0);
   seedSyncDevice("phone-2", 0);
@@ -435,13 +441,13 @@ test("a web edit records its fields, so an older device edit to them loses", asy
   const { server, baseUrl } = await startApp([showsRoutes, syncRoutes]);
   try {
     const created = (await (
-      await fetch(`${baseUrl}/api/shows`, {
+      await fetchAsProfile(`${baseUrl}/api/shows`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ title: "Severance", rating: 3 }),
       })
     ).json()) as { id: string };
-    const patched = await fetch(`${baseUrl}/api/shows/${created.id}`, {
+    const patched = await fetchAsProfile(`${baseUrl}/api/shows/${created.id}`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ rating: 2 }),
@@ -450,7 +456,7 @@ test("a web edit records its fields, so an older device edit to them loses", asy
 
     // A device's offline edit from before the web's, sent after it.
     const before = Date.now() - 60_000;
-    const push = await fetch(`${baseUrl}/api/sync/push`, {
+    const push = await fetchAsProfile(`${baseUrl}/api/sync/push`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -460,7 +466,7 @@ test("a web edit records its fields, so an older device edit to them loses", asy
           {
             operationId: "op-old-rating",
             deviceId: "phone-1",
-            profileId: "primary-user",
+            profileId: "pat",
             entityType: "show",
             entityId: created.id,
             action: "update",
@@ -488,7 +494,7 @@ test("a web edit records its fields, so an older device edit to them loses", asy
 test("a recommendation is given its TMDB title, and devices get the whole row", async () => {
   const { server, baseUrl } = await startApp([recommendationsRoutes, syncRoutes]);
   const patch = (id: string, body: unknown, headers: Record<string, string> = {}) =>
-    fetch(`${baseUrl}/api/recommendations/${id}`, {
+    fetchAsProfile(`${baseUrl}/api/recommendations/${id}`, {
       method: "PATCH",
       headers: { "content-type": "application/json", ...headers },
       body: JSON.stringify(body),
@@ -500,7 +506,7 @@ test("a recommendation is given its TMDB title, and devices get the whole row", 
     >;
   try {
     db.prepare(
-      "INSERT INTO recommendations (id, profileId, title, mediaType, notes) VALUES ('rec-m', 'primary-user', 'kiln', 'movie', 'From Pat')",
+      "INSERT INTO recommendations (id, profileId, title, mediaType, notes) VALUES ('rec-m', 'pat', 'kiln', 'movie', 'From Pat')",
     ).run();
     const matched = await patch("rec-m", {
       title: "Kiln",
@@ -541,7 +547,7 @@ test("a recommendation is given its TMDB title, and devices get the whole row", 
 test("a device syncs its profile's name and picture, newest edit winning per field", async () => {
   const { server, baseUrl } = await startApp([profilesRoutes, syncRoutes]);
   const push = (operations: unknown[]) =>
-    fetch(`${baseUrl}/api/sync/push`, {
+    fetchAsProfile(`${baseUrl}/api/sync/push`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ deviceId: "phone-1", operations }),
@@ -549,20 +555,19 @@ test("a device syncs its profile's name and picture, newest edit winning per fie
   const profileEdit = (operationId: string, payload: Record<string, unknown>, at: number) => ({
     operationId,
     deviceId: "phone-1",
-    profileId: "primary-user",
+    profileId: "pat",
     entityType: "profile",
-    entityId: "primary-user",
+    entityId: "pat",
     action: "update",
-    payload: { id: "primary-user", ...payload, updatedAt: at },
+    payload: { id: "pat", ...payload, updatedAt: at },
     createdAt: at,
   });
-  const row = () =>
-    db.prepare("SELECT name, initials, color FROM profiles WHERE id = 'primary-user'").get();
+  const row = () => db.prepare("SELECT name, initials, color FROM profiles WHERE id = 'pat'").get();
   try {
     // The web renames now; a device's color change from before is sent after.
-    const patched = await fetch(`${baseUrl}/api/profiles/primary-user`, {
+    const patched = await fetchAsProfile(`${baseUrl}/api/profiles/pat`, {
       method: "PATCH",
-      headers: { "content-type": "application/json", "x-profile-id": "primary-user" },
+      headers: { "content-type": "application/json", "x-profile-id": "pat" },
       body: JSON.stringify({ name: "Web Name" }),
     });
     assert.equal(patched.status, 200);
@@ -600,8 +605,7 @@ test("a device syncs its profile's name and picture, newest edit winning per fie
       { ...profileEdit("op-other", { name: "Hijack" }, Date.now()), entityId: "someone-else" },
     ]);
     assert.equal(
-      (db.prepare("SELECT name FROM profiles WHERE id = 'primary-user'").get() as { name: string })
-        .name,
+      (db.prepare("SELECT name FROM profiles WHERE id = 'pat'").get() as { name: string }).name,
       "Web Name",
     );
   } finally {
@@ -614,13 +618,13 @@ test("a device syncs its profile's name and picture, newest edit winning per fie
 test("a sync snapshot returns the profile's rows with the cursor they match", async () => {
   const { server, baseUrl } = await startApp([showsRoutes, contactsRoutes, syncRoutes]);
   try {
-    const created = await fetch(`${baseUrl}/api/shows`, {
+    const created = await fetchAsProfile(`${baseUrl}/api/shows`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ title: "Severance", currentSeason: 1, currentEpisode: 0 }),
     });
     assert.equal(created.status, 200);
-    const snapshotResponse = await fetch(`${baseUrl}/api/sync/snapshot`);
+    const snapshotResponse = await fetchAsProfile(`${baseUrl}/api/sync/snapshot`);
     assert.equal(snapshotResponse.status, 200);
     const snapshot = (await snapshotResponse.json()) as {
       shows: Array<{ title: string }>;
@@ -675,7 +679,7 @@ test("a device adds its profile, its data and itself in one step", async () => {
     assert.equal(device.lastPulledSequence, added.cursor);
 
     // Another device deletes the show before the repeat arrives.
-    const tabletPush = await fetch(`${baseUrl}/api/sync/push`, {
+    const tabletPush = await fetchAsProfile(`${baseUrl}/api/sync/push`, {
       method: "POST",
       headers: { "content-type": "application/json", "x-profile-id": "device-profile" },
       body: JSON.stringify({
@@ -709,9 +713,12 @@ test("a device adds its profile, its data and itself in one step", async () => {
       .prepare("SELECT COUNT(*) AS count FROM profiles WHERE id = ?")
       .get("device-profile") as { count: number };
     assert.equal(profiles.count, 1);
-    const pull = await fetch(`${baseUrl}/api/sync/pull?since=${repeated.cursor}&deviceId=phone-1`, {
-      headers: { "x-profile-id": "device-profile" },
-    });
+    const pull = await fetchAsProfile(
+      `${baseUrl}/api/sync/pull?since=${repeated.cursor}&deviceId=phone-1`,
+      {
+        headers: { "x-profile-id": "device-profile" },
+      },
+    );
     const pulled = (await pull.json()) as { operations: Array<{ operationId: string }> };
     assert.deepEqual(
       pulled.operations.map((operation) => operation.operationId),
@@ -768,7 +775,7 @@ test("a refused profile add leaves nothing behind", async () => {
     );
 
     // Other sync routes still refuse a profile the server does not have.
-    const push = await fetch(`${baseUrl}/api/sync/push`, {
+    const push = await fetchAsProfile(`${baseUrl}/api/sync/push`, {
       method: "POST",
       headers: { "content-type": "application/json", "x-profile-id": "nameless-profile" },
       body: JSON.stringify({ deviceId: "phone-1", cursor: 0, operations: [] }),
@@ -785,17 +792,17 @@ test("edits to deleted rows and deletes of edited rows are conflicts; stale prog
   const insertShow = db.prepare(
     `INSERT INTO shows (id, profileId, title, currentSeason, currentEpisode,
        progressVersion, status, createdAt, updatedAt)
-     VALUES (?, 'primary-user', ?, 1, 5, 3, 'watching', 1000, ?)`,
+     VALUES (?, 'pat', ?, 1, 5, 3, 'watching', 1000, ?)`,
   );
   insertShow.run("show-edited", "Edited elsewhere", 5000);
   insertShow.run("show-progressed", "Progressed elsewhere", 1000);
   db.prepare(
-    "INSERT INTO sync_tombstones (profileId, entityType, entityId, deletedAt) VALUES ('primary-user', 'show', 'show-deleted', 4000)",
+    "INSERT INTO sync_tombstones (profileId, entityType, entityId, deletedAt) VALUES ('pat', 'show', 'show-deleted', 4000)",
   ).run();
   const op = (id: string, entityId: string, action: string, payload: Record<string, unknown>) => ({
     operationId: id,
     deviceId: "phone-1",
-    profileId: "primary-user",
+    profileId: "pat",
     entityType: "show",
     entityId,
     action,
@@ -805,7 +812,7 @@ test("edits to deleted rows and deletes of edited rows are conflicts; stale prog
 
   const { server, baseUrl } = await startApp([syncRoutes]);
   try {
-    const response = await fetch(`${baseUrl}/api/sync/push`, {
+    const response = await fetchAsProfile(`${baseUrl}/api/sync/push`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -851,7 +858,7 @@ test("a refusal comes back as an error; only an operation the server does not un
   const op = (id: string, entityType: string, payload: Record<string, unknown>) => ({
     operationId: id,
     deviceId: "phone-1",
-    profileId: "primary-user",
+    profileId: "pat",
     entityType,
     entityId: `entity-${id}`,
     action: "create",
@@ -861,7 +868,7 @@ test("a refusal comes back as an error; only an operation the server does not un
 
   const { server, baseUrl } = await startApp([syncRoutes]);
   try {
-    const response = await fetch(`${baseUrl}/api/sync/push`, {
+    const response = await fetchAsProfile(`${baseUrl}/api/sync/push`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -901,17 +908,17 @@ test("a web source edit from a version changed since is refused; the changes els
   db.prepare(
     `INSERT INTO sources (id, profileId, name, type, isActive, aliasForSourceId,
        detailsVersion, availabilityVersion, relationshipVersion, updatedAt)
-     VALUES (?, 'primary-user', ?, 'streaming', 1, ?, 1, 1, ?, 1000)`,
+     VALUES (?, 'pat', ?, 'streaming', 1, ?, 1, 1, ?, 1000)`,
   ).run("src-max", "Max", null, 1);
   db.prepare(
     `INSERT INTO sources (id, profileId, name, type, isActive, aliasForSourceId,
        detailsVersion, availabilityVersion, relationshipVersion, updatedAt)
-     VALUES (?, 'primary-user', ?, 'streaming', 1, ?, 1, 1, ?, 1000)`,
+     VALUES (?, 'pat', ?, 'streaming', 1, ?, 1, 1, ?, 1000)`,
   ).run("src-hbo", "HBO Max", "src-max", 2);
 
   const { server, baseUrl } = await startApp([sourcesRoutes]);
   const patch = (body: Record<string, unknown>) =>
-    fetch(`${baseUrl}/api/sources/src-hbo`, {
+    fetchAsProfile(`${baseUrl}/api/sources/src-hbo`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
@@ -949,11 +956,11 @@ test("a web source edit from a version changed since is refused; the changes els
 
 test("a source route refuses a type that is not streaming or ota", async () => {
   db.prepare(
-    "INSERT INTO sources (id, profileId, name, type, isActive, updatedAt) VALUES ('src-typed', 'primary-user', 'Antenna', 'ota', 1, 1000)",
+    "INSERT INTO sources (id, profileId, name, type, isActive, updatedAt) VALUES ('src-typed', 'pat', 'Antenna', 'ota', 1, 1000)",
   ).run();
   const { server, baseUrl } = await startApp([sourcesRoutes]);
   const send = (method: string, url: string, body: Record<string, unknown>) =>
-    fetch(`${baseUrl}${url}`, {
+    fetchAsProfile(`${baseUrl}${url}`, {
       method,
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
@@ -981,14 +988,14 @@ test("a source suspended elsewhere since is no conflict for another suspend", as
   db.prepare(
     `INSERT INTO sources (id, profileId, name, type, isActive, suspendedAt,
        detailsVersion, availabilityVersion, relationshipVersion, updatedAt)
-     VALUES ('src-max', 'primary-user', 'Max', 'streaming', 0, 2000, 1, 2, 1, 2000)`,
+     VALUES ('src-max', 'pat', 'Max', 'streaming', 0, 2000, 1, 2, 1, 2000)`,
   ).run();
   seedSyncDevice("phone-1", 0);
 
   const { server, baseUrl } = await startApp([sourcesRoutes, syncRoutes]);
   try {
     // The page was loaded before another device suspended Max.
-    const web = await fetch(`${baseUrl}/api/sources/src-max`, {
+    const web = await fetchAsProfile(`${baseUrl}/api/sources/src-max`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ isActive: 0, suspendedAt: 3000, baseVersions: { availability: 1 } }),
@@ -1000,7 +1007,7 @@ test("a source suspended elsewhere since is no conflict for another suspend", as
       2,
     );
 
-    const push = await fetch(`${baseUrl}/api/sync/push`, {
+    const push = await fetchAsProfile(`${baseUrl}/api/sync/push`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -1010,7 +1017,7 @@ test("a source suspended elsewhere since is no conflict for another suspend", as
           {
             operationId: "op-suspend",
             deviceId: "phone-1",
-            profileId: "primary-user",
+            profileId: "pat",
             entityType: "source",
             entityId: "src-max",
             action: "update",
@@ -1057,19 +1064,11 @@ test("a stale source availability change is refused as a conflict and not broadc
     )
     VALUES (?, ?, ?, ?, ?, ?, ?)
   `,
-  ).run(
-    "source-stale-broadcast",
-    "primary-user",
-    "Shared source",
-    "streaming",
-    1,
-    3,
-    1782043200000,
-  );
+  ).run("source-stale-broadcast", "pat", "Shared source", "streaming", 1, 3, 1782043200000);
 
   const { server, baseUrl } = await startApp([syncRoutes]);
   try {
-    const pushResponse = await fetch(`${baseUrl}/api/sync/push`, {
+    const pushResponse = await fetchAsProfile(`${baseUrl}/api/sync/push`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -1078,7 +1077,7 @@ test("a stale source availability change is refused as a conflict and not broadc
           {
             operationId: "op-stale-source-availability",
             deviceId: "phone-1",
-            profileId: "primary-user",
+            profileId: "pat",
             entityType: "source",
             entityId: "source-stale-broadcast",
             action: "update",
@@ -1105,7 +1104,7 @@ test("a stale source availability change is refused as a conflict and not broadc
       },
     ]);
 
-    const pullResponse = await fetch(`${baseUrl}/api/sync/pull?deviceId=phone-2&since=0`);
+    const pullResponse = await fetchAsProfile(`${baseUrl}/api/sync/pull?deviceId=phone-2&since=0`);
     assert.equal(pullResponse.status, 200);
     const pullBody = (await pullResponse.json()) as { operations: unknown[] };
     assert.deepEqual(pullBody.operations, []);
@@ -1126,7 +1125,7 @@ test("invalid source relationship sync operations are not broadcast", async () =
   `,
   ).run(
     "source-invalid-broadcast",
-    "primary-user",
+    "pat",
     "Invalid relationship source",
     "streaming",
     1,
@@ -1135,7 +1134,7 @@ test("invalid source relationship sync operations are not broadcast", async () =
 
   const { server, baseUrl } = await startApp([syncRoutes]);
   try {
-    const pushResponse = await fetch(`${baseUrl}/api/sync/push`, {
+    const pushResponse = await fetchAsProfile(`${baseUrl}/api/sync/push`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -1144,7 +1143,7 @@ test("invalid source relationship sync operations are not broadcast", async () =
           {
             operationId: "op-invalid-source-relationship",
             deviceId: "phone-1",
-            profileId: "primary-user",
+            profileId: "pat",
             entityType: "source",
             entityId: "source-invalid-broadcast",
             action: "update",
@@ -1164,7 +1163,7 @@ test("invalid source relationship sync operations are not broadcast", async () =
     assert.equal(pushBody.accepted, 1);
     assert.equal(pushBody.skipped, 1);
 
-    const pullResponse = await fetch(`${baseUrl}/api/sync/pull?deviceId=phone-2&since=0`);
+    const pullResponse = await fetchAsProfile(`${baseUrl}/api/sync/pull?deviceId=phone-2&since=0`);
     assert.equal(pullResponse.status, 200);
     const pullBody = (await pullResponse.json()) as { operations: unknown[] };
     assert.deepEqual(pullBody.operations, []);
@@ -1183,11 +1182,11 @@ test("duplicate source name sync operations are not broadcast", async () => {
     )
     VALUES (?, ?, ?, ?, ?)
   `,
-  ).run("source-duplicate-existing", "primary-user", "Netflix", "streaming", 1782043200000);
+  ).run("source-duplicate-existing", "pat", "Netflix", "streaming", 1782043200000);
 
   const { server, baseUrl } = await startApp([syncRoutes]);
   try {
-    const pushResponse = await fetch(`${baseUrl}/api/sync/push`, {
+    const pushResponse = await fetchAsProfile(`${baseUrl}/api/sync/push`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -1196,7 +1195,7 @@ test("duplicate source name sync operations are not broadcast", async () => {
           {
             operationId: "op-duplicate-source-name",
             deviceId: "phone-1",
-            profileId: "primary-user",
+            profileId: "pat",
             entityType: "source",
             entityId: "source-duplicate-name",
             action: "create",
@@ -1216,7 +1215,7 @@ test("duplicate source name sync operations are not broadcast", async () => {
     assert.equal(pushBody.accepted, 1);
     assert.equal(pushBody.skipped, 1);
 
-    const pullResponse = await fetch(`${baseUrl}/api/sync/pull?deviceId=phone-2&since=0`);
+    const pullResponse = await fetchAsProfile(`${baseUrl}/api/sync/pull?deviceId=phone-2&since=0`);
     assert.equal(pullResponse.status, 200);
     const pullBody = (await pullResponse.json()) as { operations: unknown[] };
     assert.deepEqual(pullBody.operations, []);
@@ -1234,7 +1233,7 @@ test("contact creation requires a name", async () => {
       { friendProfileId: "friend-1" },
       { name: "   ", friendProfileId: "friend-1" },
     ]) {
-      const response = await fetch(`${baseUrl}/api/contacts`, {
+      const response = await fetchAsProfile(`${baseUrl}/api/contacts`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
@@ -1254,8 +1253,9 @@ test("contact creation requires a name", async () => {
 test("a profile cannot add or edit itself as its own friend", async () => {
   const { server, baseUrl } = await startApp([contactsRoutes]);
   try {
+    db.prepare("INSERT INTO profiles (id, name) VALUES ('self-friend', 'Pat')").run();
     const headers = { "content-type": "application/json", "x-profile-id": "self-friend" };
-    const createSelf = await fetch(`${baseUrl}/api/contacts`, {
+    const createSelf = await fetchAsProfile(`${baseUrl}/api/contacts`, {
       method: "POST",
       headers,
       body: JSON.stringify({ name: "Me", friendProfileId: " self-friend " }),
@@ -1267,13 +1267,13 @@ test("a profile cannot add or edit itself as its own friend", async () => {
     );
 
     const created = (await (
-      await fetch(`${baseUrl}/api/contacts`, {
+      await fetchAsProfile(`${baseUrl}/api/contacts`, {
         method: "POST",
         headers,
         body: JSON.stringify({ name: "Pat", friendProfileId: "pat-profile" }),
       })
     ).json()) as { id: string };
-    const patchSelf = await fetch(`${baseUrl}/api/contacts/${created.id}`, {
+    const patchSelf = await fetchAsProfile(`${baseUrl}/api/contacts/${created.id}`, {
       method: "PATCH",
       headers,
       body: JSON.stringify({ friendProfileId: "self-friend" }),
@@ -1293,7 +1293,7 @@ test("a profile cannot add or edit itself as its own friend", async () => {
 test("contact patch preserves omitted fields and clears explicit nulls", async () => {
   const { server, baseUrl } = await startApp([contactsRoutes]);
   try {
-    const createResponse = await fetch(`${baseUrl}/api/contacts`, {
+    const createResponse = await fetchAsProfile(`${baseUrl}/api/contacts`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -1304,7 +1304,7 @@ test("contact patch preserves omitted fields and clears explicit nulls", async (
     assert.equal(createResponse.status, 200);
     const created = (await createResponse.json()) as { id: string };
 
-    const patchResponse = await fetch(`${baseUrl}/api/contacts/${created.id}`, {
+    const patchResponse = await fetchAsProfile(`${baseUrl}/api/contacts/${created.id}`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -1345,7 +1345,7 @@ function seedSyncOperation(operationId: string, entityId: string) {
   `,
   ).run(
     operationId,
-    "primary-user",
+    "pat",
     "__server__",
     "show",
     entityId,
@@ -1365,7 +1365,7 @@ function latestSequence(): number {
 }
 
 async function acknowledge(baseUrl: string, deviceId: string, cursor: number) {
-  const response = await fetch(`${baseUrl}/api/sync/devices/${deviceId}/cursor`, {
+  const response = await fetchAsProfile(`${baseUrl}/api/sync/devices/${deviceId}/cursor`, {
     method: "PATCH",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ cursor }),
@@ -1375,13 +1375,15 @@ async function acknowledge(baseUrl: string, deviceId: string, cursor: number) {
 }
 
 async function pull(baseUrl: string, deviceId: string, since: number) {
-  const response = await fetch(`${baseUrl}/api/sync/pull?deviceId=${deviceId}&since=${since}`);
+  const response = await fetchAsProfile(
+    `${baseUrl}/api/sync/pull?deviceId=${deviceId}&since=${since}`,
+  );
   assert.equal(response.status, 200);
   return (await response.json()) as { snapshotRequired: boolean; cursor: number };
 }
 
 async function pushShowCreate(baseUrl: string, deviceId: string, cursor: number, showId: string) {
-  const response = await fetch(`${baseUrl}/api/sync/push`, {
+  const response = await fetchAsProfile(`${baseUrl}/api/sync/push`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
@@ -1391,7 +1393,7 @@ async function pushShowCreate(baseUrl: string, deviceId: string, cursor: number,
         {
           operationId: `op-${showId}`,
           deviceId,
-          profileId: "primary-user",
+          profileId: "pat",
           entityType: "show",
           entityId: showId,
           action: "create",
@@ -1438,7 +1440,7 @@ function addProfileBody(profileId: string, showId: string): Record<string, unkno
 }
 
 function postAddProfile(baseUrl: string, body: Record<string, unknown>) {
-  return fetch(`${baseUrl}/api/sync/profiles`, {
+  return fetchAsProfile(`${baseUrl}/api/sync/profiles`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -1467,7 +1469,7 @@ function seedSyncDevice(deviceId: string, lastPulledSequence: number, lastSeenAg
   `,
   ).run(
     deviceId,
-    "primary-user",
+    "pat",
     deviceId,
     lastPulledSequence,
     now,
@@ -1503,7 +1505,7 @@ test("sync push refuses operations whose timestamps are not epoch milliseconds",
     const operation = (operationId: string, overrides: Record<string, unknown>) => ({
       operationId,
       deviceId: "phone-1",
-      profileId: "primary-user",
+      profileId: "pat",
       entityType: "show",
       entityId: `show-${operationId}`,
       action: "create",
@@ -1511,7 +1513,7 @@ test("sync push refuses operations whose timestamps are not epoch milliseconds",
       createdAt: 1782046800000,
       ...overrides,
     });
-    const pushResponse = await fetch(`${baseUrl}/api/sync/push`, {
+    const pushResponse = await fetchAsProfile(`${baseUrl}/api/sync/push`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -1556,7 +1558,7 @@ test("sync push refuses operations whose timestamps are not epoch milliseconds",
 test("show edits refuse a lastWatchedAt that is not epoch milliseconds", async () => {
   const { server, baseUrl } = await startApp([showsRoutes]);
   try {
-    const createResponse = await fetch(`${baseUrl}/api/shows`, {
+    const createResponse = await fetchAsProfile(`${baseUrl}/api/shows`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -1568,7 +1570,7 @@ test("show edits refuse a lastWatchedAt that is not epoch milliseconds", async (
     });
     const { id } = (await createResponse.json()) as { id: string };
 
-    const response = await fetch(`${baseUrl}/api/shows/${id}`, {
+    const response = await fetchAsProfile(`${baseUrl}/api/shows/${id}`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ currentEpisode: 2, lastWatchedAt: "2026-06-21T13:00:00.000Z" }),
@@ -1587,7 +1589,7 @@ test("show edits refuse a lastWatchedAt that is not epoch milliseconds", async (
 test("web progress edits follow the same stale-version rule as sync push", async () => {
   const { server, baseUrl } = await startApp([showsRoutes]);
   const patch = (id: string, body: unknown) =>
-    fetch(`${baseUrl}/api/shows/${id}`, {
+    fetchAsProfile(`${baseUrl}/api/shows/${id}`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
@@ -1595,7 +1597,7 @@ test("web progress edits follow the same stale-version rule as sync push", async
   const progress = (id: string) =>
     db.prepare("SELECT currentEpisode, progressVersion FROM shows WHERE id = ?").get(id);
   try {
-    const createResponse = await fetch(`${baseUrl}/api/shows`, {
+    const createResponse = await fetchAsProfile(`${baseUrl}/api/shows`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -1653,7 +1655,7 @@ test("share codes are readable and import only from friends", async () => {
   const { server, baseUrl } = await startApp([profilesRoutes, contactsRoutes, shareRoutes]);
   try {
     const createProfile = async (name: string) => {
-      const response = await fetch(`${baseUrl}/api/profiles`, {
+      const response = await fetchAsProfile(`${baseUrl}/api/profiles`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ name }),
@@ -1666,13 +1668,13 @@ test("share codes are readable and import only from friends", async () => {
     db.prepare(
       "INSERT INTO shows (id, profileId, title, service, tmdbId) VALUES ('show-1', ?, 'Severance', 'Apple TV+', 95396)",
     ).run(aliceId);
-    await fetch(`${baseUrl}/api/contacts`, {
+    await fetchAsProfile(`${baseUrl}/api/contacts`, {
       method: "POST",
       headers: { "content-type": "application/json", "x-profile-id": bobId },
       body: JSON.stringify({ name: "Alice", friendProfileId: aliceId }),
     });
 
-    const bundleResponse = await fetch(`${baseUrl}/api/share/bundle`, {
+    const bundleResponse = await fetchAsProfile(`${baseUrl}/api/share/bundle`, {
       method: "POST",
       headers: { "content-type": "application/json", "x-profile-id": aliceId },
       body: JSON.stringify({ showIds: ["show-1"] }),
@@ -1695,7 +1697,7 @@ test("share codes are readable and import only from friends", async () => {
     );
 
     const importAs = (profileId: string) =>
-      fetch(`${baseUrl}/api/share/import`, {
+      fetchAsProfile(`${baseUrl}/api/share/import`, {
         method: "POST",
         headers: { "content-type": "application/json", "x-profile-id": profileId },
         body: JSON.stringify({ payload, dryRun: false }),
@@ -1732,7 +1734,7 @@ test("a share code changed on the way is refused", async () => {
   const { server, baseUrl } = await startApp([shareRoutes]);
   try {
     db.prepare(
-      "INSERT INTO contacts (id, profileId, name, friendProfileId) VALUES ('contact-alice', 'primary-user', 'Alice', 'alice-profile')",
+      "INSERT INTO contacts (id, profileId, name, friendProfileId) VALUES ('contact-alice', 'pat', 'Alice', 'alice-profile')",
     ).run();
     const code = buildShareCode("alice-profile", {
       senderName: "Alice",
@@ -1742,7 +1744,7 @@ test("a share code changed on the way is refused", async () => {
     const armor = (json: unknown) =>
       `-----BEGIN MYTV BUNDLE-----\n${Buffer.from(JSON.stringify(json)).toString("base64")}\n-----END MYTV BUNDLE-----`;
     const send = (payload: unknown) =>
-      fetch(`${baseUrl}/api/share/import`, {
+      fetchAsProfile(`${baseUrl}/api/share/import`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ payload, dryRun: false }),
@@ -1777,14 +1779,14 @@ test("a profile's own share code is refused", async () => {
   const { server, baseUrl } = await startApp([shareRoutes]);
   try {
     db.prepare(
-      "INSERT INTO contacts (id, profileId, name, friendProfileId) VALUES ('contact-me', 'primary-user', 'Colin', 'primary-user')",
+      "INSERT INTO contacts (id, profileId, name, friendProfileId) VALUES ('contact-me', 'pat', 'Colin', 'pat')",
     ).run();
-    const code = buildShareCode("primary-user", {
+    const code = buildShareCode("pat", {
       senderName: "Jamie",
       shows: [{ title: "Severance", mediaType: "tv", tmdbId: 95396 }],
       timestamp: 0,
     });
-    const response = await fetch(`${baseUrl}/api/share/import`, {
+    const response = await fetchAsProfile(`${baseUrl}/api/share/import`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ payload: shareMessage(code), dryRun: true }),
@@ -1808,15 +1810,15 @@ test("share import preview and import agree on duplicates and re-sends", async (
   const { server, baseUrl } = await startApp([shareRoutes]);
   try {
     db.prepare(
-      "INSERT INTO contacts (id, profileId, name, friendProfileId) VALUES ('contact-alice', 'primary-user', 'Alice', 'alice-profile')",
+      "INSERT INTO contacts (id, profileId, name, friendProfileId) VALUES ('contact-alice', 'pat', 'Alice', 'alice-profile')",
     ).run();
     db.prepare(
-      "INSERT INTO recommendations (id, profileId, title, tmdbId) VALUES ('rec-bear', 'primary-user', 'The Bear', 136315)",
+      "INSERT INTO recommendations (id, profileId, title, tmdbId) VALUES ('rec-bear', 'pat', 'The Bear', 136315)",
     ).run();
     // Alice sent Shogun before; that recommendation has since been deleted.
     // The row predates schema 22's title, so it matches by TMDB id.
     db.prepare(
-      "INSERT INTO received_recommendations (id, profileId, tmdbId, contactId, friendProfileId) VALUES ('old-receipt', 'primary-user', 126308, 'contact-alice', 'alice-profile')",
+      "INSERT INTO received_recommendations (id, profileId, tmdbId, contactId, friendProfileId) VALUES ('old-receipt', 'pat', 126308, 'contact-alice', 'alice-profile')",
     ).run();
 
     const payload = shareMessage(
@@ -1831,7 +1833,7 @@ test("share import preview and import agree on duplicates and re-sends", async (
       }),
     );
     const send = async (dryRun: boolean) => {
-      const response = await fetch(`${baseUrl}/api/share/import`, {
+      const response = await fetchAsProfile(`${baseUrl}/api/share/import`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ payload, dryRun }),
@@ -1849,14 +1851,12 @@ test("share import preview and import agree on duplicates and re-sends", async (
     assert.equal(imported.count, 2);
     const titles = (
       db
-        .prepare(
-          "SELECT title FROM recommendations WHERE profileId = 'primary-user' ORDER BY title",
-        )
+        .prepare("SELECT title FROM recommendations WHERE profileId = 'pat' ORDER BY title")
         .all() as Array<{ title: string }>
     ).map((row) => row.title);
     assert.deepEqual(titles, ["Severance", "Shogun", "The Bear"]);
 
-    const receivedResponse = await fetch(`${baseUrl}/api/share/received`);
+    const receivedResponse = await fetchAsProfile(`${baseUrl}/api/share/received`);
     const received = (await receivedResponse.json()) as Array<Record<string, unknown>>;
     assert.equal(received.length, 4);
     assert.ok(received.every((row) => row.friendProfileId === "alice-profile"));
@@ -1873,7 +1873,7 @@ test("share import preview and import agree on duplicates and re-sends", async (
     ]);
     // Alice recommended all three, the duplicate too, as the friend.
     assert.deepEqual(
-      recommenderRowsOf("primary-user").map((row) => [row.title, row.contactId, row.name]),
+      recommenderRowsOf("pat").map((row) => [row.title, row.contactId, row.name]),
       [
         ["Severance", "contact-alice", "Alice"],
         ["Shogun", "contact-alice", "Alice"],
@@ -1900,16 +1900,16 @@ test("a shared movie is not the TV show with its TMDB id or title", async () => 
   try {
     db.exec(`
       INSERT INTO contacts (id, profileId, name, friendProfileId)
-        VALUES ('contact-alice', 'primary-user', 'Alice', 'alice-profile');
+        VALUES ('contact-alice', 'pat', 'Alice', 'alice-profile');
       INSERT INTO shows (id, profileId, title, tmdbId)
-        VALUES ('show-severance', 'primary-user', 'Severance', 95396);
+        VALUES ('show-severance', 'pat', 'Severance', 95396);
       INSERT INTO recommendations (id, profileId, title, tmdbId)
-        VALUES ('rec-fargo', 'primary-user', 'Fargo', 60622);
+        VALUES ('rec-fargo', 'pat', 'Fargo', 60622);
     `);
     const code = (shows: ShareBundleData["shows"]) =>
       shareMessage(buildShareCode("alice-profile", { senderName: "Alice", shows, timestamp: 0 }));
     const send = (payload: string) =>
-      fetch(`${baseUrl}/api/share/import`, {
+      fetchAsProfile(`${baseUrl}/api/share/import`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ payload, dryRun: false }),
@@ -1928,7 +1928,7 @@ test("a shared movie is not the TV show with its TMDB id or title", async () => 
     assert.deepEqual(
       db
         .prepare(
-          "SELECT title, mediaType, tmdbId FROM recommendations WHERE profileId = 'primary-user' ORDER BY title, mediaType",
+          "SELECT title, mediaType, tmdbId FROM recommendations WHERE profileId = 'pat' ORDER BY title, mediaType",
         )
         .all(),
       [
@@ -1940,7 +1940,7 @@ test("a shared movie is not the TV show with its TMDB id or title", async () => 
     assert.deepEqual(
       db
         .prepare(
-          "SELECT title, mediaType FROM received_recommendations WHERE profileId = 'primary-user' ORDER BY title, mediaType",
+          "SELECT title, mediaType FROM received_recommendations WHERE profileId = 'pat' ORDER BY title, mediaType",
         )
         .all(),
       [
@@ -2016,7 +2016,7 @@ test("household inbox accept follows the share import rules", async () => {
       "content-type": "application/json",
       "x-profile-id": profileId,
     });
-    const sendResponse = await fetch(`${baseUrl}/api/share/send-local`, {
+    const sendResponse = await fetchAsProfile(`${baseUrl}/api/share/send-local`, {
       method: "POST",
       headers: asProfile("alice"),
       body: JSON.stringify({
@@ -2042,7 +2042,9 @@ test("household inbox accept follows the share import rules", async () => {
     ).run();
 
     const inboxOf = async (profileId: string) => {
-      const response = await fetch(`${baseUrl}/api/share/inbox`, { headers: asProfile(profileId) });
+      const response = await fetchAsProfile(`${baseUrl}/api/share/inbox`, {
+        headers: asProfile(profileId),
+      });
       return (await response.json()) as Array<{
         id: string;
         senderName: string;
@@ -2050,7 +2052,7 @@ test("household inbox accept follows the share import rules", async () => {
       }>;
     };
     const accept = (profileId: string, id: string) =>
-      fetch(`${baseUrl}/api/share/inbox/${id}/accept`, {
+      fetchAsProfile(`${baseUrl}/api/share/inbox/${id}/accept`, {
         method: "POST",
         headers: asProfile(profileId),
       });
@@ -2132,7 +2134,7 @@ test("household inbox accept follows the share import rules", async () => {
     assert.equal((await accept("carol", carolItem.id)).status, 200);
     // The accept deleted the send, so a decline from a page still listing
     // it finds nothing.
-    const lateDecline = await fetch(`${baseUrl}/api/share/inbox/${carolItem.id}/decline`, {
+    const lateDecline = await fetchAsProfile(`${baseUrl}/api/share/inbox/${carolItem.id}/decline`, {
       method: "POST",
       headers: asProfile("carol"),
     });
@@ -2166,7 +2168,7 @@ test("sync is refused for a profile the server does not have", async () => {
   try {
     const now = Date.now();
     const push = () =>
-      fetch(`${baseUrl}/api/sync/push`, {
+      fetchAsProfile(`${baseUrl}/api/sync/push`, {
         method: "POST",
         headers: { "content-type": "application/json", "x-profile-id": "local-phone" },
         body: JSON.stringify({
@@ -2190,13 +2192,13 @@ test("sync is refused for a profile the server does not have", async () => {
     assert.equal(refused.status, 404);
     assert.equal(((await refused.json()) as { profileNotFound?: boolean }).profileNotFound, true);
     assert.equal(db.prepare("SELECT id FROM shows WHERE id = 'show-1'").get(), undefined);
-    const pull = await fetch(`${baseUrl}/api/sync/pull`, {
+    const pull = await fetchAsProfile(`${baseUrl}/api/sync/pull`, {
       headers: { "x-profile-id": "local-phone" },
     });
     assert.equal(pull.status, 404);
 
     // Once the device adds its profile, the same push goes through.
-    const created = await fetch(`${baseUrl}/api/profiles`, {
+    const created = await fetchAsProfile(`${baseUrl}/api/profiles`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ id: "local-phone", name: "Jamie", originKind: "device" }),
@@ -2237,10 +2239,10 @@ test("TMDB show and season ids that aren't numbers are refused before TMDB is as
       "/api/tmdb/show/7/season/..%2F..%2Fconfiguration",
       "/api/tmdb/show/7/season/-1",
     ]) {
-      assert.equal((await fetch(`${baseUrl}${route}`)).status, 400, route);
+      assert.equal((await fetchAsProfile(`${baseUrl}${route}`)).status, 400, route);
     }
     assert.deepEqual(tmdbRequests, []);
-    assert.equal((await fetch(`${baseUrl}/api/tmdb/show/7/season/0`)).status, 200);
+    assert.equal((await fetchAsProfile(`${baseUrl}/api/tmdb/show/7/season/0`)).status, 200);
     assert.equal(tmdbRequests.length, 1);
   } finally {
     globalThis.fetch = realFetch;
@@ -2273,9 +2275,9 @@ test("accepting a TV recommendation stores its providers, and a refresh takes TM
   }) as typeof fetch;
   try {
     db.prepare(
-      "INSERT INTO recommendations (id, profileId, title, tmdbId, updatedAt) VALUES ('rec-providers', 'primary-user', 'Slow Horses', 95480, 1000)",
+      "INSERT INTO recommendations (id, profileId, title, tmdbId, updatedAt) VALUES ('rec-providers', 'pat', 'Slow Horses', 95480, 1000)",
     ).run();
-    const accepted = await fetch(`${baseUrl}/api/recommendations/rec-providers/accept`, {
+    const accepted = await fetchAsProfile(`${baseUrl}/api/recommendations/rec-providers/accept`, {
       method: "POST",
     });
     assert.equal(accepted.status, 200);
@@ -2336,10 +2338,10 @@ test("a refresh records when a movie becomes available on a source, and clears i
     ).availableSince;
   try {
     db.prepare(
-      "INSERT INTO sources (id, profileId, name, type) VALUES ('src-avail-netflix', 'primary-user', 'Netflix', 'streaming')",
+      "INSERT INTO sources (id, profileId, name, type) VALUES ('src-avail-netflix', 'pat', 'Netflix', 'streaming')",
     ).run();
     const insertMovie = (id: string, title: string, tmdbId: number, tmdbData: string) =>
-      insertShow({ id, profileId: "primary-user", title, mediaType: "movie", tmdbId, tmdbData });
+      insertShow({ id, profileId: "pat", title, mediaType: "movie", tmdbId, tmdbData });
     insertMovie(
       "movie-arriving",
       "Arriving",
@@ -2398,7 +2400,7 @@ test("recommendation TMDB details are stored and refreshed without touching upda
   }) as typeof fetch;
   try {
     db.prepare(
-      "INSERT INTO recommendations (id, profileId, title, tmdbId, updatedAt) VALUES ('rec-1', 'primary-user', 'Severance', 95396, 1000)",
+      "INSERT INTO recommendations (id, profileId, title, tmdbId, updatedAt) VALUES ('rec-1', 'pat', 'Severance', 95396, 1000)",
     ).run();
     const stored = () =>
       db.prepare(`${RECOMMENDATION_SELECT} WHERE recommendations.id = 'rec-1'`).get() as {
@@ -2406,7 +2408,9 @@ test("recommendation TMDB details are stored and refreshed without touching upda
         updatedAt: number;
       };
 
-    const filled = await fetch(`${baseUrl}/api/recommendations/rec-1/details`, { method: "POST" });
+    const filled = await fetchAsProfile(`${baseUrl}/api/recommendations/rec-1/details`, {
+      method: "POST",
+    });
     assert.equal(filled.status, 200);
     assert.equal(
       ((await filled.json()) as { tmdbData: { vote_average: number } }).tmdbData.vote_average,
@@ -2414,7 +2418,7 @@ test("recommendation TMDB details are stored and refreshed without touching upda
     );
     assert.equal(stored().updatedAt, 1000, "cache data must not win last-write-wins");
 
-    const list = (await (await fetch(`${baseUrl}/api/recommendations`)).json()) as Array<{
+    const list = (await (await fetchAsProfile(`${baseUrl}/api/recommendations`)).json()) as Array<{
       tmdbData: { number_of_seasons: number } | null;
     }>;
     assert.equal(list[0].tmdbData?.number_of_seasons, 2, "served parsed, like show tmdbData");
@@ -2427,7 +2431,9 @@ test("recommendation TMDB details are stored and refreshed without touching upda
 
     // When TMDB can't answer, the stored details stay.
     voteAverage = null;
-    const failed = await fetch(`${baseUrl}/api/recommendations/rec-1/details`, { method: "POST" });
+    const failed = await fetchAsProfile(`${baseUrl}/api/recommendations/rec-1/details`, {
+      method: "POST",
+    });
     assert.equal(failed.status, 502);
     assert.equal(JSON.parse(stored().tmdbData!).vote_average, 9.1);
 

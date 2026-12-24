@@ -268,7 +268,7 @@ test("a private profile sends to the household, and the household accepts on the
       shows: [deviceShow("d1", "Dark", 70523)],
       recipientProfileIds: ["bob"],
     });
-    assert.equal(unknown.status, 400);
+    assert.equal(unknown.status, 404);
 
     await register(baseUrl, "dana", { name: "Dana" });
     const check = await post(baseUrl, "/api/share/household-check", "dana", {

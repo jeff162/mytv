@@ -10,7 +10,6 @@
 
 import type { Response } from "express";
 import { apiRouter } from "../apiRouter";
-import { authMiddleware } from "../auth";
 import {
   fetchTitleDetailsWithProviders,
   readSearchSuggestions,
@@ -23,7 +22,7 @@ import { readMediaType, type MediaType } from "../../src/lib/titleIdentity";
 
 const router = apiRouter();
 
-router.post("/api/search", authMiddleware, async (req, res) => {
+router.post("/api/search", async (req, res) => {
   const { title } = req.body;
 
   if (!tmdbApiKey()) return res.status(400).json({ error: "TMDB not configured" });
@@ -42,7 +41,7 @@ router.post("/api/search", authMiddleware, async (req, res) => {
 // The same answer as `/api/search` for a suggestion the user picked, so
 // the title they chose is the one opened. Searching its name again could
 // open a different title: a series and its film share a name.
-router.get("/api/search/:mediaType/:tmdbId", authMiddleware, async (req, res) => {
+router.get("/api/search/:mediaType/:tmdbId", async (req, res) => {
   if (!tmdbApiKey()) return res.status(400).json({ error: "TMDB not configured" });
   const mediaType = readMediaType(req.params.mediaType);
   const tmdbId = Number(req.params.tmdbId);

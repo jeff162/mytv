@@ -380,6 +380,7 @@ async function fetchWithAuth(
   if (!response.ok) {
     try {
       const error = JSON.parse(text);
+      if (error.profileNotFound === true) reportProfileGone(profileId, error.takenLocal === true);
       const err = new Error(error.error || "Request failed") as any;
       Object.assign(err, error);
       throw err;
@@ -438,6 +439,19 @@ async function retryReplay() {
   }, REPLAY_RETRY_MS);
 }
 
+// The server no longer has the profile a request named: deleted on another
+// device, taken local by the device that made it, or gone with a restore.
+// AuthContext leaves the profile when it is the one this page uses, and says
+// why.
+export const PROFILE_GONE_EVENT = "mytv-profile-gone";
+export type ProfileGone = { profileId: string; takenLocal: boolean };
+
+function reportProfileGone(profileId: string, takenLocal: boolean) {
+  if (!profileId) return;
+  const detail: ProfileGone = { profileId, takenLocal };
+  window.dispatchEvent(new CustomEvent(PROFILE_GONE_EVENT, { detail }));
+}
+
 // Set while this tab replays; claimQueue keeps other tabs out.
 let isProcessingQueue = false;
 
@@ -450,9 +464,10 @@ let isProcessingQueue = false;
 //   restored: made before the profile's data, or the household source list,
 //     was restored or wiped on the server.
 //   outdated: made under an older API protocol with no conversion step.
+//   profileGone: made for a profile the server no longer has.
 //   refused: any other refusal.
 export type ReplayRefusal =
-  "stale" | "staleSource" | "deleted" | "restored" | "outdated" | "refused";
+  "stale" | "staleSource" | "deleted" | "restored" | "outdated" | "profileGone" | "refused";
 
 // What became of one replayed request: sent (or already applied before),
 // refused, or left queued, because the server can't be reached, took too
@@ -519,6 +534,10 @@ async function replayQueuedRequest(item: QueuedOfflineRequest): Promise<ReplayOu
     return "held";
   }
   if (body.generationChanged === true) return "restored";
+  if (body.profileNotFound === true) {
+    reportProfileGone(item.options.headers?.["x-profile-id"] ?? "", body.takenLocal === true);
+    return "profileGone";
+  }
   if (response.status === 404) return "deleted";
   if (body.error === "stale show progress version" || body.error === "stale show watch later") {
     return alreadyApplied(item, body.show, ["currentSeason", "currentEpisode", "status"])

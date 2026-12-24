@@ -19,9 +19,16 @@ test.after(() => {
   fs.rmSync(tempDir, { recursive: true, force: true });
 });
 
-// Requests without x-profile-id act as `primary-user`.
-const PROFILE = "primary-user";
-db.prepare("INSERT INTO profiles (id, name) VALUES ('primary-user', 'Primary')").run();
+const PROFILE = "pat";
+db.prepare("INSERT INTO profiles (id, name) VALUES ('pat', 'Pat')").run();
+
+// Every request acts as PROFILE unless it names another profile.
+function fetchAsProfile(url: string, init: RequestInit = {}) {
+  return fetch(url, {
+    ...init,
+    headers: { "x-profile-id": PROFILE, ...(init.headers as Record<string, string>) },
+  });
+}
 
 type Row = Record<string, unknown>;
 const rows = (sql: string, ...params: unknown[]) => db.prepare(sql).all(...params) as Row[];
@@ -146,7 +153,7 @@ test("sync push creates and deletes rows, and refuses one whose parent is gone",
     const now = Date.now();
     let n = 0;
     const push = async (operations: Array<Row>) => {
-      const response = await fetch(`${baseUrl}/api/sync/push`, {
+      const response = await fetchAsProfile(`${baseUrl}/api/sync/push`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
@@ -215,7 +222,7 @@ test("sync push creates and deletes rows, and refuses one whose parent is gone",
     assert.equal(result.errors.length, 1);
     assert.deepEqual(rows("SELECT id FROM recommenders WHERE id = ?", named), []);
 
-    const snapshot = (await (await fetch(`${baseUrl}/api/sync/snapshot`)).json()) as {
+    const snapshot = (await (await fetchAsProfile(`${baseUrl}/api/sync/snapshot`)).json()) as {
       recommenders: Row[];
     };
     assert.deepEqual(
@@ -245,7 +252,7 @@ test("Accept carries the recommendation's recommenders to the new show", async (
     insertRecommenderRow("recommendation", "accept-rec", "accept-sid", "Sid");
     insertRecommenderRow("recommendation", "accept-rec", null, "Uncle Bob");
 
-    const response = await fetch(`${baseUrl}/api/recommendations/accept-rec/accept`, {
+    const response = await fetchAsProfile(`${baseUrl}/api/recommendations/accept-rec/accept`, {
       method: "POST",
     });
     assert.equal(response.status, 200);
@@ -307,7 +314,7 @@ test("Accept gives the show the service the client picked and adds no source", a
       db.prepare(
         "INSERT INTO recommendations (id, profileId, title, service, mediaType) VALUES (?, ?, ?, 'Netflix', ?)",
       ).run(id, PROFILE, id, mediaType);
-      const response = await fetch(`${baseUrl}/api/recommendations/${id}/accept`, {
+      const response = await fetchAsProfile(`${baseUrl}/api/recommendations/${id}/accept`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ service }),
@@ -334,7 +341,7 @@ test("Accept makes the show under the client's id, and a repeat is answered as b
   try {
     insertRecommendation("replayed-rec", "Severance");
     const accept = () =>
-      fetch(`${baseUrl}/api/recommendations/replayed-rec/accept`, {
+      fetchAsProfile(`${baseUrl}/api/recommendations/replayed-rec/accept`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id: "client-show-id", service: null }),
@@ -357,7 +364,7 @@ test("Accept makes the show under the client's id, and a repeat is answered as b
     assert.deepEqual(logged(), loggedOnce);
 
     // A recommendation that is gone, with no show of that id, is not found.
-    const missing = await fetch(`${baseUrl}/api/recommendations/replayed-rec/accept`, {
+    const missing = await fetchAsProfile(`${baseUrl}/api/recommendations/replayed-rec/accept`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id: "other-show-id" }),
@@ -377,11 +384,11 @@ test("backups carry recommender rows: full keeps them, shows-only keeps links to
     insertRecommenderRow("show", "backup-show", "backup-sid", "Sid");
     insertRecommenderRow("recommendation", "backup-rec", null, "Uncle Bob");
     const exportAs = async (type: string) =>
-      (await (await fetch(`${baseUrl}/api/export?type=${type}`)).json()) as Row & {
+      (await (await fetchAsProfile(`${baseUrl}/api/export?type=${type}`)).json()) as Row & {
         recommenders: Row[];
       };
     const importBackup = (backup: Row, strategy: string) =>
-      fetch(`${baseUrl}/api/import`, {
+      fetchAsProfile(`${baseUrl}/api/import`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ backup, strategy }),
@@ -425,7 +432,7 @@ test("the web saves a parent's list, relinks rows, and suggests text names as fr
     insertContact("web-dave", "Dave R");
     const json = { "content-type": "application/json" };
     const save = (parentId: string, recommenders: Row[]) =>
-      fetch(`${baseUrl}/api/recommenders/show/${parentId}`, {
+      fetchAsProfile(`${baseUrl}/api/recommenders/show/${parentId}`, {
         method: "PUT",
         headers: json,
         body: JSON.stringify({ recommenders }),
@@ -458,7 +465,7 @@ test("the web saves a parent's list, relinks rows, and suggests text names as fr
     ]);
 
     // Uncle Bob is suggested as a friend once, however many shows name him.
-    const suggestions = await (await fetch(`${baseUrl}/api/contacts/suggestions`)).json();
+    const suggestions = await (await fetchAsProfile(`${baseUrl}/api/contacts/suggestions`)).json();
     assert.ok(
       (suggestions as string[]).filter((s) => s.toLowerCase() === "uncle bob").length === 1,
     );
@@ -467,7 +474,7 @@ test("the web saves a parent's list, relinks rows, and suggests text names as fr
     // text again.
     insertContact("web-bob", "Uncle Bob");
     const relink = (ids: string[], contactId: string | null) =>
-      fetch(`${baseUrl}/api/recommenders/relink`, {
+      fetchAsProfile(`${baseUrl}/api/recommenders/relink`, {
         method: "POST",
         headers: json,
         body: JSON.stringify({ ids, contactId }),
@@ -500,7 +507,7 @@ test("Accept puts the recommendation's notes in the show's notes as they are", a
     db.prepare(
       "INSERT INTO recommendations (id, profileId, title, notes) VALUES ('notes-rec', ?, 'Dark', 'Watch it with subtitles')",
     ).run(PROFILE);
-    const response = await fetch(`${baseUrl}/api/recommendations/notes-rec/accept`, {
+    const response = await fetchAsProfile(`${baseUrl}/api/recommendations/notes-rec/accept`, {
       method: "POST",
     });
     const { showId } = (await response.json()) as { showId: string };

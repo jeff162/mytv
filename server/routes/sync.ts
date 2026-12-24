@@ -6,7 +6,7 @@
 import { apiRouter } from "../apiRouter";
 import type { Response } from "express";
 import { compactDatabase, db, isTransientDatabaseError } from "../db";
-import { authMiddleware, type AuthedRequest } from "../auth";
+import { newProfileRoutes, profileRoutes, type ParamsRequest } from "../auth";
 import type { SyncDeviceRow, SyncOperationRow } from "../db/types";
 import { applySyncOperation, type ApplySyncOperationResult } from "../services/syncApplier";
 import {
@@ -33,7 +33,7 @@ import { combineTitleCopies, listMergedCopies } from "../services/titleCopies";
 import { exchangeTitles, serverTitleHolder } from "../services/titleSync";
 import { listProfileTitles, profilePosterUrls, withoutTitleFields } from "../titles";
 import { cleanupCachedImage } from "../imageCache";
-import { takenLocal, takeProfileLocal } from "../services/profileTakeLocal";
+import { takeProfileLocal } from "../services/profileTakeLocal";
 import { findInvalidTimestampField, isEpochMs } from "../timestamps";
 import { STALE_SOURCE_VERSION } from "../../src/lib/sourceVersions";
 
@@ -54,29 +54,8 @@ interface IncomingSyncOperation {
 }
 
 const router = apiRouter();
-
-// Sync carries one profile's data, so it is refused for a profile this
-// server does not have. Without this a device-only profile's data was
-// stored under an id no profile list shows: invisible to the web and
-// to sharing. A device adds its profile, with its data, through
-// `POST /api/sync/profiles`, the one sync route for a profile the
-// server does not have yet.
-router.use("/api/sync", authMiddleware, (req: AuthedRequest, res, next) => {
-  if (req.method === "POST" && req.path === "/profiles") return next();
-  const known = req.profileId
-    ? db.prepare("SELECT id FROM profiles WHERE id = ?").get(req.profileId)
-    : undefined;
-  if (!known) {
-    // A device holding a copy drops it when the profile was taken local
-    // (server/services/profileTakeLocal.ts), and keeps it otherwise.
-    return res.status(404).json({
-      error: "This profile isn't on this server.",
-      profileNotFound: true,
-      takenLocal: req.profileId ? takenLocal(req.profileId) : false,
-    });
-  }
-  next();
-});
+const profileRoute = profileRoutes(router);
+const newProfileRoute = newProfileRoutes(router);
 
 const MAX_PULL_LIMIT = 500;
 const DEFAULT_PULL_LIMIT = 100;
@@ -103,7 +82,7 @@ interface SyncLog {
   household: boolean;
 }
 
-function readSyncLog(req: AuthedRequest, profileId: string): SyncLog | { error: string } {
+function readSyncLog(req: ParamsRequest, profileId: string): SyncLog | { error: string } {
   const scope = req.query.scope;
   if (scope === undefined) return { id: profileId, household: false };
   if (scope !== "household") return { error: 'scope must be "household" or left out.' };
@@ -118,7 +97,7 @@ function sharesLog(profileId: string, log: SyncLog): boolean {
  * The log the request names, or null once a refusal is sent: a bad scope,
  * or the household list for a profile that does not use it.
  */
-function syncLogOrRefuse(req: AuthedRequest, res: Response, profileId: string): SyncLog | null {
+function syncLogOrRefuse(req: ParamsRequest, res: Response, profileId: string): SyncLog | null {
   const log = readSyncLog(req, profileId);
   if ("error" in log) {
     res.status(400).json({ error: log.error });
@@ -131,12 +110,7 @@ function syncLogOrRefuse(req: AuthedRequest, res: Response, profileId: string): 
   return log;
 }
 
-router.post("/api/sync/devices", authMiddleware, (req: AuthedRequest, res) => {
-  if (!req.profileId) {
-    return res
-      .status(400)
-      .json({ error: "A profile must be selected before registering a device." });
-  }
+profileRoute.post("/api/sync/devices", (req, res) => {
   const profileId = req.profileId;
   const log = syncLogOrRefuse(req, res, profileId);
   if (!log) return;
@@ -149,10 +123,7 @@ router.post("/api/sync/devices", authMiddleware, (req: AuthedRequest, res) => {
   return res.json({ success: true, device });
 });
 
-router.get("/api/sync/devices", authMiddleware, (req: AuthedRequest, res) => {
-  if (!req.profileId) {
-    return res.status(400).json({ error: "A profile must be selected before listing devices." });
-  }
+profileRoute.get("/api/sync/devices", (req, res) => {
   const devices = db
     .prepare(
       `
@@ -167,12 +138,7 @@ router.get("/api/sync/devices", authMiddleware, (req: AuthedRequest, res) => {
   return res.json({ success: true, devices });
 });
 
-router.patch("/api/sync/devices/:deviceId/cursor", authMiddleware, (req: AuthedRequest, res) => {
-  if (!req.profileId) {
-    return res
-      .status(400)
-      .json({ error: "A profile must be selected before updating a sync cursor." });
-  }
+profileRoute.patch("/api/sync/devices/:deviceId/cursor", (req, res) => {
   const profileId = req.profileId;
   const log = syncLogOrRefuse(req, res, profileId);
   if (!log) return;
@@ -218,10 +184,7 @@ router.patch("/api/sync/devices/:deviceId/cursor", authMiddleware, (req: AuthedR
 // and each device asks its user to reload or keep its copy, as after any
 // restore. A device whose generation already differs is asked anyway, so it
 // raises nothing, and one restore is noticed once.
-router.get("/api/sync/generations", authMiddleware, (req: AuthedRequest, res) => {
-  if (!req.profileId) {
-    return res.status(400).json({ error: "A profile must be selected before syncing." });
-  }
+profileRoute.get("/api/sync/generations", (req, res) => {
   const profileId = req.profileId;
   const knownGeneration = parseNonNegativeInt(req.query.profileGeneration, -1);
   if (
@@ -242,7 +205,7 @@ router.get("/api/sync/generations", authMiddleware, (req: AuthedRequest, res) =>
   });
 });
 
-function restoredFromOlderCopy(profileId: string, query: AuthedRequest["query"]): boolean {
+function restoredFromOlderCopy(profileId: string, query: ParamsRequest["query"]): boolean {
   const startNumber = parseNonNegativeInt(query.startNumber, -1);
   const startId = typeof query.startId === "string" ? query.startId : "";
   if (
@@ -267,10 +230,7 @@ function markRestoredFromOlderCopy(): void {
   })();
 }
 
-router.post("/api/sync/push", authMiddleware, (req: AuthedRequest, res) => {
-  if (!req.profileId) {
-    return res.status(400).json({ error: "A profile must be selected before syncing." });
-  }
+profileRoute.post("/api/sync/push", (req, res) => {
   const profileId = req.profileId;
   const log = readSyncLog(req, profileId);
   if ("error" in log) return res.status(400).json({ error: log.error });
@@ -371,10 +331,7 @@ function refusedPush(operations: IncomingSyncOperation[], error: string) {
 // learns of it only once it holds the rows. The profile's sources are its
 // own list, which it keeps while it uses the household list; the
 // household list's snapshot is its sources alone.
-router.get("/api/sync/snapshot", authMiddleware, (req: AuthedRequest, res) => {
-  if (!req.profileId) {
-    return res.status(400).json({ error: "A profile must be selected before syncing." });
-  }
+profileRoute.get("/api/sync/snapshot", (req, res) => {
   const profileId = req.profileId;
   const log = syncLogOrRefuse(req, res, profileId);
   if (!log) return;
@@ -404,18 +361,18 @@ router.get("/api/sync/snapshot", authMiddleware, (req: AuthedRequest, res) => {
 
 // The titles behind those rows, which sync on their own
 // (server/services/titleSync.ts).
-router.get("/api/sync/titles", authMiddleware, (req: AuthedRequest, res) => {
+profileRoute.get("/api/sync/titles", (req, res) => {
   return res.json({
     success: true,
     ...serverTitleHolder(),
-    titles: listProfileTitles(req.profileId!),
+    titles: listProfileTitles(req.profileId),
   });
 });
 
-router.post("/api/sync/titles", authMiddleware, (req: AuthedRequest, res) => {
+profileRoute.post("/api/sync/titles", (req, res) => {
   return res.json({
     success: true,
-    ...exchangeTitles(req.profileId!, req.body?.send, req.body?.want),
+    ...exchangeTitles(req.profileId, req.body?.send, req.body?.want),
   });
 });
 
@@ -434,7 +391,7 @@ router.post("/api/sync/titles", authMiddleware, (req: AuthedRequest, res) => {
 // device the server does not know) and its next sync pulls those
 // changes. Moving it to the end would skip them, deletes included, which
 // the device's snapshot pass does not bring.
-router.post("/api/sync/profiles", authMiddleware, (req: AuthedRequest, res) => {
+newProfileRoute.post("/api/sync/profiles", (req, res) => {
   const profileBody = req.body?.profile;
   const profileId =
     profileBody && typeof profileBody === "object" ? asString(profileBody.id) : null;
@@ -512,8 +469,8 @@ router.post("/api/sync/profiles", authMiddleware, (req: AuthedRequest, res) => {
  * registered by identity for household sends. See
  * server/services/profileTakeLocal.ts.
  */
-router.post("/api/sync/take-local", authMiddleware, (req: AuthedRequest, res) => {
-  const profileId = req.profileId!;
+profileRoute.post("/api/sync/take-local", (req, res) => {
+  const profileId = req.profileId;
   const deviceId = asString(req.body?.deviceId);
   if (!deviceId) return res.status(400).json({ error: "deviceId is required." });
   const imagesToClean = profilePosterUrls(profileId);
@@ -524,10 +481,7 @@ router.post("/api/sync/take-local", authMiddleware, (req: AuthedRequest, res) =>
   res.json({ success: true, profile: result.profile });
 });
 
-router.get("/api/sync/pull", authMiddleware, (req: AuthedRequest, res) => {
-  if (!req.profileId) {
-    return res.status(400).json({ error: "A profile must be selected before syncing." });
-  }
+profileRoute.get("/api/sync/pull", (req, res) => {
   const profileId = req.profileId;
   const log = syncLogOrRefuse(req, res, profileId);
   if (!log) return;

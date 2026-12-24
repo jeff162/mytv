@@ -50,6 +50,10 @@ Backup, and Replace and Delete All My Data for a profile on the server.
 - **Delete profile (not yet the same).** Flutter's Delete removes a server profile from this device
   only; the web's removes it from the server. Deleting from a device waits on the server knowing which
   devices use a profile ([backlog](backlog/profiles.md#questions-to-settle)).
+- **A profile the server no longer has.** The web app returns to the profile chooser and says the
+  profile isn't on the server anymore, dropping changes it queued offline for that profile, because it
+  holds no copy of its own. Flutter keeps the profile on the device as private, with its data, unless
+  the device that made it took it local ([architecture.md](architecture.md#authentication--identity-model)).
 
 ## Sharing
 

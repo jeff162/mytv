@@ -10,7 +10,7 @@
 
 import { apiRouter } from "../apiRouter";
 import { db } from "../db";
-import { authMiddleware, type AuthedRequest } from "../auth";
+import { profileRoutes } from "../auth";
 import { isRecommenderParentKind } from "../../src/lib/recommenders";
 import { listRecommenders } from "../services/profileSnapshot";
 import { keptCopyOf } from "../services/titleCopies";
@@ -23,8 +23,9 @@ import {
 } from "../services/recommenders";
 
 const router = apiRouter();
+const profileRoute = profileRoutes(router);
 
-router.get("/api/recommenders", authMiddleware, (req: AuthedRequest, res) => {
+profileRoute.get("/api/recommenders", (req, res) => {
   res.json(listRecommenders(req.profileId));
 });
 
@@ -42,7 +43,7 @@ function readEntries(value: unknown): RecommenderEntry[] | null {
 }
 
 // Body: `{ recommenders: [{ contactId, name }] }`, the parent's whole list.
-router.put("/api/recommenders/:parentKind/:parentId", authMiddleware, (req: AuthedRequest, res) => {
+profileRoute.put("/api/recommenders/:parentKind/:parentId", (req, res) => {
   const { parentKind, parentId } = req.params;
   if (!isRecommenderParentKind(parentKind)) {
     return res.status(400).json({ error: "parentKind must be show or recommendation" });
@@ -51,7 +52,7 @@ router.put("/api/recommenders/:parentKind/:parentId", authMiddleware, (req: Auth
   if (!entries) {
     return res.status(400).json({ error: "recommenders must be a list of { contactId, name }" });
   }
-  const profileId = req.profileId || "default";
+  const profileId = req.profileId;
   // The list is of the copy that was combined, so its people are added and
   // none of the kept copy's are removed.
   const keptId = keptCopyOf(profileId, parentKind, parentId);
@@ -87,7 +88,7 @@ router.put("/api/recommenders/:parentKind/:parentId", authMiddleware, (req: Auth
 
 // Body: `{ ids, contactId }`. Links the rows to the friend, or with a null
 // contactId keeps each as the name it shows.
-router.post("/api/recommenders/relink", authMiddleware, (req: AuthedRequest, res) => {
+profileRoute.post("/api/recommenders/relink", (req, res) => {
   const { ids, contactId } = req.body ?? {};
   if (!Array.isArray(ids) || !ids.every((id) => typeof id === "string")) {
     return res.status(400).json({ error: "ids must be a list of recommender ids" });
@@ -95,7 +96,7 @@ router.post("/api/recommenders/relink", authMiddleware, (req: AuthedRequest, res
   if (contactId != null && typeof contactId !== "string") {
     return res.status(400).json({ error: "contactId must be a friend's id or null" });
   }
-  const profileId = req.profileId || "default";
+  const profileId = req.profileId;
   if (
     contactId &&
     !db.prepare("SELECT 1 FROM contacts WHERE id = ? AND profileId = ?").get(contactId, profileId)

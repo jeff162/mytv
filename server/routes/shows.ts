@@ -6,7 +6,7 @@
 import { apiRouter } from "../apiRouter";
 import crypto from "crypto";
 import { db } from "../db";
-import { authMiddleware, type AuthedRequest } from "../auth";
+import { profileRoutes } from "../auth";
 import { buildUpdateClause, SHOW_UPDATABLE_COLUMNS, sqlExpression } from "../updateClause";
 import { cleanupCachedImage } from "../imageCache";
 import { refreshTitles } from "../services/titleRefresh";
@@ -45,15 +45,16 @@ import { isShowStatus, SHOW_STATUS_ERROR } from "../../src/lib/showStatus";
 import { readMediaType } from "../../src/lib/titleIdentity";
 
 const router = apiRouter();
+const profileRoute = profileRoutes(router);
 
 // Fetches the profile's titles that are out of date from TMDB, or with
 // `all`, as Settings' Refresh sends, every one not just fetched
 // (services/titleRefresh.ts). A show's service is left alone: it is the
 // user's choice, and TMDB's top provider may not be one of their sources.
-router.post("/api/shows/refresh", authMiddleware, async (req: AuthedRequest, res) => {
+profileRoute.post("/api/shows/refresh", async (req, res) => {
   if (!tmdbApiKey()) return res.status(400).json({ error: "TMDB API Key not configured" });
   try {
-    const updatedCount = await refreshTitles(req.profileId!, { all: req.body?.all === true });
+    const updatedCount = await refreshTitles(req.profileId, { all: req.body?.all === true });
     res.json({ success: true, updatedCount });
   } catch (e) {
     if (!(e instanceof TmdbFailure)) throw e;
@@ -62,7 +63,7 @@ router.post("/api/shows/refresh", authMiddleware, async (req: AuthedRequest, res
   }
 });
 
-router.get("/api/shows", authMiddleware, (req: AuthedRequest, res) => {
+profileRoute.get("/api/shows", (req, res) => {
   const marks = new Map<string, EpisodeMark[]>();
   for (const mark of listEpisodeMarks(req.profileId)) {
     marks.set(mark.showId, [...(marks.get(mark.showId) ?? []), mark]);
@@ -73,7 +74,7 @@ router.get("/api/shows", authMiddleware, (req: AuthedRequest, res) => {
   );
 });
 
-router.post("/api/shows", authMiddleware, (req: AuthedRequest, res) => {
+profileRoute.post("/api/shows", (req, res) => {
   const {
     id: requestedId,
     title,
@@ -121,7 +122,7 @@ router.post("/api/shows", authMiddleware, (req: AuthedRequest, res) => {
   db.transaction(() => {
     insertShow({
       id,
-      profileId: req.profileId!,
+      profileId: req.profileId,
       title,
       service,
       mediaType,
@@ -146,7 +147,7 @@ router.post("/api/shows", authMiddleware, (req: AuthedRequest, res) => {
     const row = selectShowForSync(id, req.profileId);
     if (row) {
       recordServerSyncOperation({
-        profileId: req.profileId ?? row.profileId,
+        profileId: req.profileId,
         entityType: "show",
         entityId: id,
         action: "create",
@@ -165,7 +166,7 @@ router.post("/api/shows", authMiddleware, (req: AuthedRequest, res) => {
 // `marks` are edits of the show's episode marks that go with the change, so a
 // position refused as stale takes them with it: those cleared by moving back
 // would otherwise be lost with the position where it was. They may come alone.
-router.patch("/api/shows/:id", authMiddleware, (req: AuthedRequest, res) => {
+profileRoute.patch("/api/shows/:id", (req, res) => {
   let { id } = req.params;
   let updates = req.body;
   const invalidTimestamp = findInvalidTimestampField(updates ?? {});
@@ -193,7 +194,7 @@ router.patch("/api/shows/:id", authMiddleware, (req: AuthedRequest, res) => {
 
   const keptId = keptCopyOf(req.profileId, "show", id);
   if (keptId) {
-    updates = editsForKeptCopy(req.profileId!, "show", keptId, updates).edits;
+    updates = editsForKeptCopy(req.profileId, "show", keptId, updates).edits;
     if (!updates) return res.json({ success: true });
     id = keptId;
   }
@@ -236,7 +237,7 @@ router.patch("/api/shows/:id", authMiddleware, (req: AuthedRequest, res) => {
     }
   }
 
-  const profileId = req.profileId ?? "";
+  const profileId = req.profileId;
   if (!hasMarkedShow(profileId, id)) return res.status(404).json({ error: "Show not found" });
 
   // An edit replayed from the web's offline queue keeps only the fields
@@ -306,7 +307,7 @@ router.patch("/api/shows/:id", authMiddleware, (req: AuthedRequest, res) => {
   res.json({ success: true });
 });
 
-router.delete("/api/shows/:id", authMiddleware, (req: AuthedRequest, res) => {
+profileRoute.delete("/api/shows/:id", (req, res) => {
   const show = selectShowForSync(req.params.id, req.profileId);
   db.transaction(() => {
     const result = db
@@ -314,7 +315,7 @@ router.delete("/api/shows/:id", authMiddleware, (req: AuthedRequest, res) => {
       .run(req.params.id, req.profileId);
     if (show && result.changes > 0) {
       recordServerSyncOperation({
-        profileId: req.profileId ?? show.profileId,
+        profileId: req.profileId,
         entityType: "show",
         entityId: req.params.id,
         action: "delete",

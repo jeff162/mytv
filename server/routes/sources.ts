@@ -15,7 +15,7 @@
 import { apiRouter } from "../apiRouter";
 import crypto from "crypto";
 import { db } from "../db";
-import { authMiddleware, type AuthedRequest } from "../auth";
+import { profileRoutes } from "../auth";
 import {
   buildUpdateClause,
   SOURCE_UPDATABLE_COLUMNS,
@@ -40,14 +40,15 @@ import {
 } from "../../src/lib/sourceVersions";
 
 const router = apiRouter();
+const profileRoute = profileRoutes(router);
 
 const SOURCE_TYPE_REQUIRED = `Source type must be ${SOURCE_TYPES.join(" or ")}.`;
 
-router.get("/api/sources", authMiddleware, (req: AuthedRequest, res) => {
+profileRoute.get("/api/sources", (req, res) => {
   res.json(listSources(req.profileId));
 });
 
-router.post("/api/sources", authMiddleware, (req: AuthedRequest, res) => {
+profileRoute.post("/api/sources", (req, res) => {
   const incoming = normalizeSourceLinks(req.body ?? {});
   const {
     id: requestedId,
@@ -147,7 +148,7 @@ router.post("/api/sources", authMiddleware, (req: AuthedRequest, res) => {
   });
 });
 
-router.patch("/api/sources/:id", authMiddleware, (req: AuthedRequest, res) => {
+profileRoute.patch("/api/sources/:id", (req, res) => {
   const { id } = req.params;
   const invalidTimestamp = findInvalidTimestampField(req.body ?? {});
   if (invalidTimestamp) {
@@ -235,7 +236,7 @@ router.patch("/api/sources/:id", authMiddleware, (req: AuthedRequest, res) => {
   res.json({ status: "updated", source: row });
 });
 
-router.delete("/api/sources/:id", authMiddleware, (req: AuthedRequest, res) => {
+profileRoute.delete("/api/sources/:id", (req, res) => {
   const { id } = req.params;
   const scopeId = getSourceScopeId(req.profileId);
   const row = selectSourceForSync(id, scopeId);

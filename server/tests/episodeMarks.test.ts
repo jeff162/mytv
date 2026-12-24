@@ -20,9 +20,16 @@ const routes = [
   (await import("../routes/sync")).default,
 ];
 
-// Requests without x-profile-id act as `primary-user`.
-const PROFILE = "primary-user";
-db.prepare("INSERT INTO profiles (id, name) VALUES (?, 'Primary')").run(PROFILE);
+const PROFILE = "pat";
+db.prepare("INSERT INTO profiles (id, name) VALUES (?, 'Pat')").run(PROFILE);
+
+// Every request acts as PROFILE unless it names another profile.
+function fetchAsProfile(url: string, init: RequestInit = {}) {
+  return fetch(url, {
+    ...init,
+    headers: { "x-profile-id": PROFILE, ...(init.headers as Record<string, string>) },
+  });
+}
 
 const app = express();
 app.use(express.json({ limit: "50mb" }));
@@ -55,7 +62,7 @@ const mark = (changes: Record<string, unknown> = {}) => ({
 
 let sent = 0;
 async function push(payload: Record<string, unknown>, entityId = "s:1:2", action = "create") {
-  const response = await fetch(`${baseUrl}/api/sync/push`, {
+  const response = await fetchAsProfile(`${baseUrl}/api/sync/push`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -85,7 +92,7 @@ async function push(payload: Record<string, unknown>, entityId = "s:1:2", action
 }
 const stored = () =>
   db.prepare("SELECT id, state, tmdbEpisodeId, updatedAt FROM episode_marks ORDER BY id").all();
-const get = async (url: string) => (await fetch(`${baseUrl}${url}`)).json();
+const get = async (url: string) => (await fetchAsProfile(`${baseUrl}${url}`)).json();
 
 test("the newest edit of a mark wins, and devices are sent it as stored", async () => {
   assert.deepEqual(await push(mark()), []);
@@ -150,7 +157,7 @@ test("a show's marks come with it, and go with it", async () => {
   // The snapshot's shows are rows as stored, which devices keep whole.
   assert.ok(!("marks" in (await get("/api/sync/snapshot")).shows[0]));
 
-  await fetch(`${baseUrl}/api/shows/s`, { method: "DELETE" });
+  await fetchAsProfile(`${baseUrl}/api/shows/s`, { method: "DELETE" });
   assert.deepEqual(stored(), []);
 });
 
@@ -158,7 +165,7 @@ test("a full backup carries marks, replaced or merged", async () => {
   await push(mark());
   const { integrityHash: _, ...backup } = await get("/api/export?type=full");
   const restore = async (strategy: string) => {
-    const response = await fetch(`${baseUrl}/api/import`, {
+    const response = await fetchAsProfile(`${baseUrl}/api/import`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -214,7 +221,7 @@ const edit = (changes: Record<string, unknown> = {}) => {
   return rest;
 };
 async function send(method: string, url: string, body: Record<string, unknown>) {
-  const response = await fetch(`${baseUrl}${url}`, {
+  const response = await fetchAsProfile(`${baseUrl}${url}`, {
     method,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),

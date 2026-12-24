@@ -58,7 +58,7 @@ import crypto from "crypto";
 import { compactDatabase, db, matchKey } from "../db";
 import { LATEST_SCHEMA_VERSION } from "../../database-migrations";
 import { BACKUP_FORMAT_VERSION, readBackupMediaTypes, upgradeBackupFormat } from "../backupFormat";
-import { authMiddleware, type AuthedRequest } from "../auth";
+import { profileRoutes } from "../auth";
 import { cleanupCachedImage } from "../imageCache";
 import { buildShareCode } from "../services/share";
 import { computeIntegrityHash } from "../integrityHash";
@@ -134,6 +134,7 @@ const BACKUP_SELECTS: Partial<Record<string, string>> = {
 };
 
 const router = apiRouter();
+const profileRoute = profileRoutes(router);
 
 // Backups aren't encrypted, so the hash detects corruption, not tampering.
 export { computeIntegrityHash };
@@ -178,7 +179,7 @@ function verifyBackupIntegrity(
   return { ok: true };
 }
 
-router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
+profileRoute.get("/api/export", (req, res) => {
   try {
     const type = req.query.type; // 'shows' | 'all' | 'full'
     const instanceId = getInstanceId();
@@ -282,7 +283,7 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
   }
 });
 
-router.post("/api/export/recommendations", authMiddleware, (req: AuthedRequest, res) => {
+profileRoute.post("/api/export/recommendations", (req, res) => {
   try {
     const user = db.prepare("SELECT id, name FROM profiles WHERE id = ?").get(req.profileId) as
       Pick<ProfileRow, "id" | "name"> | undefined;
@@ -296,7 +297,7 @@ router.post("/api/export/recommendations", authMiddleware, (req: AuthedRequest, 
     // The share code's JSON, without the message around it, because it is
     // saved as a file rather than pasted.
     res.json(
-      buildShareCode(req.profileId!, {
+      buildShareCode(req.profileId, {
         senderName: req.body.senderName || user.name,
         shows: shows.map((s) => ({
           title: s.title,
@@ -354,7 +355,7 @@ export function matchHandEnteredTitles<
 // Request body: `{ backup, strategy?, recommenderName? }`. `backup` is
 // the exported file untouched; the import options sit beside it so they
 // can never change what the integrity hash covers.
-router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
+profileRoute.post("/api/import", (req, res) => {
   const { backup: rawBackup, strategy = "additive", recommenderName } = req.body;
   const importName =
     (typeof recommenderName === "string" && recommenderName.trim()) || "Backup Import";
@@ -472,8 +473,8 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
         ? []
         : restoreSourceLists(
             backupSourceLists(backup),
-            usesHouseholdSources(req.profileId!),
-            req.profileId!,
+            usesHouseholdSources(req.profileId),
+            req.profileId,
           );
 
       // Replace makes the backup the truth for what it carries, and
@@ -493,7 +494,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
           db.prepare("DELETE FROM recommendations WHERE profileId = ?").run(req.profileId);
           db.prepare("DELETE FROM contacts WHERE profileId = ?").run(req.profileId);
         }
-        raiseSyncGeneration(req.profileId!);
+        raiseSyncGeneration(req.profileId);
       }
 
       if (strategy === "recommendations") {
@@ -508,7 +509,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
         );
         const addRecommender = (recommendationId: string) =>
           insertRecommender({
-            profileId: req.profileId!,
+            profileId: req.profileId,
             parentKind: "recommendation",
             parentId: recommendationId,
             contactId: friend?.id ?? null,
@@ -537,7 +538,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
           const recId = crypto.randomUUID();
           insertRecommendation({
             id: recId,
-            profileId: req.profileId!,
+            profileId: req.profileId,
             title: show.title,
             notes: show.comments || "",
             service: show.service,
@@ -592,7 +593,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
             const newTime = show.updatedAt ?? Date.now();
 
             if (newTime > existingTime) {
-              mergeBackupShow(existing.id, req.profileId ?? "", show, newTime);
+              mergeBackupShow(existing.id, req.profileId, show, newTime);
             }
             continue;
           }
@@ -682,7 +683,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
         // presence (`in`) rather than truthiness to decide which
         // shape we're looking at.
         const friendId = friendProfileIdFor(
-          req.profileId!,
+          req.profileId,
           "friendProfileId" in contact ? contact.friendProfileId : contact.profileId,
         );
         const newContactId = crypto.randomUUID();
@@ -692,8 +693,8 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
         ).run(newContactId, req.profileId, contact.name, friendId, contact.updatedAt ?? Date.now());
       }
 
-      restoreRecommenders(recommenders, idsHere, () => req.profileId!);
-      restoreEpisodeMarks(episodeMarks, idsHere, () => req.profileId!);
+      restoreRecommenders(recommenders, idsHere, () => req.profileId);
+      restoreEpisodeMarks(episodeMarks, idsHere, () => req.profileId);
 
       if (profile && profile.id === req.profileId) {
         const picture = backupPicture(profile);
@@ -702,7 +703,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
         ).run(profile.name, picture.initials, picture.color, req.profileId);
       }
       if (strategy === "replace" && !showsOnly) {
-        restoreSearchForMatches(req.profileId!, backup);
+        restoreSearchForMatches(req.profileId, backup);
       }
     })();
 
@@ -714,7 +715,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
   }
 });
 
-router.delete("/api/data", authMiddleware, (req: AuthedRequest, res) => {
+profileRoute.delete("/api/data", (req, res) => {
   try {
     const sourceScopeId = getSourceScopeId(req.profileId);
     const imagesToClean = profilePosterUrls(req.profileId);
@@ -731,7 +732,7 @@ router.delete("/api/data", authMiddleware, (req: AuthedRequest, res) => {
       db.prepare("DELETE FROM combined_copies WHERE profileId = ?").run(req.profileId);
       db.prepare("DELETE FROM contacts WHERE profileId = ?").run(req.profileId);
       // Devices learn of the wipe through the raised generations.
-      raiseSyncGeneration(req.profileId!);
+      raiseSyncGeneration(req.profileId);
       if (sourceScopeId === HOUSEHOLD_SOURCE_SCOPE_ID) {
         raiseSyncGeneration(HOUSEHOLD_SOURCE_SCOPE_ID);
       }

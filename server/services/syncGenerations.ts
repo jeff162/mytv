@@ -69,11 +69,15 @@ export function raiseSyncGeneration(scopeId: string): void {
  * answer, and refuses a request it replays from its offline queue that was
  * made under an older generation (src/lib/replayHeaders.ts). A request
  * without the header is live, or was queued before the page knew a
- * generation, and is not checked, as a device's first sync is not.
+ * generation, and is not checked, as a device's first sync is not. A
+ * request for a profile the server does not have is left to the route's
+ * profile check (server/auth.ts), so the page hears the profile is gone
+ * rather than that it was restored.
  */
 export function refuseReplayAfterRestore(req: Request, res: Response, next: NextFunction) {
   const profileId = req.get("x-profile-id");
   if (!profileId) return next();
+  if (!db.prepare("SELECT 1 FROM profiles WHERE id = ?").get(profileId)) return next();
   const generations = getSyncGenerations(profileId);
   res.setHeader(PROFILE_GENERATION_HEADER, String(generations.profile));
   res.setHeader(HOUSEHOLD_GENERATION_HEADER, String(generations.householdSources));

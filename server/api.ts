@@ -65,9 +65,6 @@ export function buildApi(): express.Router {
   api.use(refuseOtherServer);
   api.use(refuseReplayAfterRestore);
 
-  // Order matters for the auth middleware: routes that don't
-  // require an authenticated profile are mounted first so the
-  // express trie matches them before the protected resources.
   api.use(imageProxyRoutes);
   api.use(configRoutes);
   api.use(httpsRoutes);

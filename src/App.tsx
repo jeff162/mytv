@@ -4,7 +4,7 @@
  */
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
-import { AuthProvider, useAuth } from "./lib/AuthContext";
+import { AuthProvider, useAuth, type ProfileGoneNotice } from "./lib/AuthContext";
 import { LibraryProvider, useLibrary } from "./lib/LibraryContext";
 import { RecsProvider, useRecs } from "./lib/RecsContext";
 import { ToastProvider, useToast } from "./lib/ToastContext";
@@ -48,6 +48,7 @@ import {
   Home,
   ShieldCheck,
   QrCode,
+  UserX,
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 
@@ -89,6 +90,8 @@ function refusedChangesMessage(reason: ReplayRefusal, count: number): string {
       return `${subject}, because the data ${one ? "it" : "they"} changed was restored or cleared on the server.`;
     case "outdated":
       return `${subject}, because MyTV was updated since.`;
+    case "profileGone":
+      return `${subject}, because ${one ? "its profile isn't" : "their profiles aren't"} on the server anymore.`;
     case "refused":
       return `${subject}, because the server refused ${one ? "it" : "them"}.`;
   }
@@ -555,6 +558,40 @@ function Settings() {
   );
 }
 
+// Why the profile list is showing: the server no longer has the profile
+// this page was using (AuthContext).
+function ProfileGoneNote({
+  notice,
+  serverName,
+  onDismiss,
+}: {
+  notice: ProfileGoneNotice;
+  serverName: string;
+  onDismiss: () => void;
+}) {
+  return (
+    <div
+      role="status"
+      className="mb-6 flex items-start gap-3 rounded-2xl border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/40 p-4 text-sm leading-relaxed text-amber-900 dark:text-amber-100"
+    >
+      <UserX size={18} className="mt-0.5 shrink-0 text-amber-700 dark:text-amber-300" />
+      <p className="flex-1">
+        {notice.takenLocal
+          ? `${notice.name} is now kept only on the device that made it, so it isn't on ${serverName} anymore.`
+          : `${notice.name} isn't on ${serverName} anymore. It may have been deleted on another device.`}
+      </p>
+      <button
+        type="button"
+        onClick={onDismiss}
+        aria-label="Dismiss"
+        className="shrink-0 rounded-full p-1 text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/60"
+      >
+        <X size={16} />
+      </button>
+    </div>
+  );
+}
+
 // The tabs in the order a swipe moves through them.
 const TABS = ["watch-now", "library", "recommendations", "settings"];
 
@@ -562,7 +599,8 @@ const TABS = ["watch-now", "library", "recommendations", "settings"];
 // Re-mounting the layout component utilizing refreshKey supports the
 // pull-to-refresh interaction without doing a hard browser reload.
 function Main() {
-  const { activeProfile, loading, serverConfig } = useAuth();
+  const { activeProfile, loading, serverConfig, profileGoneNotice, dismissProfileGoneNotice } =
+    useAuth();
   const { refetch, refreshIfDue } = useLibrary();
   const { pendingDotCount, markPendingSeen } = useRecs();
 
@@ -649,6 +687,13 @@ function Main() {
             </h1>
             <p className="text-zinc-500 font-medium">Select a profile to continue</p>
           </div>
+          {profileGoneNotice && (
+            <ProfileGoneNote
+              notice={profileGoneNotice}
+              serverName={serverConfig?.serverName?.trim() || "MyTV"}
+              onDismiss={dismissProfileGoneNotice}
+            />
+          )}
           <LocalProfileManager />
         </motion.div>
       </div>

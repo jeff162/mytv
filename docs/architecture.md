@@ -30,6 +30,8 @@ The server refuses to start if the removed `AUTHORIZATION_REQUIRED=true` or `MYT
 
 A request names only its profile, by its id in the `x-profile-id` header. There are no accounts: everything on a server belongs to its one household (ADR-013). Resources (shows, recommendations, sources) are mapped to the profile id, and the household source list to its sentinel id (see _Source scoping_ below).
 
+Every route that acts as a profile refuses a request that names none (400) or names one the server has no row for (404, with `profileNotFound` and `takenLocal` as the sync refusal below describes), before it reads or writes anything. Without the check a request for a deleted profile, or a client that lost its profile, wrote rows under an id no profile list shows. Household send routes also accept a registered private profile (_Household sends for private profiles_); `POST /api/sync/profiles` accepts the profile it adds; and the routes about no one profile (the profile list, a profile named in the path, TMDB lookups) take no profile. Each route declares which by how it is added (`server/auth.ts`), and `server/tests/profileCheck.test.ts` fails on a route that is neither checked nor listed as taking no profile. The restore-generation check on replayed web requests (`refuseReplayAfterRestore`) leaves a request for a missing profile to that check, so the page learns the profile is gone rather than that it was restored. The web app leaves a profile the server answers is gone for the profile chooser, saying why (`PROFILE_GONE_EVENT` in `src/lib/api.ts`, handled in `AuthContext`).
+
 ### Database Schema
 
 Core entities:

@@ -84,6 +84,7 @@ for (const c of fixture.cases) {
 }
 
 function seed(profileId: string, c: Case) {
+  db.prepare("INSERT INTO profiles (id, name) VALUES (?, 'Pat')").run(profileId);
   const contact = db.prepare(
     "INSERT INTO contacts (id, profileId, name, friendProfileId) VALUES (?, ?, ?, ?)",
   );

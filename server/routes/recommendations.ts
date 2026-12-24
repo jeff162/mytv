@@ -6,7 +6,7 @@
 import { apiRouter } from "../apiRouter";
 import crypto from "crypto";
 import { db } from "../db";
-import { authMiddleware, type AuthedRequest } from "../auth";
+import { profileRoutes } from "../auth";
 import { cleanupCachedImage } from "../imageCache";
 import { storeFetchedDetails } from "../services/fetchedTitles";
 import { fetchTitleDetailsWithProviders } from "../services/tmdb";
@@ -34,19 +34,20 @@ import { buildUpdateClause, RECOMMENDATION_UPDATABLE_COLUMNS } from "../updateCl
 import { readMediaType } from "../../src/lib/titleIdentity";
 
 const router = apiRouter();
+const profileRoute = profileRoutes(router);
 
 // How long accepting waits for TMDB. Shorter than the web app waits for an
 // answer (`fetchWithAuth` in src/lib/api.ts).
 const ACCEPT_TMDB_WAIT_MS = 3000;
 
-router.get("/api/recommendations", authMiddleware, (req: AuthedRequest, res) => {
+profileRoute.get("/api/recommendations", (req, res) => {
   res.json(listRecommendations(req.profileId));
 });
 
 // Fills in a recommendation's stored TMDB details, for a card that has
 // none yet. The scheduled refresh keeps them current after that.
-router.post("/api/recommendations/:id/details", authMiddleware, async (req: AuthedRequest, res) => {
-  const activeProfileId = req.profileId || "default";
+profileRoute.post("/api/recommendations/:id/details", async (req, res) => {
+  const activeProfileId = req.profileId;
   const id = keptCopyOf(activeProfileId, "recommendation", req.params.id) ?? req.params.id;
   const rec = selectRecommendationForSync(id, activeProfileId);
   if (!rec) return res.status(404).json({ error: "Recommendation not found" });
@@ -56,8 +57,8 @@ router.post("/api/recommendations/:id/details", authMiddleware, async (req: Auth
   res.json({ tmdbData });
 });
 
-router.post("/api/recommendations", authMiddleware, (req: AuthedRequest, res) => {
-  const activeProfileId = req.profileId || "default";
+profileRoute.post("/api/recommendations", (req, res) => {
+  const activeProfileId = req.profileId;
   // Who recommended it is saved through PUT /api/recommenders.
   const { id: requestedId, title, notes, service, tmdbId, posterUrl } = req.body;
   const mediaType = readMediaType(req.body.mediaType);
@@ -102,8 +103,8 @@ router.post("/api/recommendations", authMiddleware, (req: AuthedRequest, res) =>
 // An edit of a recommendation, with its title's details when it names one
 // (Find on TMDB). One replayed from the offline queue keeps only the fields
 // nobody has edited since, as PATCH /api/shows/:id does.
-router.patch("/api/recommendations/:id", authMiddleware, (req: AuthedRequest, res) => {
-  const activeProfileId = req.profileId || "default";
+profileRoute.patch("/api/recommendations/:id", (req, res) => {
+  const activeProfileId = req.profileId;
   let { id } = req.params;
   let body = (req.body ?? {}) as Record<string, unknown>;
   if (body.title !== undefined && (typeof body.title !== "string" || !body.title.trim())) {
@@ -153,8 +154,8 @@ router.patch("/api/recommendations/:id", authMiddleware, (req: AuthedRequest, re
   res.json({ success: true });
 });
 
-router.delete("/api/recommendations/:id", authMiddleware, (req: AuthedRequest, res) => {
-  const activeProfileId = req.profileId || "default";
+profileRoute.delete("/api/recommendations/:id", (req, res) => {
+  const activeProfileId = req.profileId;
   const rec = selectRecommendationForSync(req.params.id, activeProfileId);
   db.transaction(() => {
     const result = db
@@ -193,8 +194,8 @@ router.delete("/api/recommendations/:id", authMiddleware, (req: AuthedRequest, r
 //
 // The show's id comes from the client (`id`), as with POST /api/shows, so
 // the client can list the show before the server answers, offline too.
-router.post("/api/recommendations/:id/accept", authMiddleware, async (req: AuthedRequest, res) => {
-  const activeProfileId = req.profileId || "default";
+profileRoute.post("/api/recommendations/:id/accept", async (req, res) => {
+  const activeProfileId = req.profileId;
   const recId = keptCopyOf(activeProfileId, "recommendation", req.params.id) ?? req.params.id;
   const requestedId = req.body?.id;
   const newShowId =

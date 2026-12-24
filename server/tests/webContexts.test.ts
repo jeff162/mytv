@@ -345,6 +345,36 @@ test("an edit of a show or source deleted elsewhere takes it off the page and sa
   assert.ok(screen.getByText(/"Netflix" was deleted/));
 });
 
+test("a profile the server no longer has is left for the profile list, which says why", async () => {
+  let auth: ReturnType<typeof useAuth> | null = null;
+  function AuthProbe() {
+    auth = useAuth();
+    return null;
+  }
+  for (const takenLocal of [false, true]) {
+    cleanup();
+    sessionStorage.clear();
+    db.prepare("INSERT OR IGNORE INTO profiles (id, name) VALUES (?, 'Pat')").run(PROFILE);
+    db.exec("DELETE FROM private_profiles;");
+    localStorage.setItem("mytv_profile_id", PROFILE);
+    const { library } = await mount(createElement(AuthProbe));
+    db.prepare("DELETE FROM profiles WHERE id = ?").run(PROFILE);
+    if (takenLocal) {
+      db.prepare("INSERT INTO private_profiles (id, name) VALUES (?, 'Pat')").run(PROFILE);
+    }
+
+    await act(async () => {
+      await quietly(() => library().refetch());
+    });
+
+    await waitFor(() => assert.equal(auth!.activeProfile, null));
+    assert.equal(localStorage.getItem("mytv_profile_id"), null);
+    assert.deepEqual(auth!.profileGoneNotice, { name: "Pat", takenLocal });
+    act(() => auth!.dismissProfileGoneNotice());
+    assert.equal(auth!.profileGoneNotice, null);
+  }
+});
+
 test("a review save sends only what changed, keeping text edited on another device", async () => {
   db.prepare(
     "INSERT INTO shows (id, profileId, title, mediaType, comments) VALUES ('show-1', ?, 'Andor', 'tv', 'before')",

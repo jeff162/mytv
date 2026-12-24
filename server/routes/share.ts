@@ -7,7 +7,14 @@ import { apiRouter } from "../apiRouter";
 import crypto from "crypto";
 import { db } from "../db";
 import { SHARED_MESSAGES } from "../../src/lib/sharedMessages";
-import { authMiddleware, type AuthedRequest } from "../auth";
+import {
+  householdMemberRoutes,
+  optionalHouseholdMember,
+  profileRoutes,
+  type OptionalProfileRequest,
+  type ParamsRequest,
+  type ProfileRequest,
+} from "../auth";
 import {
   buildShareCode,
   readShareCode,
@@ -41,13 +48,15 @@ import type {
 } from "../db/types";
 
 const router = apiRouter();
+const profileRoute = profileRoutes(router);
+const memberRoute = householdMemberRoutes(router);
 
 /**
  * The sent record for the active profile: every show the user said they
  * sent a friend, keyed by the friend's profile id. The web reads it for
  * the Tag Friends step; devices seed their copy from the sync snapshot.
  */
-router.get("/api/share/sent", authMiddleware, (req: AuthedRequest, res) => {
+profileRoute.get("/api/share/sent", (req, res) => {
   res.json(listSent(req.profileId));
 });
 
@@ -56,7 +65,7 @@ router.get("/api/share/sent", authMiddleware, (req: AuthedRequest, res) => {
  * they have copied the code. Returns the rows, so the client can read
  * the record without fetching it again.
  */
-router.post("/api/share/sent", authMiddleware, (req: AuthedRequest, res) => {
+profileRoute.post("/api/share/sent", (req, res) => {
   const { showIds, contactIds } = req.body;
   try {
     if (!Array.isArray(showIds) || showIds.length === 0) {
@@ -65,7 +74,7 @@ router.post("/api/share/sent", authMiddleware, (req: AuthedRequest, res) => {
     if (!Array.isArray(contactIds) || contactIds.length === 0) {
       return res.status(400).json({ error: "No friends specified" });
     }
-    const shows = ownShows(req.profileId!, showIds);
+    const shows = ownShows(req.profileId, showIds);
     const friendProfileIds = (
       db
         .prepare(
@@ -75,7 +84,7 @@ router.post("/api/share/sent", authMiddleware, (req: AuthedRequest, res) => {
     ).map((row) => row.friendProfileId!);
     const sent = db.transaction(() =>
       recordSentShares({
-        profileId: req.profileId!,
+        profileId: req.profileId,
         shows,
         friendProfileIds,
         requestMethod: req.method,
@@ -104,7 +113,7 @@ function ownShows(profileId: string, showIds: string[]): OwnShow[] {
  * The other household members (household profiles and registered private
  * profiles) among `recipientProfileIds`, in that order.
  */
-function householdRecipients(req: AuthedRequest, recipientProfileIds: unknown[]): string[] {
+function householdRecipients(req: ProfileRequest, recipientProfileIds: unknown[]): string[] {
   return recipientProfileIds.filter(
     (id): id is string =>
       typeof id === "string" && id !== req.profileId && findHouseholdMember(id) != null,
@@ -115,7 +124,7 @@ function householdRecipients(req: AuthedRequest, recipientProfileIds: unknown[])
  * Everyone the active profile can send to: the household's profiles and
  * the private profiles registered from devices, each marked `private`.
  */
-router.get("/api/share/recipients", authMiddleware, (req: AuthedRequest, res) => {
+router.get("/api/share/recipients", optionalHouseholdMember, (req: OptionalProfileRequest, res) => {
   res.json(listRecipients(req.profileId));
 });
 
@@ -124,7 +133,7 @@ router.get("/api/share/recipients", authMiddleware, (req: AuthedRequest, res) =>
  * the household can send to it and it can send, or updates that. Its
  * device calls this whenever it connects, so repeating it is safe.
  */
-router.put("/api/share/private-profiles/:id", authMiddleware, (req: AuthedRequest, res) => {
+router.put("/api/share/private-profiles/:id", (req: ParamsRequest, res) => {
   const result = registerPrivateProfile(req.params.id, req.body ?? {});
   if (!result.ok) return res.status(result.status).json({ error: result.error });
   res.json(result.profile);
@@ -135,7 +144,7 @@ router.put("/api/share/private-profiles/:id", authMiddleware, (req: AuthedReques
  * from it: from its device when the profile is deleted there, or from the
  * web for a device that is gone.
  */
-router.delete("/api/share/private-profiles/:id", authMiddleware, (req: AuthedRequest, res) => {
+router.delete("/api/share/private-profiles/:id", (req: ParamsRequest, res) => {
   if (!unregisterPrivateProfile(req.params.id)) {
     return res.status(404).json({ error: "No private profile is registered with this id." });
   }
@@ -147,7 +156,7 @@ router.delete("/api/share/private-profiles/:id", authMiddleware, (req: AuthedReq
  * in the Household tab's show list. The same rule decides what a send
  * leaves out, so the marks say what will happen.
  */
-router.post("/api/share/household-check", authMiddleware, (req: AuthedRequest, res) => {
+memberRoute.post("/api/share/household-check", (req, res) => {
   const { recipientProfileIds } = req.body;
   const shows = readOfferedShows(req.body.shows);
   try {
@@ -170,7 +179,7 @@ router.post("/api/share/household-check", authMiddleware, (req: AuthedRequest, r
  * have, and one left with nothing gets no send and is reported as
  * skipped, so the result says who got something.
  */
-router.post("/api/share/send-local", authMiddleware, (req: AuthedRequest, res) => {
+memberRoute.post("/api/share/send-local", (req, res) => {
   const { recipientProfileIds } = req.body;
   const shows = readOfferedShows(req.body.shows);
 
@@ -186,9 +195,6 @@ router.post("/api/share/send-local", authMiddleware, (req: AuthedRequest, res) =
       return res.status(400).json({ error: "No recipients specified" });
     }
 
-    if (!findHouseholdMember(req.profileId!)) {
-      return res.status(400).json({ error: "This profile isn't known to this server." });
-    }
     const recipients = householdRecipients(req, recipientProfileIds);
     if (recipients.length !== recipientProfileIds.filter((id) => id !== req.profileId).length) {
       return res.status(400).json({ error: "Some recipients not found" });
@@ -227,7 +233,7 @@ router.post("/api/share/send-local", authMiddleware, (req: AuthedRequest, res) =
 const notPendingError = "This recommendation was already handled or no longer exists.";
 const privateRecipientError = "A private profile accepts household sends on its device.";
 
-router.get("/api/share/inbox", authMiddleware, (req: AuthedRequest, res) => {
+memberRoute.get("/api/share/inbox", (req, res) => {
   try {
     const pending = db
       .prepare(
@@ -249,7 +255,7 @@ router.get("/api/share/inbox", authMiddleware, (req: AuthedRequest, res) => {
       ...item,
       shows: sentShows(item).map((show) => ({
         ...show,
-        existing: findExistingMatch(req.profileId!, show),
+        existing: findExistingMatch(req.profileId, show),
       })),
     }));
 
@@ -262,10 +268,10 @@ router.get("/api/share/inbox", authMiddleware, (req: AuthedRequest, res) => {
 // Accepting imports the shows the way a share code from the sender would
 // be imported (see services/shareImport.ts), in one transaction with
 // deleting the send, so a failure leaves it waiting and nothing imported.
-router.post("/api/share/inbox/:id/accept", authMiddleware, (req: AuthedRequest, res) => {
+memberRoute.post("/api/share/inbox/:id/accept", (req, res) => {
   try {
     const { id } = req.params;
-    const profileId = req.profileId!;
+    const profileId = req.profileId;
 
     const outcome = db.transaction((): { status: number; body: Record<string, unknown> } => {
       const pending = db
@@ -316,9 +322,9 @@ router.post("/api/share/inbox/:id/accept", authMiddleware, (req: AuthedRequest, 
 // A private profile's device has imported the send (with the share-code
 // rules, as accept does), so the send goes. Repeating it after a lost
 // response finds it gone, which the device treats as done.
-router.post("/api/share/inbox/:id/received", authMiddleware, (req: AuthedRequest, res) => {
+memberRoute.post("/api/share/inbox/:id/received", (req, res) => {
   try {
-    if (!findHouseholdMember(req.profileId!)?.private) {
+    if (!findHouseholdMember(req.profileId)?.private) {
       return res.status(400).json({ error: "Only a private profile reports a send received." });
     }
     const result = db
@@ -333,7 +339,7 @@ router.post("/api/share/inbox/:id/received", authMiddleware, (req: AuthedRequest
   }
 });
 
-router.post("/api/share/inbox/:id/decline", authMiddleware, (req: AuthedRequest, res) => {
+memberRoute.post("/api/share/inbox/:id/decline", (req, res) => {
   try {
     const { id } = req.params;
     const result = db
@@ -351,7 +357,7 @@ router.post("/api/share/inbox/:id/decline", authMiddleware, (req: AuthedRequest,
 // Builds a Friends share code. Nothing is recorded here: a code can be
 // built and dropped, so the sent record is written when the user copies
 // it (`POST /api/share/sent`).
-router.post("/api/share/bundle", authMiddleware, (req: AuthedRequest, res) => {
+profileRoute.post("/api/share/bundle", (req, res) => {
   const { showIds } = req.body;
 
   try {
@@ -361,7 +367,7 @@ router.post("/api/share/bundle", authMiddleware, (req: AuthedRequest, res) => {
       return res.status(404).json({ error: "Profile not found." });
     }
 
-    const shows = ownShows(req.profileId!, showIds);
+    const shows = ownShows(req.profileId, showIds);
 
     const senderName = req.body.senderName || user.name;
 
@@ -379,7 +385,7 @@ router.post("/api/share/bundle", authMiddleware, (req: AuthedRequest, res) => {
 
     // `payload` is the message to send, and `bundle` its contents, so the
     // client can show what the friend will receive without reading it back.
-    res.json({ payload: shareMessage(buildShareCode(req.profileId!, bundle)), bundle });
+    res.json({ payload: shareMessage(buildShareCode(req.profileId, bundle)), bundle });
   } catch (e) {
     res.status(500).json({ error: String(e) });
   }
@@ -394,7 +400,7 @@ const SHARE_CODE_REFUSALS = {
   damaged: SHARED_MESSAGES.shareDamaged,
 };
 
-router.post("/api/share/import", authMiddleware, (req: AuthedRequest, res) => {
+profileRoute.post("/api/share/import", (req, res) => {
   try {
     // `refusedCode` marks a refusal whose `error` is written for the user,
     // so the web client shows it as it is (src/lib/api.ts).
@@ -431,7 +437,7 @@ router.post("/api/share/import", authMiddleware, (req: AuthedRequest, res) => {
         refusedCode: true,
       });
     }
-    const kinds = shows.map((show) => classifyIncomingShow(req.profileId!, code.senderId, show));
+    const kinds = shows.map((show) => classifyIncomingShow(req.profileId, code.senderId, show));
 
     if (isDryRun) {
       return res.json({
@@ -445,7 +451,7 @@ router.post("/api/share/import", authMiddleware, (req: AuthedRequest, res) => {
         // Shows already in the recommendations or library, which it skips.
         duplicateCount: kinds.filter((kind) => kind === "duplicate").length,
         watchingCount: shows.filter(
-          (show, index) => kinds[index] === "duplicate" && findLibraryShowId(req.profileId!, show),
+          (show, index) => kinds[index] === "duplicate" && findLibraryShowId(req.profileId, show),
         ).length,
         shows: shows.map((s) => ({
           title: s.title,
@@ -458,7 +464,7 @@ router.post("/api/share/import", authMiddleware, (req: AuthedRequest, res) => {
 
     const importedCount = db.transaction(() =>
       importIncomingShows({
-        profileId: req.profileId!,
+        profileId: req.profileId,
         senderProfileId: code.senderId,
         contactId: contact.id,
         recommender: contact.name,
@@ -480,7 +486,7 @@ router.post("/api/share/import", authMiddleware, (req: AuthedRequest, res) => {
  * keyed by the friend's profile id. Devices seed and repair their copy from
  * it; new rows reach them through the sync log.
  */
-router.get("/api/share/received", authMiddleware, (req: AuthedRequest, res) => {
+profileRoute.get("/api/share/received", (req, res) => {
   res.json(listReceived(req.profileId));
 });
 

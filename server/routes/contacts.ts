@@ -6,7 +6,7 @@
 import { apiRouter } from "../apiRouter";
 import crypto from "crypto";
 import { db } from "../db";
-import { authMiddleware, type AuthedRequest } from "../auth";
+import { profileRoutes } from "../auth";
 import type { ContactRow } from "../db/types";
 import { buildUpdateClause, CONTACT_UPDATABLE_COLUMNS } from "../updateClause";
 import { recordServerSyncOperation } from "../services/syncLog";
@@ -22,10 +22,11 @@ import {
 } from "../services/fieldEdits";
 
 const router = apiRouter();
+const profileRoute = profileRoutes(router);
 
 // Suggest contact additions: the names recommenders are recorded under as
 // text (no friend linked) that no friend has, ignoring case, each once.
-router.get("/api/contacts/suggestions", authMiddleware, (req: AuthedRequest, res) => {
+profileRoute.get("/api/contacts/suggestions", (req, res) => {
   const rows = db
     .prepare(
       `SELECT name FROM recommenders r WHERE profileId = ? AND contactId IS NULL
@@ -43,12 +44,12 @@ router.get("/api/contacts/suggestions", authMiddleware, (req: AuthedRequest, res
   res.json([...suggestions.values()].sort());
 });
 
-router.get("/api/contacts", authMiddleware, (req: AuthedRequest, res) => {
+profileRoute.get("/api/contacts", (req, res) => {
   res.json(listContacts(req.profileId));
 });
 
-router.post("/api/contacts", authMiddleware, (req: AuthedRequest, res) => {
-  const activeProfileId = req.profileId || "default";
+profileRoute.post("/api/contacts", (req, res) => {
+  const activeProfileId = req.profileId;
   // `friendProfileId` is the friend's profile id, absent for a friend
   // known only by name.
   const { id: requestedId, name: rawName, friendProfileId } = req.body;
@@ -86,8 +87,8 @@ router.post("/api/contacts", authMiddleware, (req: AuthedRequest, res) => {
   res.json({ id, name, friendProfileId: friendId });
 });
 
-router.patch("/api/contacts/:id", authMiddleware, (req: AuthedRequest, res) => {
-  const activeProfileId = req.profileId || "default";
+profileRoute.patch("/api/contacts/:id", (req, res) => {
+  const activeProfileId = req.profileId;
   const payload = req.body as Record<string, unknown>;
   if (payload.name !== undefined && (typeof payload.name !== "string" || !payload.name.trim())) {
     return res.status(400).json({ error: "name must be a non-empty string when provided" });
@@ -145,8 +146,8 @@ router.patch("/api/contacts/:id", authMiddleware, (req: AuthedRequest, res) => {
   res.json({ success: true });
 });
 
-router.delete("/api/contacts/:id", authMiddleware, (req: AuthedRequest, res) => {
-  const activeProfileId = req.profileId || "default";
+profileRoute.delete("/api/contacts/:id", (req, res) => {
+  const activeProfileId = req.profileId;
   const row = selectContactForSync(req.params.id, activeProfileId);
   db.transaction(() => {
     const result = db

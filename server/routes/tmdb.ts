@@ -10,7 +10,6 @@
 // These are stateless — they don't read or write the local database.
 
 import { apiRouter } from "../apiRouter";
-import { authMiddleware } from "../auth";
 import {
   fetchSeasonDetails,
   readSearchSuggestions,
@@ -21,7 +20,7 @@ import {
 const router = apiRouter();
 
 // Search suggestions: TV and movies, as TMDB ranks them.
-router.get("/api/tmdb/search", authMiddleware, async (req, res) => {
+router.get("/api/tmdb/search", async (req, res) => {
   const query = req.query.q as string;
   if (!tmdbApiKey()) return res.status(400).json({ error: "TMDB not configured" });
   if (!query) return res.status(400).json({ error: "Invalid search" });
@@ -36,7 +35,7 @@ router.get("/api/tmdb/search", authMiddleware, async (req, res) => {
   }
 });
 
-router.get("/api/tmdb/client-key", authMiddleware, (_req, res) => {
+router.get("/api/tmdb/client-key", (_req, res) => {
   if (process.env.PROVIDE_TMDB_KEY_TO_CLIENTS !== "true") {
     return res.status(403).json({ error: "TMDB key provisioning is disabled" });
   }
@@ -58,7 +57,7 @@ function readTmdbNumber(value: string, min: 0 | 1): number | null {
   return Number.isSafeInteger(number) && number >= min ? number : null;
 }
 
-router.get("/api/tmdb/show/:id/season/:season", authMiddleware, async (req, res) => {
+router.get("/api/tmdb/show/:id/season/:season", async (req, res) => {
   if (!tmdbApiKey()) return res.status(400).json({ error: "TMDB not configured" });
   const tmdbId = readTmdbNumber(req.params.id, 1);
   const season = readTmdbNumber(req.params.season, 0);
