@@ -107,7 +107,7 @@ env -u ELECTRON_RUN_AS_NODE npx electron /path/to/mytv
 
 `vite build` writes `dist/` and `dist-electron/`, and Electron runs them directly. Unsetting
 `ELECTRON_RUN_AS_NODE` matters in VS Code's terminal, which sets it and makes Electron run as plain
-Node. The app keeps its data in its own data folder (`~/.config/mytv` in a development run), but it
+Node. The app keeps its data in a separate data folder (`~/.config/mytv` in a development run), but it
 also reads a `.env` from the folder it is started in: started from the repository, the repository's
 `.env` applies, including any `DB_NAME`. Start it from another folder to keep it apart from the
 development database.
@@ -126,7 +126,7 @@ MYTV_CADDY=build/caddy/linux-x64/caddy npm run dev
 The server writes the config into a `caddy` folder beside the database, where Caddy also keeps its
 certificate authority and its admin socket, so use a throwaway `DB_NAME` to keep a test authority apart
 from a real one. A socket's path is limited to about 100 bytes, so that folder needs a short path (the
-session scratchpad is too long). Give a second server its own HTTPS ports: one already in use stops
+session scratchpad is too long). Give a second server different HTTPS ports: one already in use stops
 Caddy from starting.
 
 `HTTPS_PORT` in `.env` gives the web app (React) an HTTPS site as well, which Caddy serves on both names
@@ -156,7 +156,7 @@ packages to `release/`. Node and Caddy are fetched for the target into `build/`.
 pinned in `scripts/fetchNode.js`, with each download's checksum; keep its major the one CI tests with.
 
 To try the tarball without touching your own data, unpack it and point it at a throwaway data folder
-whose `.env` gives it its own ports (and a short path, for Caddy's socket):
+whose `.env` sets ports nothing else is using (and a short path, for Caddy's socket):
 
 ```bash
 tar -xzf release/mytv-server-<version>-linux-x64.tar.gz -C /tmp
@@ -186,7 +186,7 @@ for `mytv.db` and the `cache/` folder.
 
 ### The Phone App (Flutter Web Build)
 
-On iPhone and Android the installed app is the Flutter client's web build, served by the MyTV server on its own port (`FLUTTER_WEB_PORT`, 3003 by default). The server serves it whenever it finds a build, and the desktop app has one built in.
+On iPhone and Android the installed app is the Flutter client's web build. The MyTV server serves it on a separate port from the React web app (`FLUTTER_WEB_PORT`, 3003 by default; the React app is on `PORT`, 3000). The server serves it whenever it finds a build, and the desktop app has one built in.
 
 - **Getting the build:** The release packages have it built in. From a checkout, `npm run build:flutter-web` builds it in place, which needs Flutter installed. A Raspberry Pi doesn't have the memory to build Flutter, so build it on another machine with `npm run pack:flutter-web`, which packs it as `release/mytv-flutter-web-<version>.tar.gz`, then unpack that into `clients/flutter/build` on the Pi (it contains a `web` folder) and restart the server. To keep the build somewhere else, set `MYTV_FLUTTER_WEB_DIR` in `.env` to the folder that holds `index.html`, and unpack into it without the tarball's top `web` folder: `tar -xzf mytv-flutter-web-<version>.tar.gz -C <that folder> --strip-components=1`.
 - **HTTPS:** The port only answers on the server machine itself, which is handy for trying it in a browser there. An installed app only opens without a connection when it came from an HTTPS address, so phones reach it through Caddy on the same machine. The server prints the Caddyfile from its `.env`:
@@ -269,8 +269,8 @@ available alone as `npm run setup:flutter-web`, needed once before
 server serves that build on `FLUTTER_WEB_PORT` (bound to localhost) when it
 finds it, so after a build, start the server and open the address it prints
 for the Flutter web build in a browser on the same machine.
-`flutter run -d chrome` on its own port can show the app but not connect to
-a server, because the server sends no cross-origin headers.
+`flutter run -d chrome`, which uses a different port from the server, can show
+the app but not connect to a server, because the server sends no cross-origin headers.
 `scripts/start.sh` and `npm start` serve it too whenever the build is there, with no Flutter client
 running.
 

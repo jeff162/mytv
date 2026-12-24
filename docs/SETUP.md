@@ -364,7 +364,7 @@ MYTV_SERVER_NAME=MyTV
 
 ## Backups
 
-The data folder contains the database `mytv.db`, the poster cache in `cache`, and the `.env` settings. When MyTV runs its own Caddy, it also contains a `caddy` folder with the certificate your devices trust.
+The data folder contains the database `mytv.db`, the poster cache in `cache`, and the `.env` settings. When MyTV runs the Caddy it comes with, it also contains a `caddy` folder with the certificate your devices trust.
 
 - **To back up**: shut down the server and copy `mytv.db` and the `caddy` folder to a safe location. If the `caddy` folder is lost, every device has to install a new certificate. The `cache` folder does not need to be backed up: missing images are downloaded again, and it can be deleted anytime.
 - **To restore**: shut down the server and put the files back in the data folder.
@@ -379,7 +379,7 @@ The data folder contains the database `mytv.db`, the poster cache in `cache`, an
 - **`mytv.local` doesn't answer:**
   - Ensure the server's firewall allows **mDNS (UDP port 5353)** and incoming connections on ports **3000** and **3001**.
   - Try using the server's IP address directly (shown in the debug log on startup).
-  - If the browser says the server doesn't answer to the name you used, add that name to `ALLOWED_HOSTS` in the settings and restart MyTV. MyTV answers to its IP address, its `.local` and `.home.arpa` names, its HTTPS name and the computer's own name, and refuses the rest so a web page can't use a name of its own to reach your data.
+  - If the browser says the server doesn't answer to the name you used, add that name to `ALLOWED_HOSTS` in the settings and restart MyTV. MyTV answers to its IP address, its `.local` and `.home.arpa` names, its HTTPS name and the computer's own name, and refuses the rest so a web page can't use some other name to reach your data.
 
 ## Moving the Server
 
@@ -399,4 +399,4 @@ Keep the same network name (`MDNS_NAME`) and ports, and the phones keep their da
      - Copy both into `~/.local/share/mytv`.
      - Start it: `mytv-server-<version>-linux-<arch>/bin/mytv --server`, or `sudo systemctl start mytv` if it starts at boot.
 
-5. If phones already use a Caddy you set up yourself, either keep it, by adding `RUN_BUNDLED_CADDY=false` to the settings, or stop it and let MyTV run its own. MyTV's own Caddy has a new certificate, so each phone then needs to trust it again.
+5. If phones already use a Caddy you set up yourself, either keep it, by adding `RUN_BUNDLED_CADDY=false` to the settings, or stop it and let MyTV run the one it comes with. That one has a new certificate, so each phone then needs to trust it again.

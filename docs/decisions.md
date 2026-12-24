@@ -5,6 +5,38 @@ not a chronological transcript or a replacement for detailed design documents.
 Add an entry only when a future maintainer would otherwise reasonably reopen a
 settled question.
 
+## Index
+
+| ADR | Decision |
+| --- | --- |
+| [ADR-001](#adr-001-flutter-is-the-primary-installed-client-path) | Flutter is the primary installed-client path |
+| [ADR-002](#adr-002-flutter-ports-core-behavior-from-the-web-application) | Flutter ports core behavior from the web application |
+| [ADR-003](#adr-003-profile-ids-are-identity-names-and-origin-are-metadata) | Profile IDs are identity; names and origin are metadata |
+| [ADR-004](#adr-004-a-server-is-optional-but-canonical-for-connected-conflicts) | A server is optional but canonical for connected conflicts |
+| [ADR-005](#adr-005-snapshot-and-operation-log-have-separate-responsibilities) | Snapshot and operation log have separate responsibilities |
+| [ADR-006](#adr-006-sync-uses-domain-specific-conflict-rules) | Sync uses domain-specific conflict rules |
+| [ADR-007](#adr-007-household-sources-are-each-profiles-choice-and-the-shared-list-syncs-as-its-own-log) | Household sources are each profile's choice, and the shared list syncs as its own log |
+| [ADR-008](#adr-008-discovery-names-are-not-durable-server-identity) | Discovery names are not durable server identity |
+| [ADR-009](#adr-009-opportunistic-sync-not-a-permanent-socket) | Opportunistic sync, not a permanent socket |
+| [ADR-010](#adr-010-tests-are-derived-from-user-behavior) | Tests are derived from user behavior |
+| [ADR-011](#adr-011-devices-join-without-enrollment) | Devices join without enrollment |
+| [ADR-012](#adr-012-source-availability-is-preferred-over-premature-feature-breadth) | Source availability is preferred over premature feature breadth |
+| [ADR-013](#adr-013-no-login-mode-mytv-is-household-only) | No login mode; MyTV is household-only |
+| [ADR-014](#adr-014-timestamps-are-integer-epoch-milliseconds) | Timestamps are integer epoch milliseconds |
+| [ADR-015](#adr-015-backups-have-their-own-format-version) | Backups have their own format version |
+| [ADR-016](#adr-016-a-server-restore-reaches-devices-through-generations-not-replayed-changes) | A server restore reaches devices through generations, not replayed changes |
+| [ADR-017](#adr-017-a-full-restore-from-another-system-makes-a-new-system) | A full restore from another system makes a new system |
+| [ADR-018](#adr-018-a-shows-service-is-suggested-from-the-profiles-sources) | A show's service is suggested from the profile's sources |
+| [ADR-019](#adr-019-archiving-records-completed-when-everything-aired-has-been-watched) | Archiving records Completed when everything aired has been watched |
+| [ADR-020](#adr-020-on-iphone-the-installed-client-is-flutters-web-build) | On iPhone the installed client is Flutter's web build |
+| [ADR-021](#adr-021-a-devices-cursor-not-its-absence-decides-whether-it-can-catch-up) | A device's cursor, not its absence, decides whether it can catch up |
+| [ADR-022](#adr-022-a-collision-no-rule-settles-is-held-for-the-user-not-discarded) | A collision no rule settles is held for the user, not discarded |
+| [ADR-023](#adr-023-phones-install-the-web-build-desktops-use-the-web-app-a-server-serves-both) | Phones install the web build; desktops use the web app; a server serves both |
+| [ADR-024](#adr-024-a-shows-status-is-what-its-user-decided-and-caught-up-is-worked-out) | A show's status is what its user decided, and caught up is worked out |
+| [ADR-025](#adr-025-migrations-start-from-a-baseline-at-the-first-public-release) | Migrations start from a baseline at the first public release |
+| [ADR-026](#adr-026-the-api-protocol-is-an-exact-match-and-a-request-without-one-is-refused) | The API protocol is an exact match, and a request without one is refused |
+| [ADR-027](#adr-027-what-tmdb-says-about-a-title-is-kept-once-apart-from-each-profiles-row) | What TMDB says about a title is kept once, apart from each profile's row |
+
 ## ADR-001: Flutter is the primary installed-client path
 
 **Status:** Accepted. Refined by ADR-020 and ADR-023.
