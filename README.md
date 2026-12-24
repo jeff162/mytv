@@ -2,9 +2,9 @@
 
 [![Download Latest Release](https://img.shields.io/github/v/release/jeff162/mytv?label=Download&style=for-the-badge)](https://github.com/jeff162/mytv/releases/latest)
 
-MyTV is a personal show tracker designed to help manage what you are watching across streaming services. It monitors episode availability and signals when new content or seasons are released. MyTV is designed to run on a phone or tablet either as a standalone application or in conjunction with a local server it can use for synchronization, backups, sharing and updates.
+MyTV is a personal show tracker designed to help manage what you are watching across streaming services. It monitors episode availability and signals when new content or seasons are released. MyTV runs as an installed browser app (PWA) on phones, tablets and computers, and as a web page in a desktop browser. Both come from a MyTV server that runs on your computer. Once installed, the PWA can be used without a server connection. The web page is also the full application, and it includes the functions for managing the server.
 
-A server can be any machine running Windows, macOS or Linux. Phones and tablets obtain a copy of the application from a server. After installing on a phone or tablet, the server can be shut down and only started periodically, for backups or updates, the server can be configured to start at boot and always be available on the local network, or it can simply be started by hand periodically whenever it is wanted. The server version also supports a browser interface so profiles and the configuration can be managed from any computer on the local network.
+The server runs on Windows, macOS or Linux, and phones and tablets install the app from it. Once the app is installed, the server doesn't have to stay on. You can start it only when you want it, such as for backups or updates, or set it to start automatically at, depending on the platform, system boot or user login.
 
 Each user creates a profile which tracks what shows they are watching. If a user wants their profile on multiple devices it is easiest to leave the server running and the server handles the synchronization across the devices. The server also supports sending recommendations between profiles and it acts as a backup should the device decide to evict the application due to space constraints (this is unlikely once the app is installed on the home screen but possible).
 
@@ -50,14 +50,14 @@ MyTV gets its show information from The Movie Database (TMDB), which needs a key
 
 4. Fill out the form.
 
-5. Copy the "**API Key (v3 auth)**" for use in the setup process.
+5. Copy the "**API Key (v3 auth)**" for use in the setup process (and save it somehwere).
 
 ### Pick a Version
 
 MyTV comes in two flavors:
 
-- **Desktop version**: a program with a window, for Windows, macOS or Linux.
-- **Server version** for a Linux machine (x64 or arm64). MyTV runs in the background and can be started automatically.
+- **Desktop version**: a program with a window, for Windows, macOS or Linux. MyTV runs as an application and can be started at user login.
+- **Server version** for a Linux machine (x64 or arm64) where a display isn't used. MyTV runs in the background and can be started automatically.
 
 On Windows and Linux, each version is available as an installable package or as a portable application. On macOS the only choice is the installable package. The versions provide the same functionality, the difference is whether there is a window associated with the application when it is running
 
@@ -76,7 +76,7 @@ The following are the instructions for installing the various configurations:
 | Linux server | [`mytv-server_<version>_amd64.deb`](./docs/SETUP.md#linux-server-deb) | [`mytv-server-<version>-linux-x64.tar.gz`](./docs/SETUP.md#linux-server-tarball) |
 | Raspberry Pi (64-bit OS) | [`mytv-server_<version>_arm64.deb`](./docs/SETUP.md#linux-server-deb) | [`mytv-server-<version>-linux-arm64.tar.gz`](./docs/SETUP.md#linux-server-tarball) |
 
-The Windows and macOS desktop versions can start MyTV automatically when you log in. The Linux desktop versions run only when you start them. The Linux server versions start when the machine boots (the tarball once it is set up as a service).
+The Windows and macOS desktop versions can start MyTV automatically when you log in. The Linux desktop versions run only when you start them. The Linux server versions can be configured to start when the machine boots.
 
 ## Getting Started
 
