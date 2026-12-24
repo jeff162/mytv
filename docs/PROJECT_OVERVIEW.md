@@ -66,9 +66,12 @@ valid, including names created independently while devices are offline.
 A profile can be created on the server, on one device, or be used by several
 devices. It is therefore misleading to treat profiles as inherently "local"
 or "server" profiles. Those labels describe where copies happen to exist, not
-what the profile is. Device-origin metadata (`originKind`, `originDeviceId`,
-and `originDeviceName`) lets a chooser distinguish equal display names without
-changing the profile name.
+what the profile is. Each profile does record who it belongs to, the household
+or one device (`ownerKind`, `ownerDeviceId`, and `ownerDeviceName`). That lets a
+chooser distinguish equal display names without changing the profile name, and
+decides which device can take the profile local. It starts as the device that
+made the profile, or the household for one made in the web app, and the web app
+can change it.
 
 A **device** is an installed client with a stable `deviceId` and a friendly
 name. The server records a device against the profile it synchronizes, along

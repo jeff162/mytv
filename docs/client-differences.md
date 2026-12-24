@@ -43,9 +43,13 @@ Backup, and Replace and Delete All My Data for a profile on the server.
 - **Local to device.** The profile editor offers Sync with server or Local to device (a private
   profile), because only an installed app can keep a profile off the server
   ([backlog](backlog/profiles.md)). A profile only on the device cannot use the household source list.
-  The device that made a server profile can take it local the same way, which the web app cannot,
+  The device a server profile belongs to can take it local the same way, which the web app cannot,
   having no copy of its own to keep.
-- **Profile chooser.** Flutter adds the device name to a profile made on a device, to tell same-named
+- **Belongs to.** Only the web app's profile editor changes who a profile belongs to, the household or
+  a device that has synced it recently. Flutter shows the owner when Local to device is locked, and
+  tells the user when a profile no longer belongs to their device
+  ([architecture.md](architecture.md#local-first-sync-model)).
+- **Profile chooser.** Flutter adds the device name to a profile that belongs to a device, to tell same-named
   profiles apart, and marks a profile that is private or waiting to join the server.
 - **Delete profile (not yet the same).** Flutter's Delete removes a server profile from this device
   only; the web's removes it from the server. Deleting from a device waits on the server knowing which
@@ -53,7 +57,7 @@ Backup, and Replace and Delete All My Data for a profile on the server.
 - **A profile the server no longer has.** The web app returns to the profile chooser and says the
   profile isn't on the server anymore, dropping changes it queued offline for that profile, because it
   holds no copy of its own. Flutter keeps the profile on the device as private, with its data, unless
-  the device that made it took it local ([architecture.md](architecture.md#authentication--identity-model)).
+  the device it belongs to took it local ([architecture.md](architecture.md#authentication--identity-model)).
 
 ## Sharing
 

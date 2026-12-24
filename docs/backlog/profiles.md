@@ -20,9 +20,10 @@ profile stays private on the device. Visiting another household's server is a se
   sends. What sets it apart is that it lives on one device, so the labels say that. A household profile
   created while the server cannot be reached is not private but waiting to join, and joins by itself
   on the next sync that reaches the server; the chooser marks private and waiting profiles
-  ([architecture](../architecture.md#local-first-sync-model)). The device that made a server profile
-  can make it Local to device, which takes it off the server and the household's other devices; on
-  every other device the choice is locked. Its name and picture are synced like any other edit, so
+  ([architecture](../architecture.md#local-first-sync-model)). The device a server profile
+  belongs to can make it Local to device, which takes it off the server and the household's other
+  devices; on every other device the choice is locked. That is the device that made it, until the web
+  app's editor gives it to another device or the household. Its name and picture are synced like any other edit, so
   they can be changed offline. A device's copy kept after a reset stays a recovery state with its own banner.
 - **Private profiles take part in household sends.** Each is registered on the server by identity
   (name, picture and the device's name), so the household can send to it and it can send, and it

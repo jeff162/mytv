@@ -67,7 +67,7 @@ does not sync it, and the server refuses sync for a profile it does not have,
 so none of its data reaches the server, until Sync with server is chosen. Only its
 name, picture and the device's name are registered there, so household sends
 reach it; choosing Sync with server ends the registration and keeps its waiting sends. Either
-way, the same stable profile ID is on the server with device-origin metadata,
+way, the same stable profile ID is on the server, belonging to that device,
 with everything queued while it was on the
 device alone, all in one step. The web and other devices then see the profile
 and its data, never the profile without it. If the server cannot be reached,
@@ -76,22 +76,23 @@ with its data, and the user is told why. A profile deleted on the server while
 this device kept it becomes private, keeping its data, so it is not published
 again on its own, and is added back the same way, with its current shows,
 recommendations and friends. Its name may duplicate another profile name; the
-chooser disambiguates the device-created profile by client name without
+chooser disambiguates the device's profile by client name without
 treating the name as identity.
 
-### 3a. A device takes a profile it made local
+### 3a. A device takes a profile that belongs to it local
 
 **Setup:** A profile made on a Flutter device and synced with the household
 server, using the household source list, with a second device that has added
 it and holds an unsent change to it. A household send waits for it.
 
-**Action:** On the device that made it, edit the profile, choose **Local to
+**Action:** On the device it belongs to, edit the profile, choose **Local to
 device**, save and confirm. Then open the editor on the second device, and
 sync it.
 
-**Expected:** On the second device, and for a profile made in the web app,
-the choice is locked and the note says who the profile belongs to. The device
-that made it syncs first, then the server removes the profile's data and keeps
+**Expected:** On the second device, and for a profile that belongs to the
+household, the choice is locked and the note says who the profile belongs to
+and that the web app can give it to this device. The device it belongs to
+syncs first, then the server removes the profile's data and keeps
 only its name, picture and device name, so the waiting send stays and
 household sends keep working. The device keeps everything, with the household
 sources added to its own list, and the profile is now Device only. The web
@@ -101,6 +102,24 @@ sync, with its unsent change and without a message, and asks who is watching
 if it was the active profile. Choosing **Sync with server** on the first device
 later puts the profile back with all of its data. Offline, the choice cannot
 be changed.
+
+### 3b. The web app gives a profile to another device
+
+**Setup:** A profile that belongs to one Flutter device, with a second device
+that has added and synced it.
+
+**Action:** Close the app on the first device. In the web app, edit the
+profile, choose the second device under **Belongs to** and save. Open the app
+on the first device. Then repeat from the start, but take the profile local on
+the second device before opening the first.
+
+**Expected:** **Belongs to** lists the household and the devices that have
+synced the profile recently. The first device says once that the profile now
+belongs to the second device, keeps its copy, still syncs it, and shows Local
+to device locked. The second device can now choose it. In the repeat, the
+first device drops its copy, although it last knew the profile as its own, and
+says that the profile now belongs to another device, which made it Local to
+device. The second device keeps the profile.
 
 ### 4. Ordinary watched update on reachable Wi-Fi
 
