@@ -9,7 +9,7 @@ import '../theme/web_widgets.dart';
 /// Why the active profile has no copy on a server, which decides what the
 /// storage page asks the user to do.
 enum UnsyncedReason {
-  /// No household server is set up on this device.
+  /// No server is set up on this device.
   noServer,
 
   /// The profile is private, so it is kept on this device and not sent to
@@ -50,7 +50,7 @@ class StorageRiskPage extends StatelessWidget {
     final palette = MyTvPalette.of(context);
     final howToSync = switch (reason) {
       UnsyncedReason.noServer =>
-        'Set up a household server and connect this device to it in Local '
+        'Set up a server and connect this device to it in Local '
             'Configuration.',
       UnsyncedReason.privateProfile =>
         '$profileName is device-only, so its data is not on the server. To '
@@ -89,7 +89,7 @@ class StorageRiskPage extends StatelessWidget {
         ),
         UtilitySection(
           icon: Icons.sync,
-          title: 'Sync with the household server',
+          title: 'Sync with the server',
           description:
               'The profile can be managed from a laptop and '
               'the server acts as a backup.\n\n'

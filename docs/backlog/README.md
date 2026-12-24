@@ -28,7 +28,7 @@ Each of these has its own file because it carries a plan, a design or open quest
 
 | Project | Summary |
 | --- | --- |
-| [local-first-sync.md](local-first-sync.md) | Each installed device owns its database; the household server is an optional sync hub. Built, including the cursor design (whole joins and uploads, collisions held for the user to decide, the gap rule) and the Flutter client; splitting `main.dart` remains, and fewer requests per sync is deferred. |
+| [local-first-sync.md](local-first-sync.md) | Each installed device owns its database; the server is an optional sync hub. Built, including the cursor design (whole joins and uploads, collisions held for the user to decide, the gap rule) and the Flutter client; splitting `main.dart` remains, and fewer requests per sync is deferred. |
 | [tvmaze.md](tvmaze.md) | TVmaze as an early source for episodes TMDB does not list yet, and reconciling numbering between providers. |
 | [profiles.md](profiles.md) | The profile editor, private profiles (on the device, taking household sends), settling which server a device has reached before anything talks to it, and a device listing only its own profiles. Open: private profiles using the household source list (designed, to review), removing a profile from the server. |
 | [guest-connections.md](guest-connections.md) | Visiting another household's server from a native app: sends between guest and host, and the host's household sources while there. One home server per profile; not possible from the iPhone web build. |

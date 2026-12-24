@@ -4,7 +4,7 @@ HTTPS/PWA caching first looked like a brittle way to get reliable phone/tablet o
 on iOS where local CA trust, exact hostnames, Home Screen install state, and service-worker caching all
 have to line up. Served over HTTPS with one hostname, it works, and on iPhone the installed client is
 the Flutter app's web build ([ADR-020](../decisions.md), [flutter-web.md](flutter-web.md)). The strategic direction is to make each installed device own a local database. A
-household server can exist as a sync coordinator, backup target, profile directory, and optional browser
+server can exist as a sync coordinator, backup target, profile directory, and optional browser
 frontend, but it should not be required for the installed app to open or manage local state.
 
 **Remaining work**, detailed in the implementation sequence below:
@@ -15,7 +15,7 @@ frontend, but it should not be required for the installed app to open or manage 
 ## Intended product shape
 
 - A device can open and manage an already-synced library without a network connection.
-- The household server remains useful, but as an optional rendezvous point: profile/device registry, sync
+- The server remains useful, but as an optional rendezvous point: profile/device registry, sync
   operation store, local profile directory, backup target, and optional hosted browser UI.
 - Refresh-on-open is sufficient. Background refresh and push notifications are not required for this
   app's current behavior.
@@ -26,7 +26,7 @@ frontend, but it should not be required for the installed app to open or manage 
 - Household source sharing is part of sync, but joining a server is not automatic consent to merge a
   device's local sources into the shared household list. When the server has household sources enabled,
   each native device should explicitly opt in before it participates in the household source pool.
-- Local sharing/recommendations can be preserved by treating the household server's profile list as the
+- Local sharing/recommendations can be preserved by treating the server's profile list as the
   local directory of available users. Contacts can be bootstrapped from local profiles instead of
   requiring out-of-band invite bundles for people already in the house.
 
@@ -133,7 +133,7 @@ frontend, but it should not be required for the installed app to open or manage 
    to act on once connected), and what an
    accept creates reaches devices through the sync log like any other server change.
 
-The goal is not to make the household server disappear. It remains a good simple sync hub, especially for
+The goal is not to make the server disappear. It remains a good simple sync hub, especially for
 multiple independent household users who each have multiple devices. The important change is that the
 app should not need that server to be reachable in order to load and manage local state.
 

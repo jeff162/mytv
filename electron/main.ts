@@ -101,7 +101,7 @@ function getPreferredPort() {
 }
 
 // The tray icon (the Windows notification area, the macOS menu bar). The window is only a control
-// panel for the household server, so on Windows and macOS closing it hides it and the server keeps
+// panel for the server, so on Windows and macOS closing it hides it and the server keeps
 // running; the tray brings it back and is where MyTV is quit.
 // - `quitting` is what lets the window close for real: set by Quit, by the system logging off or
 //   shutting down, and by any other path through `before-quit`. Without it, a hidden window would

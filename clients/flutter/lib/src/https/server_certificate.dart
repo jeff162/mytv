@@ -7,7 +7,7 @@ import 'package:flutter/foundation.dart';
 
 import '../server/server_connection_service.dart';
 
-/// What `GET /api/https` (server/routes/https.ts) says about the household
+/// What `GET /api/https` (server/routes/https.ts) says about the
 /// server's HTTPS: its Caddy's certificate, and the web build's HTTPS address,
 /// which Settings shows as a QR code for setting up another device, with
 /// which MyTV the server is.
@@ -67,7 +67,7 @@ class ServerHttps {
   }
 }
 
-/// The root certificate of the Caddy serving the household server's HTTPS
+/// The root certificate of the Caddy serving the server's HTTPS
 /// address, which each device installs and trusts before it installs the web
 /// build from that address. The server reads it from Caddy (`GET /api/https`,
 /// server/routes/https.ts).

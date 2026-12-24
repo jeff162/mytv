@@ -23,7 +23,7 @@ import 'support/test_database.dart';
 
 const _profileId = 'jo';
 
-/// The household server, as far as a device's sync can see it.
+/// The server, as far as a device's sync can see it.
 class _FakeServer {
   int profileGeneration = 0;
   int householdSourcesGeneration = 0;

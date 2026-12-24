@@ -29,7 +29,7 @@ class ConfigPrecedenceService {
   /// Defaults are request-time fallbacks, not saved device configuration.
   Future<ClientAppConfig> resolveConfig() async {
     // 1. Start with no configured server address, except in the web build,
-    // which is served by its household server: the page's own address is
+    // which is served by its server: the page's own address is
     // that server, and saving it makes the build count as configured.
     var config = ClientAppConfig(
       serverBaseUrl: kIsWeb ? Uri.base.origin : '',

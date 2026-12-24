@@ -113,7 +113,7 @@ People on the same server can share recommendations directly and friends on diff
 - **One-Click Tracking**: Quickly mark episodes as watched.
 - **Show Search**: Start typing the name of a show to see a list of potential matches.
 - **Friend Recommendations**: Exchange recommendations.
-- **Desktop App**: Runs the household server with a small control window, without building from source.
+- **Desktop App**: Runs the server with a small control window, without building from source.
 - **Self-Hosted Database**: SQLite (`mytv.db`);
 - **The MyTV App**: Installs on iPhone, iPad, Android and computers from the server's HTTPS address, and works without a connection ([How Devices Use MyTV](#how-devices-use-mytv)).
 - **mDNS Discovery**: The server is found on the home network as `mytv.local`, and the web app is at `http://mytv.local:3000`.
@@ -147,7 +147,7 @@ MyTV is designed for **household-LAN deployment** and assumes physical-presence 
 
 1. Clone the repo.
 2. Run `npm install`, `npm run build:flutter-web` and `npm run dev`.
-3. See [Development Docs](./docs/DEVELOPMENT.md) for details, including running a household server from a checkout.
+3. See [Development Docs](./docs/DEVELOPMENT.md) for details, including running a server from a checkout.
 
 Before working on the code, read the [Project Overview](./docs/PROJECT_OVERVIEW.md). It describes the
 architecture, the sync design, what is implemented, and the reasoning behind the design, and it points to

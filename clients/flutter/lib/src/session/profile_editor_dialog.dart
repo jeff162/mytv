@@ -15,7 +15,7 @@ sealed class ProfileSyncSetting {
   const ProfileSyncSetting();
 }
 
-/// No household server is set up, so the profile can only be on this
+/// No server is set up, so the profile can only be on this
 /// device and there is no choice.
 class NoServerSync extends ProfileSyncSetting {
   const NoServerSync();
@@ -503,7 +503,7 @@ class _PrivateRow extends StatelessWidget {
     // Without a server there is nothing to choose, so only the note shows.
     if (sync is NoServerSync) {
       return Text(
-        'Kept on this device. Connect to a household server to sync it.',
+        'Kept on this device. Connect to a server to sync it.',
         style: noteStyle,
       );
     }

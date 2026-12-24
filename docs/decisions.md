@@ -9,11 +9,11 @@ settled question.
 
 **Status:** Accepted. Refined by ADR-020 and ADR-023.
 
-Flutter is the installed client on personal devices: its web build, installed from the household
+Flutter is the installed client on personal devices: its web build, installed from the
 server (ADR-020, ADR-023), and native builds for Android, Windows, Linux and, where it can be
 installed, iOS. It is the installed-app path because it can own local SQLite storage and run one
-local-first model in every install. On desktops the React web app, served by the household server,
-stays the client, and the Electron desktop app is the household server on Windows and Mac (ADR-023).
+local-first model in every install. On desktops the React web app, served by the server,
+stays the client, and the Electron desktop app is the server on Windows and Mac (ADR-023).
 
 ## ADR-002: Flutter ports core behavior from the web application
 
@@ -36,12 +36,12 @@ names can duplicate. Device-origin metadata is retained to disambiguate a
 chooser, not to establish a separate category of profile. Future profile merge
 or recovery must operate on IDs and links, never on name uniqueness.
 
-## ADR-004: A household server is optional but canonical for connected conflicts
+## ADR-004: A server is optional but canonical for connected conflicts
 
 **Status:** Accepted
 
 Flutter must work offline with local SQLite as its immediate runtime source of
-truth. When a profile is connected to a household server and concurrent changes
+truth. When a profile is connected to a server and concurrent changes
 cannot safely both apply, the server's canonical snapshot resolves the conflict.
 The client refreshes from it rather than replaying known-stale local operations.
 
@@ -109,7 +109,7 @@ sources brings it up to date while keeping the ones only it had.
 `MYTV_SERVER_NAME` is a human-friendly display label and `MDNS_NAME` is a
 network route. The server instance ID is the durable identity. A client may use
 Bonjour/mDNS discovery to repair a saved route only after verifying the instance
-ID, and must not silently move to another household server based on a familiar
+ID, and must not silently move to another server based on a familiar
 name or IP address.
 
 ## ADR-009: Opportunistic sync, not a permanent socket
@@ -137,7 +137,7 @@ end-to-end expectations.
 
 **Status:** Accepted, revisit for internet-facing deployment
 
-Any device that can reach the household server can create a profile on it and
+Any device that can reach the server can create a profile on it and
 sync. The network is the trust boundary (ADR-013).
 
 This replaces an optional shared password (`MYTV_DEVICE_JOIN_PASSWORD`) that a
@@ -350,7 +350,7 @@ show taken off the active list.
 A native app can be installed on an iPhone only through Apple's paid developer
 program, or by re-signing it from a Mac every week, which is too much to ask of
 a household. So on iPhone the installed client is Flutter's web build, served
-by the household server and added to the Home Screen from Safari. It is the
+by the server and added to the Home Screen from Safari. It is the
 same app as the native builds: it keeps its own SQLite database in the
 browser's storage, works with no connection, and syncs with the server the
 same way.
@@ -367,7 +367,7 @@ What is accepted with it:
 - **It draws its own screen.** Flutter renders to a canvas rather than using
   the browser's controls, so scrolling and text input feel less native than
   Safari's, and each screen is slow the first time it opens.
-- **It needs the household server's HTTPS address.** Browsers run the service
+- **It needs the server's HTTPS address.** Browsers run the service
   worker that lets an installed app open offline only on a secure page, so a
   household serves it over HTTPS (see `docs/SETUP.md`). It must
   be served from the same address as the server's `/api`, which sends no
@@ -431,17 +431,17 @@ server has to check anyway, and two copies of the rules have to match. Held
 changes are sent again on every sync for the same reason: the server's answer
 is what says a collision has gone.
 
-## ADR-023: Phones install the web build; desktops use the web app; a household server serves both
+## ADR-023: Phones install the web build; desktops use the web app; a server serves both
 
 **Status:** Accepted. Refines ADR-001 and ADR-020.
 
 - **Personal devices install Flutter's web build.** iPhones and Android phones add it to the Home
-  Screen from the household server's HTTPS address. For most people adding a web app from the browser
+  Screen from the server's HTTPS address. For most people adding a web app from the browser
   is easier than sideloading a native app, and on iPhone it is the only practical way (ADR-020). Native
   Flutter builds stay as an option where they can be installed (Android, Windows, Linux).
-- **Desktops use the React web app** in a browser, served by the household server. It is a long-lived
+- **Desktops use the React web app** in a browser, served by the server. It is a long-lived
   client, not only the behavioral reference.
-- **The household server is what a household installs.** Phones need one to install the web build
+- **The server is what a household installs.** Phones need one to install the web build
   from, and it is optionally their sync and backup partner. On Windows and Mac it is the Electron
   desktop app, which Linux desktops can use too. Linux servers and Raspberry Pis want a headless
   package instead (`docs/architecture.md` → "Headless Linux server packages"), because Electron needs

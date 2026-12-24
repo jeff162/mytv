@@ -29,7 +29,7 @@ export function packFlutterWeb() {
     path.join(webDir, "README.txt"),
     `MyTV Flutter web build ${version}
 
-The MyTV app that phones install, served by the MyTV household server on its own port.
+The MyTV app that phones install, served by the MyTV server on its own port.
 Unpack this archive into clients/flutter/build in the MyTV folder on the server, so that
 this file ends up at clients/flutter/build/web/README.txt. To keep it elsewhere, set
 MYTV_FLUTTER_WEB_DIR in the server's .env to the folder that should hold index.html and

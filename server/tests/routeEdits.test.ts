@@ -268,13 +268,14 @@ test("sync pull completes when only same-device operations remain", async () => 
     const ackResponse = await fetchAsProfile(`${baseUrl}/api/sync/devices/phone-1/cursor`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ cursor: pushBody.cursor }),
+      body: JSON.stringify({ cursor: pushBody.cursor, deviceName: "Jo's phone" }),
     });
     assert.equal(ackResponse.status, 200);
     const afterAckDevice = db
-      .prepare("SELECT lastPulledSequence FROM sync_devices WHERE deviceId = ?")
-      .get("phone-1") as { lastPulledSequence: number };
+      .prepare("SELECT lastPulledSequence, name FROM sync_devices WHERE deviceId = ?")
+      .get("phone-1") as { lastPulledSequence: number; name: string | null };
     assert.equal(afterAckDevice.lastPulledSequence, pushBody.cursor);
+    assert.equal(afterAckDevice.name, "Jo's phone");
   } finally {
     await new Promise<void>((resolve, reject) =>
       server.close((error) => (error ? reject(error) : resolve())),

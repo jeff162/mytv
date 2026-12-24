@@ -509,7 +509,7 @@ void main() {
           profiles: const [AppProfile(id: 'profile-1', name: 'Main')],
           deviceOnlyProfileIds: const {'profile-1'},
         ),
-        'Available for profiles on the household server.',
+        'Available for profiles on the server.',
       );
     });
 
@@ -519,7 +519,7 @@ void main() {
         _settingsHarness(
           profiles: const [AppProfile(id: 'profile-1', name: 'Main')],
         ),
-        'Needs a connection to the household server.',
+        'Needs a connection to the server.',
       );
     });
   });

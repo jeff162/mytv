@@ -2,7 +2,7 @@
 
 A household does not have to run an always-on server. It needs a laptop or other computer to set up
 its devices: it installs the Windows or Mac desktop package with Caddy for HTTPS, and each phone or
-tablet installs the Flutter web build from it. The laptop is still the household server, just one that
+tablet installs the Flutter web build from it. The laptop is still the server, just one that
 is often off. That fits the sync model as it is: installed apps work offline and sync when they can
 reach the server ([ADR-009](../decisions.md)).
 

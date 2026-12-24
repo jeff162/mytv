@@ -620,6 +620,15 @@ test("the web app gives a profile to a device that syncs it, which alone can tak
       ownerDeviceName: "iPhone",
     });
 
+    // The owner's new name comes with its sync; another device's does not count.
+    await post(baseUrl, "/api/sync/devices", "alice", { deviceId: "old-phone", name: "Old" });
+    await post(baseUrl, "/api/sync/devices", "alice", { deviceId: "new-phone", name: "Den" });
+    assert.deepEqual(owner(), {
+      ownerKind: "device",
+      ownerDeviceId: "new-phone",
+      ownerDeviceName: "Den",
+    });
+
     const takeLocal = (deviceId: string) =>
       post(baseUrl, "/api/sync/take-local", "alice", { deviceId });
     // The device it belonged to before cannot.

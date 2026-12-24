@@ -100,7 +100,7 @@ export function buildSystemdUnit(settings: SystemdUnitSettings): string {
   return [
     ...settings.comment.map((line) => `# ${line}`),
     "[Unit]",
-    "Description=MyTV household server",
+    "Description=MyTV server",
     // mDNS answers with the address the machine had when the server started (server/mdns.ts),
     // so started before the network is up it would give devices 127.0.0.1 until restarted.
     "Wants=network-online.target",

@@ -106,9 +106,9 @@ class SettingsTab extends StatelessWidget {
     );
     final offline = session.instanceId.isEmpty;
     final householdSourcesNote = deviceOnly
-        ? 'Available for profiles on the household server.'
+        ? 'Available for profiles on the server.'
         : offline && !data.holdsHouseholdList
-        ? 'Needs a connection to the household server.'
+        ? 'Needs a connection to the server.'
         : null;
 
     return ListView(

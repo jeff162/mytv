@@ -48,7 +48,7 @@ labels describe where copies currently live. Device-owned settings should stay l
 copy, while server settings should describe shared household behavior. Current examples: **Search
 for Matches When Adding Shows** and **Household Sources** are the profile's, the same on every device and
 in the web app, and **Local Configuration** owns device name/server connection/TMDB/debug controls.
-Future server settings should add a **Manage Devices** utility so the household server can show connected
+Future server settings should add a **Manage Devices** utility so the server can show connected
 devices, last-seen/sync information, and which profiles each device has joined.
 
 ### Move .env runtime controls into app-managed config surfaces
@@ -252,9 +252,9 @@ but failing" — but worth knowing if it surfaces. Cleanest fix would be a `cach
 
 ### Distributing through app stores
 
-Releases reach households only from GitHub and the household server. Publishing the Flutter app to the
+Releases reach households only from GitHub and the server. Publishing the Flutter app to the
 App Store or Google Play is a possible later path, wanted if installing from the server proves too hard
 for a household. It needs application IDs, signing certificates and store listings; a check that the
 PolyForm Noncommercial license and third-party notices allow that channel; privacy disclosures covering
-local storage, household-server traffic and TMDB; and a plan for updates, rollback, support and data
+local storage, server traffic and TMDB; and a plan for updates, rollback, support and data
 migration for builds that outlive the release they came from.

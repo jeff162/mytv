@@ -33,6 +33,7 @@ import { combineTitleCopies, listMergedCopies } from "../services/titleCopies";
 import { exchangeTitles, serverTitleHolder } from "../services/titleSync";
 import { listProfileTitles, profilePosterUrls, withoutTitleFields } from "../titles";
 import { cleanupCachedImage } from "../imageCache";
+import { renameProfileOwner } from "../services/profileOwner";
 import { takeProfileLocal } from "../services/profileTakeLocal";
 import { findInvalidTimestampField, isEpochMs } from "../timestamps";
 import { STALE_SOURCE_VERSION } from "../../src/lib/sourceVersions";
@@ -146,7 +147,7 @@ profileRoute.patch("/api/sync/devices/:deviceId/cursor", (req, res) => {
   const cursor = parseNonNegativeInt(req.body?.cursor, -1);
   if (cursor < 0) return res.status(400).json({ error: "cursor must be a non-negative number." });
 
-  ensureDevice(log.id, deviceId, null);
+  ensureDevice(log.id, deviceId, asString(req.body?.deviceName));
   db.prepare(
     `
     UPDATE sync_devices
@@ -794,6 +795,7 @@ function ensureDevice(profileId: string, deviceId: string, name: string | null) 
       updatedAt = excluded.updatedAt
   `,
   ).run(deviceId, profileId, name, now, now, now);
+  if (name) renameProfileOwner(deviceId, name);
 }
 
 function getDevice(profileId: string, deviceId: string): SyncDeviceRow | null {

@@ -53,7 +53,7 @@ class ServerDiscoveryService {
   final MDnsClient? client;
 
   /// Browsers cannot send multicast DNS queries. The web build does not need
-  /// them: it is served by the household server, so it already knows it.
+  /// them: it is served by the server, so it already knows it.
   static bool get supported => !kIsWeb;
 
   Future<List<DiscoveredServer>> discover({

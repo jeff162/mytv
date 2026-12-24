@@ -4,7 +4,7 @@
  */
 
 // `npm run pack:server` (through scripts/pack.js, which reads the options and checks the Flutter
-// web build first): builds the headless Linux packages of the household server, a tarball and a
+// web build first): builds the headless Linux packages of the server, a tarball and a
 // `.deb`, for x64 and arm64 (docs/architecture.md → "Headless Linux server packages").
 //
 //   npm run pack:server                          # both architectures
@@ -141,7 +141,7 @@ function requiredGlibc(files) {
 }
 
 function readme(arch, glibc) {
-  return `MyTV household server ${pkg.version} for Linux (${arch})
+  return `MyTV server ${pkg.version} for Linux (${arch})
 
 Needs 64-bit Linux with glibc ${glibc} or later, which \`ldd --version\` shows.
 
@@ -206,12 +206,12 @@ function buildDeb(stageDir, outDir, arch, glibc) {
       `Maintainer: ${pkg.build.linux.maintainer}`,
       `Installed-Size: ${installedKb}`,
       `Depends: libc6 (>= ${glibc}), libstdc++6, libgcc-s1, passwd`,
-      // The desktop package, which also runs a household server and links /usr/bin/mytv.
+      // The desktop package, which also runs a server and links /usr/bin/mytv.
       "Conflicts: mytv",
       "Section: video",
       "Priority: optional",
-      "Description: MyTV household server",
-      " The MyTV household server for a headless machine such as a Raspberry Pi: the",
+      "Description: MyTV server",
+      " The MyTV server for a headless machine such as a Raspberry Pi: the",
       " web app, the app phones install, and Caddy for its HTTPS address. It runs as",
       " the mytv service, with its data in /var/lib/mytv and its settings in",
       " /etc/mytv/mytv.env.",

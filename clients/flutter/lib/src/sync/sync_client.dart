@@ -17,6 +17,7 @@ class SyncClient {
   SyncClient({
     required this._server,
     required this.deviceId,
+    required this.deviceName,
     required this.profileIdProvider,
     this.household = false,
   });
@@ -27,6 +28,7 @@ class SyncClient {
     required String baseUrl,
     required http.Client httpClient,
     required String deviceId,
+    String deviceName = '',
     required Future<String?> Function() profileIdProvider,
     bool household = false,
   }) : this(
@@ -34,12 +36,18 @@ class SyncClient {
          // ignore: invalid_use_of_visible_for_testing_member
          server: ServerClient.forTesting(baseUrl, httpClient),
          deviceId: deviceId,
+         deviceName: deviceName,
          profileIdProvider: profileIdProvider,
          household: household,
        );
 
   final ServerClient _server;
   final String deviceId;
+
+  /// The name the user gave this device, or empty. It goes with every request
+  /// that records the device on the server, so the web app can list it by name
+  /// and a rename arrives with the next sync.
+  final String deviceName;
   final Future<String?> Function() profileIdProvider;
 
   /// Whether the sync requests ([registerDevice], [updateCursor],
@@ -147,7 +155,7 @@ class SyncClient {
     final response = await _httpClient.patch(
       _syncUri('/api/sync/devices/$deviceId/cursor'),
       headers: await _headers(),
-      body: jsonEncode({'cursor': cursor}),
+      body: jsonEncode({'cursor': cursor, 'deviceName': deviceName}),
     );
     _expectSuccess(response);
   }
@@ -175,14 +183,13 @@ class SyncClient {
   Future<AddProfileResponse> addProfile({
     required Map<String, Object?> profile,
     required List<SyncOperation> operations,
-    String? deviceName,
   }) async {
     final response = await _httpClient.post(
       _uri('/api/sync/profiles'),
       headers: await _headers(),
       body: jsonEncode({
         'deviceId': deviceId,
-        'deviceName': ?deviceName,
+        'deviceName': deviceName,
         'profile': profile,
         'operations': operations
             .map((operation) => operation.toJson())
@@ -245,7 +252,6 @@ class SyncClient {
   Future<SyncPushResponse> pushOperations({
     required List<SyncOperation> operations,
     required int cursor,
-    String? deviceName,
     int? profileGeneration,
     int? householdSourcesGeneration,
   }) async {

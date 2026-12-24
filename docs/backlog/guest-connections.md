@@ -1,13 +1,13 @@
 # Guest Connections
 
-Connecting to someone else's household server for a visit: both sides know it is a guest, the host does
+Connecting to someone else's server for a visit: both sides know it is a guest, the host does
 not offer you its profiles, you do not sync your profile to it, and your home server stays your server.
 Not scheduled.
 
 ## Depends on a native app
 
 A guest connection means talking to a server other than your home one, which only a native build can
-do. The iPhone client is the Flutter web build, installed from the household server's page, and a web
+do. The iPhone client is the Flutter web build, installed from the server's page, and a web
 build can only talk to the server it was served from. Friend share codes, which work offline between
 any two devices, remain the way to exchange shows there.
 
@@ -57,7 +57,7 @@ discovery found. It asks whether to join this household or visit it as a guest.
 
 ## Questions to settle
 
-- **Whether the host approves a guest.** The household server has no logins (ADR-011), and anyone on
+- **Whether the host approves a guest.** The server has no logins (ADR-011), and anyone on
   its network can call its endpoints, so approval cannot keep anyone out; it can only prevent mistakes.
   The mistake worth preventing is a visitor appearing in the household's recipient lists unannounced,
   so the host could be asked ("Sid's phone wants to visit") by an existing profile. Members joining

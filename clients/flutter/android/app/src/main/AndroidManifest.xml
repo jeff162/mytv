@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Auto Backup stays on, since without a household server it is the
+    <!-- Auto Backup stays on, since without a server it is the
          only automatic copy of the data. The rules leave out only the
          encrypted TMDB key, which a restore could not read (see
          res/xml/backup_rules.xml). -->

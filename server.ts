@@ -3,7 +3,7 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 // --- Core System Model ---
-// One household server: a local SQLite database (`mytv.db`) holding every
+// One server: a local SQLite database (`mytv.db`) holding every
 // profile under the single `local` account. There is no login; clients pick
 // a profile and send its id in the `x-profile-id` header (see
 // `server/auth.ts`). The trust boundary is the household network.

@@ -17,7 +17,7 @@ import '../theme/mytv_theme.dart';
 import 'sent_record.dart';
 import 'share_bundle.dart';
 
-/// A profile on the household server that can receive shows directly.
+/// A profile on the server that can receive shows directly.
 class ShareRecipient {
   const ShareRecipient({required this.id, required this.label});
 
@@ -91,7 +91,7 @@ class ShareSheetError implements Exception {
 ///   repeat. Copying or sharing the message calls [onRecordSent] once per
 ///   code with the friends tagged, because a code can be made and dropped
 ///   with Back, and one never copied went nowhere.
-/// - Household sends the shows to other profiles on the household server.
+/// - Household sends the shows to other profiles on the server.
 ///   Choosing the tab calls [recheckHousehold], which tries the server and
 ///   gives the current [HouseholdShareState]. When sending is not possible
 ///   the tab says why in place of its choices, with Retry where trying again

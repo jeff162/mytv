@@ -18,7 +18,7 @@ set -e
 if [ "$1" = configure ]; then
   if ! getent passwd mytv >/dev/null; then
     useradd --system --user-group --home-dir /var/lib/mytv --no-create-home \
-      --shell /usr/sbin/nologin --comment "MyTV household server" mytv
+      --shell /usr/sbin/nologin --comment "MyTV server" mytv
   fi
   if [ ! -d /var/lib/mytv ]; then
     install -d -o mytv -g mytv -m 0750 /var/lib/mytv

@@ -113,7 +113,7 @@ String householdActionError(
 }
 
 /// One household send waiting for this profile: shows another profile on
-/// the household server sent with its Share sheet.
+/// the server sent with its Share sheet.
 @immutable
 class HouseholdInboxItem {
   const HouseholdInboxItem({
@@ -214,7 +214,7 @@ class HouseholdInboxUnreachable implements Exception {
   final Object cause;
 
   @override
-  String toString() => 'Household server unreachable: $cause';
+  String toString() => 'Server unreachable: $cause';
 }
 
 /// The household inbox, which lives on the server: accepting and declining

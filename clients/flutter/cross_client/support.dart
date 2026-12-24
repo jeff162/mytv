@@ -331,6 +331,15 @@ class WebClient {
     return (profile as Map)['id'] as String;
   }
 
+  /// The names of the devices a profile can be given to, as the profile
+  /// editor's Belongs to choice asks for them.
+  Future<List<String?>> deviceNames(String profileId) async => [
+    for (final device
+        in (await _send('GET', '/api/profiles/$profileId/devices') as List)
+            .cast<Map<String, Object?>>())
+      device['name'] as String?,
+  ];
+
   /// The profile picker's lists: the household's profiles, and the private
   /// profiles registered from devices.
   Future<({List<String> household, List<String> private})> profileIds() async {

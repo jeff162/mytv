@@ -20,7 +20,7 @@ enum ExportChoice {
   /// This profile's shows only, built on this device.
   showsOnly,
 
-  /// Every profile on the household server, downloaded from it.
+  /// Every profile on the server, downloaded from it.
   full,
 
   /// A share code of every show, for friends.
@@ -87,7 +87,7 @@ class ManageDataPage extends StatelessWidget {
           icon: Icons.storage_outlined,
           title: 'Import & Export',
           description:
-              "Save this profile to a file, or merge a backup into it. A Full Server Backup of every profile is available while connected to the household server.",
+              "Save this profile to a file, or merge a backup into it. A Full Server Backup of every profile is available while connected to the server.",
           children: [
             Builder(
               builder: (anchor) => WideButton(
@@ -138,7 +138,7 @@ class ManageDataPage extends StatelessWidget {
             ],
             const SizedBox(height: 24),
             Text(
-              'Clear everything MyTV keeps on this device, including changes not yet synced. The household server is not affected.',
+              'Clear everything MyTV keeps on this device, including changes not yet synced. The server is not affected.',
               style: _descriptionStyle(context),
             ),
             // The installed web app cannot remove itself; the device does.
@@ -297,8 +297,8 @@ class _ExportOptionsDialogState extends State<_ExportOptionsDialog> {
         ExportChoice.full,
         'Full Server Backup',
         widget.serverConnected
-            ? 'Every profile on the household server.'
-            : 'Every profile on the household server. Needs a connection to the server.',
+            ? 'Every profile on the server.'
+            : 'Every profile on the server. Needs a connection to it.',
       ),
       (
         ExportChoice.recommendations,

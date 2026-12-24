@@ -4,11 +4,11 @@
 import 'package:flutter/foundation.dart';
 
 import '../config/client_config.dart';
-import '../device/device_identity_service.dart';
 import '../local/local_database.dart';
 import '../scheduler/scheduler_service.dart';
 import '../security/secure_settings_service.dart';
 import '../server/server_connection_service.dart';
+import '../session/session_bootstrap.dart';
 import '../shows/poster_image.dart';
 
 class DeviceSettingsService {
@@ -40,7 +40,7 @@ class DeviceSettingsService {
       ),
     );
     await secureSettings.writeTmdbApiKey(tmdbApiKey);
-    await DeviceIdentityService(database: database).setDeviceName(deviceName);
+    await SessionBootstrapService.saveDeviceName(database, deviceName);
     await database.setSetting(
       key: 'tmdb.watchRegion',
       value: tmdbWatchRegion.isEmpty ? 'US' : tmdbWatchRegion,

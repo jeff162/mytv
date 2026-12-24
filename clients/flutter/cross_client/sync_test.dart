@@ -7,6 +7,7 @@
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:mytv_flutter/src/device/device_identity_service.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
 import 'package:mytv_flutter/src/shows/show_status.dart';
 import 'package:mytv_flutter/src/shows/title_identity.dart';
@@ -79,6 +80,18 @@ void main() {
     });
 
     // Scenario 2 in docs/sync-scenarios.md: all of it from the snapshot.
+    test('the web lists a device by its name, with nothing to send', () async {
+      final identity = DeviceIdentityService(database: database());
+      await identity.setDeviceName('Kitchen tablet');
+      final profileId = await web.createProfile('Named device');
+      final device = await Device.joined(database(), profileId);
+      expect(await web.deviceNames(profileId), ['Kitchen tablet']);
+
+      await identity.setDeviceName('Den tablet');
+      await device.sync();
+      expect(await web.deviceNames(profileId), ['Den tablet']);
+    });
+
     test('a device joining a profile gets what the web added', () async {
       final friendId = await web.createProfile('Joining friend');
       final profileId = await web.createProfile('Joining');

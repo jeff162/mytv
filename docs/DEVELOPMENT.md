@@ -140,7 +140,7 @@ compiled into Caddy; fetching refuses a version without them.
 
 ## Building the Linux Server Packages
 
-The headless household server for Linux and a Raspberry Pi, with no Electron
+The headless server for Linux and a Raspberry Pi, with no Electron
 ([architecture.md](architecture.md#headless-linux-server-packages)), as a tarball and a `.deb`:
 
 ```bash
@@ -170,9 +170,9 @@ To test the production web build locally without Electron:
 1. `npm run build`
 2. `npm start`
 
-## Running a Household Server From a Checkout
+## Running a Server From a Checkout
 
-The release packages are the usual way to run a household server. A checkout can run one too, built
+The release packages are the usual way to run a server. A checkout can run one too, built
 as in [Testing Production Build](#testing-production-build). Ensure the process has write permissions
 for `mytv.db` and the `cache/` folder.
 
@@ -253,7 +253,7 @@ Use the normal Flutter device selector for another supported target. The
 Flutter `.env` file is optional and is only a development fallback. Deployed
 clients use stored Local Configuration instead.
 
-For a household-server test, start the server in a separate terminal with
+For a server test, start the server in a separate terminal with
 `npm run dev`, then use the Flutter welcome flow to discover or enter the
 server and select a profile.
 

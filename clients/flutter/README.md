@@ -61,5 +61,5 @@ compatible host.
 
 The web build is made from the repository root with
 `npm run build:flutter-web`. See [docs/DEVELOPMENT.md](../../docs/DEVELOPMENT.md) for
-prerequisites, the web build, connecting to a local household server,
+prerequisites, the web build, connecting to a local server,
 verification commands, and how to reset local data.

@@ -14,7 +14,7 @@ import '../generated/shared_messages.dart';
 import '../local/local_database.dart';
 import '../session/session_models.dart';
 
-/// The owner of the connection to the household server: where it is, which
+/// The owner of the connection to the server: where it is, which
 /// server this device knows, and whether the server at the address is that
 /// one. A request can be made only with a [ServerClient], and only this
 /// service makes one: [settledClient] for the server this device knows,

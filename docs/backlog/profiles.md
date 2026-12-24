@@ -1,7 +1,7 @@
 # Profiles: Editor and Private Profiles
 
 How a profile looks, whether it syncs, and how a device settles which server it is talking to. The
-use case behind most of it: someone who wants to run on their own device. There is a household server,
+use case behind most of it: someone who wants to run on their own device. There is a server,
 because that is where updates come from and how shows are shared with people in the house, but their
 profile stays private on the device. Visiting another household's server is a separate project,
 [guest-connections.md](guest-connections.md).
@@ -83,7 +83,7 @@ The design:
 - **Joining only a list in use.** A private profile can turn on Household Sources only while another
   profile uses the list. Starting the list would copy the joiner's own list into it, and a private
   profile's list is not on the server; sending it for that is a path of its own for a rare case. When
-  nobody uses the list, the Settings note says it needs a profile on the household server to start it.
+  nobody uses the list, the Settings note says it needs a profile on the server to start it.
   A profile waiting to join the server gets the choice once it has joined.
 - **Order on the device, as for a server profile.** A private profile's sync registers first and then
   runs the household log while the profile uses the list. On a leave, queued household changes are sent

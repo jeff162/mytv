@@ -15,7 +15,8 @@
 //     which comes back with a new id.
 //   - Only a device the server has a record of for the profile can be given
 //     it (`sync_devices`), so the device holds a copy to keep when it takes
-//     the profile local. Its name is the one that record has.
+//     the profile local. Its name is the one that record has, and follows
+//     the device's name from then on (`renameProfileOwner`).
 //   - Nothing is sent to the devices. Each reads the owner from the profile
 //     list the next time it loads it, and the device the profile no longer
 //     belongs to says so then (`SessionBootstrapService` in Flutter). Until
@@ -49,6 +50,20 @@ export function profileDevices(profileId: string): ProfileDevice[] {
     `,
     )
     .all(profileId) as ProfileDevice[];
+}
+
+/**
+ * Keeps the owner name on [deviceId]'s profiles the one it last synced with,
+ * so a renamed device goes by its new name everywhere. Profiles of an earlier
+ * install have another id and keep their name, which is how the app
+ * recognizes them (`profileOwner` in Flutter).
+ */
+export function renameProfileOwner(deviceId: string, name: string): void {
+  db.prepare(
+    `UPDATE profiles SET ownerDeviceName = @name
+     WHERE ownerKind = 'device' AND ownerDeviceId = @deviceId
+       AND ownerDeviceName IS NOT @name`,
+  ).run({ deviceId, name: name.trim() });
 }
 
 export type SetOwnerResult =

@@ -631,6 +631,34 @@ class SessionBootstrapService {
     ];
   }
 
+  /// Saves the name the user gave this device, on the device and on the
+  /// profiles stored here that belong to it. A device-only profile has no
+  /// server to correct its owner's name, and its registration sends the one
+  /// stored here; the server renames its own when this device next syncs.
+  static Future<void> saveDeviceName(LocalDatabase database, String name) =>
+      database.transaction(() async {
+        final identity = DeviceIdentityService(database: database);
+        await identity.setDeviceName(name);
+        final deviceId = await identity.getOrCreateDeviceId();
+        final deviceName = await identity.getDeviceName();
+        AppProfile renamed(AppProfile profile) =>
+            profile.ownerKind == 'device' && profile.ownerDeviceId == deviceId
+            ? profile.copyWith(ownerDeviceName: deviceName)
+            : profile;
+        for (final (key, parse) in [
+          (_localProfilesKey, _parseLocalProfiles),
+          (_serverProfilesKey, _parseProfiles),
+        ]) {
+          final stored = await database.getSetting(key);
+          if (stored == null) continue;
+          await _storeProfiles(
+            database,
+            key,
+            parse(stored).map(renamed).toList(),
+          );
+        }
+      });
+
   /// Sets whether a device-only profile is private. Returns the profile as
   /// saved, or null when it is not on this device alone.
   static Future<AppProfile?> setProfilePrivate(

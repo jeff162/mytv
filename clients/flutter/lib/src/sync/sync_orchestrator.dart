@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+import '../device/device_identity_service.dart';
 import '../local/local_database.dart';
 import '../local/title_freshness.dart';
 import '../server/server_connection_service.dart';
@@ -154,7 +155,7 @@ class SyncOrchestrator {
     if (config.serverBaseUrl.trim().isEmpty) return;
     final serverName =
         await database.getSetting(ServerConnectionService.serverNameKey) ??
-        'the household server';
+        'the server';
     for (final profile in waiting) {
       try {
         await addProfileToServer(profile);
@@ -811,6 +812,9 @@ class SyncOrchestrator {
     return SyncClient(
       server: server,
       deviceId: deviceId,
+      deviceName: await DeviceIdentityService(
+        database: database,
+      ).getDeviceName(),
       profileIdProvider: profileId == null
           ? profileIdProvider
           : () async => profileId,

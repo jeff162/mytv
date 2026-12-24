@@ -672,6 +672,35 @@ void main() {
       expect(session.deviceOnlyProfileIds, {profile.id});
     });
 
+    test('renaming the device renames the owner of its own profiles', () async {
+      await SessionBootstrapService.saveDeviceName(database, 'Kitchen tablet');
+      final service = SessionBootstrapService(database: database);
+      final own = await service.createLocalProfile(name: 'Jamie');
+      // From an earlier install of the same tablet, under another id.
+      await database.setSetting(
+        key: 'session.serverProfilesJson',
+        value: jsonEncode([
+          {
+            'id': 'earlier',
+            'name': 'Pat',
+            'ownerKind': 'device',
+            'ownerDeviceId': 'earlier-install',
+            'ownerDeviceName': 'Kitchen tablet',
+          },
+        ]),
+      );
+
+      await SessionBootstrapService.saveDeviceName(database, ' Den tablet ');
+
+      Future<String?> ownerName(String id) async =>
+          (await SessionBootstrapService.storedProfile(
+            database,
+            id,
+          ))?.ownerDeviceName;
+      expect(await ownerName(own.id), 'Den tablet');
+      expect(await ownerName('earlier'), 'Kitchen tablet');
+    });
+
     test('server profile creation uses cached resolved address', () async {
       await database.saveClientConfig(
         const ClientAppConfig(

@@ -3,7 +3,7 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-// The household server's API: everything but the web app's own files. One
+// The server's API: everything but the web app's own files. One
 // builder, so every place that serves it serves the same thing: the server's
 // own port, the Flutter web build's port (server/flutterWeb.ts) and the
 // cross-client sync test (scripts/crossClientTest.ts), which checks the

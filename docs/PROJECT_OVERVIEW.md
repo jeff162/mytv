@@ -28,20 +28,20 @@ track episode progress, identify new releases, and share recommendations.
 TMDB supplies show metadata, posters, air dates, and provider information.
 
 The original product is a React web application served by a Node/Express
-household server. It now has three clients that follow one set of show rules
+server. It now has three clients that follow one set of show rules
 (ADR-023):
 
 - **Phones** (iPhone and Android) install the Flutter app's web build from the
-  household server and add it to the Home Screen. Adding a web app from the
+  server and add it to the Home Screen. Adding a web app from the
   browser is easier than sideloading, and on iPhone it is the only practical
   way (ADR-020).
-- **Desktops** use the React web app in a browser, served by the household
+- **Desktops** use the React web app in a browser, served by the
   server.
 - **Native Flutter builds** stay an option where they can be installed
   (Android, Windows, Linux).
 
 The Flutter app must be useful without a server: it owns a local SQLite
-database, continues to work offline, and queues changes until a household
+database, continues to work offline, and queues changes until a
 server is available. A household still needs a server to install the phone app
 from, and it is optionally the devices' sync and backup partner. On Windows and
 Mac the server is the Electron desktop app; Linux servers and Raspberry Pis are
@@ -81,7 +81,7 @@ settings direction includes a Manage Devices view for this information.
 On first use, a native installation can:
 
 - create a profile and operate without any server; or
-- discover or enter a household server, then select an existing profile.
+- discover or enter a server, then select an existing profile.
 
 The Flutter app stores its selected profile and resumes it on later launches;
 the profile chooser is the normal place to switch profiles or create another
@@ -119,7 +119,7 @@ enrollment step, and the network is the trust boundary (ADR-011, ADR-013).
 ### TMDB configuration
 
 The native app needs its own TMDB access so it can search and refresh metadata
-while disconnected from the household server. A local TMDB key is stored on the
+while disconnected from the server. A local TMDB key is stored on the
 device, using secure storage where appropriate. A server can opt in to
 supplying its key to a newly connected client with
 `PROVIDE_TMDB_KEY_TO_CLIENTS=true`; an existing client key is never overwritten
@@ -133,7 +133,7 @@ per-request use of the server key.
 - **Server:** Node.js, Express, TypeScript, SQLite through `better-sqlite3`.
 - **Web client:** React 19, Vite, Tailwind CSS, Motion, and Lucide icons.
 - **Desktop app:** Electron packages the server, the web app and the Flutter
-  web build as the household server for Windows and Mac (ADR-023).
+  web build as the server for Windows and Mac (ADR-023).
 - **Data:** `mytv.db` is the server's SQLite database; posters are cached
   locally.
 - **Network discovery:** `server/mdns.ts` publishes the household service and
@@ -334,7 +334,7 @@ happens to exist today.
 
 The project considered separate local, device, and remote profile categories.
 That framing created more problems than it solved: a person may begin on one
-device, later join a household server, then use the same profile on a second
+device, later join a server, then use the same profile on a second
 device or in the web app. The settled model is one pool of profiles identified
 by stable IDs. A profile name can be duplicated and location is simply a fact
 about which copies are currently present.
@@ -355,7 +355,7 @@ other, so other profiles' changes to it arrive by pulling (ADR-007).
 ### Discovery must be convenient without being ambiguous
 
 An IP address is a route, not durable server identity. mDNS/DNS-SD discovery
-should make a household server easy to find, while a manually entered address
+should make a server easy to find, while a manually entered address
 must remain available for networks where discovery is unavailable. The friendly
 server name is for people; the stable server instance ID is for correctness.
 
@@ -400,7 +400,7 @@ weaken the correctness rule.
 User actions should feel immediate because SQLite updates locally before any
 network request. Sync follows soon afterward, rather than holding a permanent
 connection open. The short first watched-action debounce exists so ordinary
-single episode updates reach a reachable household server promptly; additional
+single episode updates reach a reachable server promptly; additional
 nearby actions can be batched. A fixed retry gap spaces out failed attempts
 while offline, while a manual sync stays available when the user wants an explicit
 attempt.

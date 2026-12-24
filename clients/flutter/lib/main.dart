@@ -2608,9 +2608,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   /// The server's name for messages. Offline the session has none, so this
   /// says what it is.
   String _serverLabel(SessionBootstrapResult session) =>
-      session.instanceId.isNotEmpty
-      ? session.serverName
-      : 'the household server';
+      session.instanceId.isNotEmpty ? session.serverName : 'the server';
 
   Future<void> _showAddProfileDialog(SessionBootstrapResult session) async {
     if (!mounted) return;
@@ -2750,9 +2748,10 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _saveDeviceName() async {
-    await DeviceIdentityService(
-      database: LocalDatabase.instance,
-    ).setDeviceName(_deviceNameController.text);
+    await SessionBootstrapService.saveDeviceName(
+      LocalDatabase.instance,
+      _deviceNameController.text,
+    );
   }
 
   Future<void> _showProfileChooser(SessionBootstrapResult session) async {
@@ -3544,7 +3543,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       'share with household profiles',
     );
     final String? message = !hasServer
-        ? 'Connect to a household server to share with household profiles.'
+        ? 'Connect to a server to share with household profiles.'
         : session.instanceId.isEmpty
         ? offlineMessage
         : session.waitingToJoinProfileIds.contains(session.activeProfileId)
@@ -4021,7 +4020,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     suspendedAt: null,
   );
 
-  /// Runs [action] with a client for the household server.
+  /// Runs [action] with a client for the server.
   Future<T> _withSyncClient<T>(
     Future<T> Function(SyncClient client) action,
   ) async => action(await _buildSyncClient());
@@ -4033,6 +4032,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     return SyncClient(
       server: await _serverConnectionService.settledClient(),
       deviceId: deviceId,
+      deviceName: await _deviceIdentityService.getDeviceName(),
       profileIdProvider: _getStoredActiveProfileId,
     );
   }

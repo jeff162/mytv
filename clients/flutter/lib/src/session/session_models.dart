@@ -91,6 +91,7 @@ class AppProfile {
     String? name,
     String? initials,
     String? color,
+    String? ownerDeviceName,
     bool? private,
     bool? useHouseholdSources,
     int? Function()? householdJoinedAt,
@@ -103,7 +104,7 @@ class AppProfile {
       color: color ?? this.color,
       ownerKind: ownerKind,
       ownerDeviceId: ownerDeviceId,
-      ownerDeviceName: ownerDeviceName,
+      ownerDeviceName: ownerDeviceName ?? this.ownerDeviceName,
       private: private ?? this.private,
       useHouseholdSources: useHouseholdSources ?? this.useHouseholdSources,
       householdJoinedAt: householdJoinedAt != null

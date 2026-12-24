@@ -21,8 +21,10 @@ export function profileOwnerValue(profile: Profile): string {
 
 // Who the profile belongs to (server/services/profileOwner.ts), which the
 // editor saves with the rest. The devices offered are those that have synced
-// the profile recently, as only one holding a copy can be given it. Changing
-// it needs the server, so offline the choice stays as it is.
+// the profile recently, as only one holding a copy can be given it. One with
+// no name can't be told apart (an app from before devices sent their name), so
+// it is left out unless the profile already belongs to it. Changing the owner
+// needs the server, so offline the choice stays as it is.
 export default function ProfileOwnerField({
   profile,
   value,
@@ -40,12 +42,16 @@ export default function ProfileOwnerField({
     let current = true;
     api
       .getProfileDevices(profile.id)
-      .then((list) => current && setDevices(list))
+      .then(
+        (list) =>
+          current &&
+          setDevices(list.filter((d) => d.name?.trim() || d.deviceId === profile.ownerDeviceId)),
+      )
       .catch(() => current && setDevices(null));
     return () => {
       current = false;
     };
-  }, [profile.id, check.reachable]);
+  }, [profile.id, profile.ownerDeviceId, check.reachable]);
 
   const named = (device: ProfileDevice) => device.name?.trim() || "Unnamed device";
   const nameCounts = new Map<string, number>();

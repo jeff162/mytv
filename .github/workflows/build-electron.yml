@@ -72,7 +72,7 @@ jobs:
           draft: true
           body_path: release-notes.md
 
-  # The headless Linux household server (docs/architecture.md → "Headless Linux server packages"):
+  # The headless Linux server (docs/architecture.md → "Headless Linux server packages"):
   # a .deb and a tarball for x64 and for arm64, both built on one runner, since Node and Caddy are
   # fetched for the target and better-sqlite3's npm package carries every platform's binary.
   server-packages:

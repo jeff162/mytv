@@ -62,7 +62,7 @@ async function startServer() {
   if (process.env.AUTHORIZATION_REQUIRED === "true") {
     throw new Error(
       "AUTHORIZATION_REQUIRED=true is no longer supported: the Firebase-authenticated " +
-        "mode was removed. MyTV now runs only as a household server with no login. " +
+        "mode was removed. MyTV now runs only as a server with no login. " +
         "Remove AUTHORIZATION_REQUIRED from your environment to start.",
     );
   }

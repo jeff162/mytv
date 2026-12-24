@@ -25,7 +25,7 @@ Flutter deliberately differs from the web app, see
 
 ### 1. New standalone device creates a profile
 
-**Setup:** Start Flutter with no local database and no reachable household
+**Setup:** Start Flutter with no local database and no reachable
 server.
 
 **Action:** Name the device, create a profile, add a show, and restart Flutter.
@@ -53,7 +53,7 @@ discovered IP address.
 ### 3. Device-created profile becomes server-visible
 
 **Setup:** Create two profiles and data while Flutter cannot reach the
-household server: one with **Sync with server**, one with **Local to device**.
+server: one with **Sync with server**, one with **Local to device**.
 
 **Action:** Let the server answer (any sync: a change, a tab switch, the app
 coming back). Then edit the private profile, choose **Sync with server** and
@@ -81,7 +81,7 @@ treating the name as identity.
 
 ### 3a. A device takes a profile that belongs to it local
 
-**Setup:** A profile made on a Flutter device and synced with the household
+**Setup:** A profile made on a Flutter device and synced with the
 server, using the household source list, with a second device that has added
 it and holds an unsent change to it. A household send waits for it.
 
@@ -113,8 +113,8 @@ profile, choose the second device under **Belongs to** and save. Open the app
 on the first device. Then repeat from the start, but take the profile local on
 the second device before opening the first.
 
-**Expected:** **Belongs to** lists the household and the devices that have
-synced the profile recently. The first device says once that the profile now
+**Expected:** **Belongs to** lists the household and, by name, the devices that
+have synced the profile recently. The first device says once that the profile now
 belongs to the second device, keeps its copy, still syncs it, and shows Local
 to device locked. The second device can now choose it. In the repeat, the
 first device drops its copy, although it last knew the profile as its own, and
