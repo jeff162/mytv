@@ -86,8 +86,6 @@ There is no installation process. The zip holds a `mytv-bin` folder with the pro
 
 **Upgrading:** Quit MyTV, delete the `mytv-bin` folder, and extract the new zip into the MyTV folder as in step 3. The data in `mytv-data` stays as it is.
 
-**Coming from the old portable `.exe`:** move the `mytv-data` folder that was next to it into the MyTV folder, next to `mytv-bin`.
-
 **Uninstalling:** delete the folder you created for MyTV.
 
 ## macOS
