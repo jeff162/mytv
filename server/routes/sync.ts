@@ -6,15 +6,21 @@
 import { apiRouter } from "../apiRouter";
 import type { Response } from "express";
 import { compactDatabase, db, isTransientDatabaseError } from "../db";
-import { newProfileRoutes, profileRoutes, type ParamsRequest } from "../auth";
+import { newProfileRoutes, profileRoutes, syncLogRoutes, type ParamsRequest } from "../auth";
 import type { SyncDeviceRow, SyncOperationRow } from "../db/types";
 import { applySyncOperation, type ApplySyncOperationResult } from "../services/syncApplier";
+import {
+  dropHouseholdSourcesIfUnused,
+  householdSourcesInUse,
+  syncsHouseholdSources,
+} from "../services/householdSources";
+import { deleteRegistration } from "../services/privateProfiles";
 import {
   getSyncGenerations,
   raiseSyncGeneration,
   type SyncGenerations,
 } from "../services/syncGenerations";
-import { HOUSEHOLD_SOURCE_SCOPE_ID, usesHouseholdSources } from "../sourceScope";
+import { HOUSEHOLD_SOURCE_SCOPE_ID } from "../sourceScope";
 import { checkServerStart, currentServerStart } from "../serverStarts";
 import { insertProfile, PUBLIC_PROFILE_COLUMNS } from "../services/profileCreation";
 import { listEpisodeMarks } from "../services/episodeMarks";
@@ -56,6 +62,7 @@ interface IncomingSyncOperation {
 
 const router = apiRouter();
 const profileRoute = profileRoutes(router);
+const logRoute = syncLogRoutes(router);
 const newProfileRoute = newProfileRoutes(router);
 
 const MAX_PULL_LIMIT = 500;
@@ -77,7 +84,9 @@ const NOT_SHARING_ERROR = "this profile doesn't use household sources";
 // log has its own sequence, deletion records, log floor and device
 // registrations, keyed by its id: the profile's, or
 // HOUSEHOLD_SOURCE_SCOPE_ID. The request still acts as its profile, and
-// only a profile that uses the household list may sync it.
+// only a profile that uses the household list may sync it. A private
+// profile may too, and nothing else; its use is kept per device, so every
+// request for this log names its device.
 interface SyncLog {
   id: string;
   household: boolean;
@@ -90,32 +99,41 @@ function readSyncLog(req: ParamsRequest, profileId: string): SyncLog | { error: 
   return { id: HOUSEHOLD_SOURCE_SCOPE_ID, household: true };
 }
 
-function sharesLog(profileId: string, log: SyncLog): boolean {
-  return !log.household || usesHouseholdSources(profileId);
+function sharesLog(profileId: string, log: SyncLog, deviceId: string | null): boolean {
+  return !log.household || syncsHouseholdSources(profileId, deviceId);
+}
+
+function generationKey(log: SyncLog): keyof SyncGenerations {
+  return log.household ? "householdSources" : "profile";
 }
 
 /**
  * The log the request names, or null once a refusal is sent: a bad scope,
  * or the household list for a profile that does not use it.
  */
-function syncLogOrRefuse(req: ParamsRequest, res: Response, profileId: string): SyncLog | null {
+function syncLogOrRefuse(
+  req: ParamsRequest,
+  res: Response,
+  profileId: string,
+  deviceId: string | null,
+): SyncLog | null {
   const log = readSyncLog(req, profileId);
   if ("error" in log) {
     res.status(400).json({ error: log.error });
     return null;
   }
-  if (!sharesLog(profileId, log)) {
+  if (!sharesLog(profileId, log, deviceId)) {
     res.status(409).json({ error: NOT_SHARING_ERROR, householdSourcesNotUsed: true });
     return null;
   }
   return log;
 }
 
-profileRoute.post("/api/sync/devices", (req, res) => {
+logRoute.post("/api/sync/devices", (req, res) => {
   const profileId = req.profileId;
-  const log = syncLogOrRefuse(req, res, profileId);
-  if (!log) return;
   const deviceId = asString(req.body?.deviceId);
+  const log = syncLogOrRefuse(req, res, profileId, deviceId);
+  if (!log) return;
   if (!deviceId) return res.status(400).json({ error: "deviceId is required." });
 
   ensureDevice(log.id, deviceId, asString(req.body?.name));
@@ -139,11 +157,11 @@ profileRoute.get("/api/sync/devices", (req, res) => {
   return res.json({ success: true, devices });
 });
 
-profileRoute.patch("/api/sync/devices/:deviceId/cursor", (req, res) => {
+logRoute.patch("/api/sync/devices/:deviceId/cursor", (req, res) => {
   const profileId = req.profileId;
-  const log = syncLogOrRefuse(req, res, profileId);
-  if (!log) return;
   const deviceId = req.params.deviceId;
+  const log = syncLogOrRefuse(req, res, profileId, deviceId);
+  if (!log) return;
   const cursor = parseNonNegativeInt(req.body?.cursor, -1);
   if (cursor < 0) return res.status(400).json({ error: "cursor must be a non-negative number." });
 
@@ -167,14 +185,20 @@ profileRoute.patch("/api/sync/devices/:deviceId/cursor", (req, res) => {
 // pulls so it can tell whether the server's data was replaced since its
 // last sync, and this run of the server (server/serverStarts.ts).
 //
+// With `?scope=household` it is read for the household list's log, which is
+// all a device with only private profiles syncs.
+//
+// The answer also says whether anything besides the asking profile uses the
+// household list, since a device can't see the private profiles on others.
+//
 // It also notices a database file put back from an older copy (an SD card
 // image, a copied database), which nothing in the file records. A device
-// sends the profile generation, cursor and server run it last synced
+// sends the log's generation, cursor and server run it last synced
 // against, and with the generation unchanged either of these gives it away:
 //
 //   - the server no longer has that run, so it was put back from before it.
 //     This catches any copy taken while the server was stopped.
-//   - the cursor is past the end of the profile's log, so the device has seen
+//   - the cursor is past the end of the log, so the device has seen
 //     changes the server no longer has. This catches a copy taken while the
 //     server ran, until changes logged since the restore pass the cursor.
 //
@@ -185,13 +209,15 @@ profileRoute.patch("/api/sync/devices/:deviceId/cursor", (req, res) => {
 // and each device asks its user to reload or keep its copy, as after any
 // restore. A device whose generation already differs is asked anyway, so it
 // raises nothing, and one restore is noticed once.
-profileRoute.get("/api/sync/generations", (req, res) => {
+logRoute.get("/api/sync/generations", (req, res) => {
   const profileId = req.profileId;
-  const knownGeneration = parseNonNegativeInt(req.query.profileGeneration, -1);
+  const log = syncLogOrRefuse(req, res, profileId, asString(req.query.deviceId));
+  if (!log) return;
+  const knownGeneration = parseNonNegativeInt(req.query.generation, -1);
   if (
     knownGeneration >= 0 &&
-    knownGeneration === getSyncGenerations(profileId).profile &&
-    restoredFromOlderCopy(profileId, req.query)
+    knownGeneration === getSyncGenerations(profileId)[generationKey(log)] &&
+    restoredFromOlderCopy(log.id, req.query)
   ) {
     console.warn(
       `[sync] A device syncing profile ${profileId} has synced against data this server no longer ` +
@@ -203,10 +229,11 @@ profileRoute.get("/api/sync/generations", (req, res) => {
     success: true,
     generations: getSyncGenerations(profileId),
     serverStart: currentServerStart(),
+    householdSourcesInUse: householdSourcesInUse(profileId, asString(req.query.deviceId) ?? ""),
   });
 });
 
-function restoredFromOlderCopy(profileId: string, query: ParamsRequest["query"]): boolean {
+function restoredFromOlderCopy(logId: string, query: ParamsRequest["query"]): boolean {
   const startNumber = parseNonNegativeInt(query.startNumber, -1);
   const startId = typeof query.startId === "string" ? query.startId : "";
   if (
@@ -217,7 +244,7 @@ function restoredFromOlderCopy(profileId: string, query: ParamsRequest["query"])
     return true;
   }
   const cursor = parseNonNegativeInt(query.cursor, -1);
-  return cursor > getLatestSequence(profileId);
+  return cursor > getLatestSequence(logId);
 }
 
 /** Raises every profile's generation and the household list's, at once. */
@@ -231,7 +258,7 @@ function markRestoredFromOlderCopy(): void {
   })();
 }
 
-profileRoute.post("/api/sync/push", (req, res) => {
+logRoute.post("/api/sync/push", (req, res) => {
   const profileId = req.profileId;
   const log = readSyncLog(req, profileId);
   if ("error" in log) return res.status(400).json({ error: log.error });
@@ -245,7 +272,7 @@ profileRoute.post("/api/sync/push", (req, res) => {
   // Changes to the household list from a profile that does not use it
   // are refused, and nothing is stored: the profile has left the list
   // they were made to.
-  if (!sharesLog(profileId, log)) {
+  if (!sharesLog(profileId, log, pushingDeviceId)) {
     return res.json({
       ...refusedPush(operations, NOT_SHARING_ERROR),
       cursor: getLatestSequence(log.id),
@@ -283,7 +310,7 @@ profileRoute.post("/api/sync/push", (req, res) => {
   // generations) is not checked.
   const generations = getSyncGenerations(profileId);
   const known = parseKnownGenerations(req.body?.generations);
-  const scope: keyof SyncGenerations = log.household ? "householdSources" : "profile";
+  const scope = generationKey(log);
   const resetRequired = { profile: false, householdSources: false };
   resetRequired[scope] = differsFrom(known[scope], generations[scope]);
 
@@ -332,9 +359,9 @@ function refusedPush(operations: IncomingSyncOperation[], error: string) {
 // learns of it only once it holds the rows. The profile's sources are its
 // own list, which it keeps while it uses the household list; the
 // household list's snapshot is its sources alone.
-profileRoute.get("/api/sync/snapshot", (req, res) => {
+logRoute.get("/api/sync/snapshot", (req, res) => {
   const profileId = req.profileId;
-  const log = syncLogOrRefuse(req, res, profileId);
+  const log = syncLogOrRefuse(req, res, profileId, asString(req.query.deviceId));
   if (!log) return;
   if (log.household) {
     const household = db.transaction(() => ({
@@ -392,6 +419,11 @@ profileRoute.post("/api/sync/titles", (req, res) => {
 // device the server does not know) and its next sync pulls those
 // changes. Moving it to the end would skip them, deletes included, which
 // the device's snapshot pass does not bring.
+//
+// A profile that used the household source list as a private one goes on
+// using it, with its own list kept beside it as for any profile. If the list
+// is gone nothing is added (`householdSourcesGone`): the device first asks
+// its user what to do with the copy it still has.
 newProfileRoute.post("/api/sync/profiles", (req, res) => {
   const profileBody = req.body?.profile;
   const profileId =
@@ -415,20 +447,36 @@ newProfileRoute.post("/api/sync/profiles", (req, res) => {
   const resetRequired = { profile: false, householdSources: false };
 
   let outcome:
-    { ok: true; result: AppliedOperations; cursor: number } | { ok: false; error: string };
+    | { ok: true; result: AppliedOperations; cursor: number }
+    | { ok: false; error: string; householdSourcesGone?: true };
   try {
     outcome = db.transaction(() => {
       const exists = db.prepare("SELECT id FROM profiles WHERE id = ?").get(profileId);
       if (!exists) {
+        const usesHousehold = profileBody.useHouseholdSources === true;
+        if (usesHousehold && !householdSourcesInUse()) {
+          return {
+            ok: false as const,
+            error: "The household source list is gone from this server.",
+            householdSourcesGone: true as const,
+          };
+        }
         const created = insertProfile(profileBody as Record<string, unknown>, {
           ownSources: true,
         });
         if (!created.ok) return created;
+        if (usesHousehold) {
+          const joinedAt = profileBody.householdJoinedAt;
+          db.prepare(
+            "UPDATE profiles SET useHouseholdSources = 1, householdJoinedAt = ? WHERE id = ?",
+          ).run(isEpochMs(joinedAt) ? joinedAt : Date.now(), profileId);
+        }
       }
       // A private profile turned household stops being registered by
       // identity; sends waiting to or from it stay, now a household
       // profile's.
-      db.prepare("DELETE FROM private_profiles WHERE id = ?").run(profileId);
+      deleteRegistration(profileId);
+      dropHouseholdSourcesIfUnused();
       ensureDevice(profileId, deviceId, asString(req.body?.deviceName));
       const result = applyOperations({ id: profileId, household: false }, operations, false);
       if (exists) {
@@ -448,7 +496,10 @@ newProfileRoute.post("/api/sync/profiles", (req, res) => {
     console.error("[sync] Failed to add a profile:", error);
     return res.status(500).json({ error: "Failed to add the profile." });
   }
-  if (!outcome.ok) return res.status(400).json({ error: outcome.error });
+  if (!outcome.ok) {
+    const { error, householdSourcesGone } = outcome;
+    return res.status(householdSourcesGone ? 409 : 400).json({ error, householdSourcesGone });
+  }
 
   const profile = db
     .prepare(`SELECT ${PUBLIC_PROFILE_COLUMNS} FROM profiles WHERE id = ?`)
@@ -482,9 +533,9 @@ profileRoute.post("/api/sync/take-local", (req, res) => {
   res.json({ success: true, profile: result.profile });
 });
 
-profileRoute.get("/api/sync/pull", (req, res) => {
+logRoute.get("/api/sync/pull", (req, res) => {
   const profileId = req.profileId;
-  const log = syncLogOrRefuse(req, res, profileId);
+  const log = syncLogOrRefuse(req, res, profileId, asString(req.query.deviceId));
   if (!log) return;
 
   const since = parseNonNegativeInt(req.query.since, 0);
@@ -613,7 +664,7 @@ function applyOperations(
       counts.skipped++;
       counts.errors.push({
         operationId: normalized.operation.operationId,
-        error: RESET_ERRORS[log.household ? "householdSources" : "profile"],
+        error: RESET_ERRORS[generationKey(log)],
       });
       continue;
     }

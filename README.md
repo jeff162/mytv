@@ -50,7 +50,7 @@ MyTV gets its show information from The Movie Database (TMDB), which needs a key
 
 4. Fill out the form.
 
-5. Copy the "**API Key (v3 auth)**" for use in the setup process (and save it somehwere).
+5. Copy the "**API Key (v3 auth)**" for use in the setup process (and save it somewhere).
 
 ### Pick a Version
 

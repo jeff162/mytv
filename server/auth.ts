@@ -17,6 +17,8 @@
 // says which check it needs by what it is added through:
 // - `profileRoutes`: the route reads or writes a household profile's own
 //   data (shows, sources, sync and so on).
+// - `syncLogRoutes`: a device syncs a log, which for a registered private
+//   profile can only be the household source list's.
 // - `householdMemberRoutes`: household sends, which registered private
 //   profiles take part in too, by identity only.
 // - `optionalHouseholdMember`: a list that leaves out the asking profile
@@ -80,21 +82,20 @@ function isHouseholdProfile(profileId: string): boolean {
   return Boolean(db.prepare("SELECT 1 FROM profiles WHERE id = ?").get(profileId));
 }
 
-function checked(
-  exists: (profileId: string) => boolean,
-  handler: ProfileHandler,
-): RequestHandler<NamedRouteParams> {
+type ProfileExists = (profileId: string, req: Request) => boolean;
+
+function checked(exists: ProfileExists, handler: ProfileHandler): RequestHandler<NamedRouteParams> {
   return (req, res, next) => {
     const profileId = namedProfile(req);
     if (!profileId) return refuseMissingProfile(res);
-    if (!exists(profileId)) return refuseUnknownProfile(res, profileId);
+    if (!exists(profileId, req)) return refuseUnknownProfile(res, profileId);
     return handler(Object.assign(req, { profileId }), res, next);
   };
 }
 
 type Method = "get" | "post" | "put" | "patch" | "delete";
 
-function checkedRoutes(router: Router, exists: (profileId: string) => boolean) {
+function checkedRoutes(router: Router, exists: ProfileExists) {
   const add = (method: Method) => (path: string, handler: ProfileHandler) => {
     router[method](path, checked(exists, handler));
   };
@@ -110,6 +111,21 @@ function checkedRoutes(router: Router, exists: (profileId: string) => boolean) {
 /** Adds routes to `router` that act as a household profile. */
 export function profileRoutes(router: Router) {
   return checkedRoutes(router, isHouseholdProfile);
+}
+
+/**
+ * Adds sync routes to `router` that work on one log. With
+ * `?scope=household` that is the household source list's, which a private
+ * profile may sync too (server/services/privateProfiles.ts). Its own log is
+ * refused like any profile's the server lacks, so its data never gets here.
+ */
+export function syncLogRoutes(router: Router) {
+  return checkedRoutes(
+    router,
+    (profileId, req) =>
+      isHouseholdProfile(profileId) ||
+      (req.query.scope === "household" && findHouseholdMember(profileId) != null),
+  );
 }
 
 /** Adds routes to `router` for household sends, which private profiles make too. */

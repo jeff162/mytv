@@ -8,7 +8,8 @@
 // Each profile uses its own source list or the household list
 // (`profiles.useHouseholdSources`, read by server/sourceScope.ts). Its own
 // list is kept while it shares, unedited, so leaving can bring it back.
-// The household list exists only while some profile uses it:
+// The household list exists only while some profile uses it, a private
+// profile kept on a device included (server/services/privateProfiles.ts):
 //
 //   - Joining when no other profile uses it starts it as a copy of the
 //     joining profile's list. Joining when others do only switches the
@@ -22,6 +23,9 @@
 //     and the others are added. The last profile to leave deletes the
 //     household list, since the next to join starts it again from its own
 //     list.
+//
+// A private profile's own list is on its device alone, so it only joins a
+// list in use, and its device does the merge on leaving.
 //
 // Starting or deleting the household list changes it without sync
 // operations, so it raises its generation (server/services/syncGenerations.ts).
@@ -117,12 +121,44 @@ export function applyHouseholdSourcesChange(
   return { ok: true, stale: false };
 }
 
-/** Whether a new profile starts using the household list. */
-export function householdSourcesInUse(exceptProfileId = ""): boolean {
+/**
+ * Whether any profile uses the household list, on the server or private,
+ * leaving out one: a server profile by its id, or with [exceptDeviceId] the
+ * copy of a private profile on that device. A new profile starts on the
+ * list when one does.
+ */
+export function householdSourcesInUse(exceptProfileId = "", exceptDeviceId = ""): boolean {
   return Boolean(
     db
-      .prepare("SELECT 1 FROM profiles WHERE useHouseholdSources = 1 AND id != ? LIMIT 1")
-      .get(exceptProfileId),
+      .prepare(
+        `
+        SELECT 1 FROM profiles WHERE useHouseholdSources = 1 AND id != ?
+        UNION ALL
+        SELECT 1 FROM private_household_users
+        WHERE NOT (privateProfileId = ? AND deviceId = ?)
+        LIMIT 1
+      `,
+      )
+      .get(exceptProfileId, exceptProfileId, exceptDeviceId),
+  );
+}
+
+/**
+ * Whether a device syncing as this profile may sync the household list: a
+ * server profile that uses it, or a private one whose copy on that device
+ * does. The web app's routes act on server profiles alone, so they ask
+ * `usesHouseholdSources`.
+ */
+export function syncsHouseholdSources(profileId: string, deviceId: string | null): boolean {
+  return (
+    usesHouseholdSources(profileId) ||
+    Boolean(
+      db
+        .prepare(
+          "SELECT 1 FROM private_household_users WHERE privateProfileId = ? AND deviceId = ?",
+        )
+        .get(profileId, deviceId ?? ""),
+    )
   );
 }
 

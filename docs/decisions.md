@@ -102,6 +102,12 @@ source that is missing can be added to it. Leaving is where a merge helps: the
 profile's own list went unedited while it shared, so adding the household's
 sources brings it up to date while keeping the ones only it had.
 
+A private profile can use the household list too. Keeping a profile off the
+server is about its own data, and the household list is shared by definition:
+someone who keeps their shows on their own device still lives in the house and
+uses its services. It cannot start the list, because that copies the
+profile's own sources to the server.
+
 ## ADR-008: Discovery names are not durable server identity
 
 **Status:** Accepted

@@ -106,7 +106,10 @@ class _FakeServer {
         final query = request.url.queryParameters;
         generationReads.add(query);
         final startId = query['startId'];
-        if (query['profileGeneration'] == '$profileGeneration' &&
+        final current = household
+            ? householdSourcesGeneration
+            : profileGeneration;
+        if (query['generation'] == '$current' &&
             startId != null &&
             !runsKept.contains(startId)) {
           profileGeneration++;
@@ -365,14 +368,15 @@ void main() {
       'a sync sends what it last synced against and keeps the run',
       () async {
         await orchestrator().synchronizeNow();
-        expect(server.generationReads.single, isEmpty);
+        expect(server.generationReads.single, {'deviceId': 'device-1'});
         final start = await store().serverStart();
         expect(start?.number, 2);
         expect(start?.id, 'run-2');
 
         await orchestrator().synchronizeNow();
         expect(server.generationReads.last, {
-          'profileGeneration': '0',
+          'deviceId': 'device-1',
+          'generation': '0',
           'cursor': '10',
           'startNumber': '2',
           'startId': 'run-2',

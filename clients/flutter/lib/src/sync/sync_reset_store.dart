@@ -7,8 +7,9 @@ import 'sync_types.dart';
 
 /// What this device remembers about server resets, per server and profile:
 /// the sync generations it last synced against (see `SyncGenerations`),
-/// and whether its user chose to keep this device's copy of the profile
-/// apart from the server after a reset.
+/// whether its user chose to keep this device's copy of the profile
+/// apart from the server after a reset, and what its next sync needs to know
+/// of the household source list.
 class SyncResetStore {
   const SyncResetStore(this.database);
 
@@ -29,6 +30,13 @@ class SyncResetStore {
   Future<void> _writeInt(String key, int? value) => value == null
       ? database.deleteSetting(key)
       : database.setSetting(key: key, value: '$value');
+
+  Future<bool> _readFlag(String key) async =>
+      await database.getSetting(key) == 'true';
+
+  Future<void> _writeFlag(String key, bool value) => value
+      ? database.setSetting(key: key, value: 'true')
+      : database.deleteSetting(key);
 
   /// The profile generation this device last synced against, or null before
   /// its first sync with this server.
@@ -55,6 +63,30 @@ class SyncResetStore {
 
   Future<String> householdSourcesGenerationKey(String profileId) async =>
       'sync.generation.householdSources.${await _scope(profileId)}';
+
+  /// Whether anything but this device's copy of [profileId] uses the
+  /// household list, as the server last said. It counts private profiles on
+  /// other devices, which this device cannot see.
+  Future<bool> householdUsedElsewhere(String profileId) async =>
+      _readFlag(await _householdUsedElsewhereKey(profileId));
+
+  Future<void> setHouseholdUsedElsewhere(String profileId, bool used) async =>
+      _writeFlag(await _householdUsedElsewhereKey(profileId), used);
+
+  Future<String> _householdUsedElsewhereKey(String profileId) async =>
+      'sync.householdUsedElsewhere.${await _scope(profileId)}';
+
+  /// Whether [profileId], a profile on this device alone, left the household
+  /// list with changes to it still to send. The server takes them only from a
+  /// profile that uses the list, so it hears of the leave after them.
+  Future<bool> householdLeaveHeld(String profileId) async =>
+      _readFlag(await _householdLeaveHeldKey(profileId));
+
+  Future<void> setHouseholdLeaveHeld(String profileId, bool held) async =>
+      _writeFlag(await _householdLeaveHeldKey(profileId), held);
+
+  Future<String> _householdLeaveHeldKey(String profileId) async =>
+      'sync.householdLeaveHeld.${await _scope(profileId)}';
 
   /// The run of this server (`ServerStart`) this device last synced
   /// during, kept per server rather than per profile, or null before its
@@ -87,17 +119,8 @@ class SyncResetStore {
   /// Whether the user chose to keep this device's copy of the profile after
   /// a reset, so it no longer syncs with this server until they reload it.
   Future<bool> isKeptOnDevice(String profileId) async =>
-      await database.getSetting(
-        'sync.keptOnDevice.${await _scope(profileId)}',
-      ) ==
-      'true';
+      _readFlag('sync.keptOnDevice.${await _scope(profileId)}');
 
-  Future<void> setKeptOnDevice(String profileId, bool kept) async {
-    final key = 'sync.keptOnDevice.${await _scope(profileId)}';
-    if (kept) {
-      await database.setSetting(key: key, value: 'true');
-    } else {
-      await database.deleteSetting(key);
-    }
-  }
+  Future<void> setKeptOnDevice(String profileId, bool kept) async =>
+      _writeFlag('sync.keptOnDevice.${await _scope(profileId)}', kept);
 }

@@ -202,6 +202,13 @@ export interface PrivateProfileRow {
   registeredAt: number;
 }
 
+// A device's copy of a private profile that uses the household source list
+// (server/services/privateProfiles.ts).
+export interface PrivateHouseholdUserRow {
+  privateProfileId: string;
+  deviceId: string;
+}
+
 // Joined projection used by GET /api/share/inbox.
 export interface PendingRecommendationWithSenderRow extends PendingRecommendationRow {
   senderName: string;

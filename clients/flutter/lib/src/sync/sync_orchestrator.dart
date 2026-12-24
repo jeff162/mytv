@@ -12,7 +12,6 @@ import '../local/title_freshness.dart';
 import '../server/server_connection_service.dart';
 import '../session/session_bootstrap.dart';
 import '../session/session_models.dart';
-import '../sources/household_sources_service.dart';
 import 'local_sync_service.dart';
 import 'sync_client.dart';
 import 'sync_collisions.dart';
@@ -31,6 +30,7 @@ class SyncOrchestrator {
     this.onChangesRefused,
     this.onProfileJoinedServer,
     this.onProfileJoinRefused,
+    this.onHouseholdSourcesUnavailable,
     this.titleHolderProvider = _keylessHolder,
     ServerConnectionService? serverConnectionService,
     // For tests: the default connection sends through it.
@@ -81,6 +81,12 @@ class SyncOrchestrator {
   final void Function(AppProfile profile, String serverName, String reason)?
   onProfileJoinRefused;
 
+  /// Called for a private profile that turned Household Sources on when no
+  /// list was left to use and none had reached this device, after it went
+  /// back to its own list. One with a copy here is asked about it instead
+  /// ([SessionBootstrapService.setHouseholdSourcesAside]).
+  final void Function(AppProfile profile)? onHouseholdSourcesUnavailable;
+
   SyncResetStore get _resetStore => SyncResetStore(database);
 
   static const _nothingSeeded = ProfileSnapshotSeedResult(
@@ -92,8 +98,11 @@ class SyncOrchestrator {
 
   /// Joins any profile waiting to join first, so one that is active then
   /// syncs in the same run and takes what the server adds (such as
-  /// household sources).
+  /// household sources). Before that, changes to the household list made by a
+  /// profile here that has left it, which the server takes only from a
+  /// profile it still counts as using the list.
   Future<void> synchronizeNow() async {
+    await _sendHeldHouseholdLeaves();
     await joinWaitingProfiles();
     await registerPrivateProfiles();
     await bootstrapActiveProfileFromServer();
@@ -101,7 +110,10 @@ class SyncOrchestrator {
 
   /// Registers each private profile on this device with the server by
   /// identity only (name, picture and device name), so the household can
-  /// send to it and it can send; its data stays here. Each sync sends it
+  /// send to it and it can send; its data stays here. With it goes whether
+  /// it uses the household source list, which lets it sync that list and
+  /// keeps the list there. A server with no list left refuses that, and this
+  /// device's copy is set aside for the user to decide on. Each sync sends it
   /// again, which also carries a rename or a new picture. Only on the
   /// server this device knows ([ServerConnectionService.settledClient]); a
   /// server that cannot be reached fails the sync as usual, and a refusal
@@ -111,22 +123,102 @@ class SyncOrchestrator {
     if (profiles.isEmpty) return;
     final config = await serverConnectionService.stableConfig();
     if (config.serverBaseUrl.trim().isEmpty) return;
+    var listGone = false;
     for (final profile in profiles) {
       try {
-        final client = await _buildSyncClient(profileId: profile.id);
-        await client.registerPrivateProfile(profile);
+        final uses =
+            profile.sharesHouseholdSources ||
+            await _resetStore.householdLeaveHeld(profile.id);
+        final granted = await _register(profile, useHouseholdSources: uses);
+        listGone |= profile.sharesHouseholdSources && !granted;
       } on SyncClientException catch (error) {
         if (error.statusCode < 400 || error.statusCode >= 500) rethrow;
         debugPrint('Server refused private profile ${profile.id}: $error');
       }
     }
+    if (listGone) await _setHouseholdSourcesAside();
+  }
+
+  /// Registers [profile], and returns whether its use of the household
+  /// source list was granted.
+  Future<bool> _register(
+    AppProfile profile, {
+    required bool useHouseholdSources,
+  }) async {
+    final client = await _buildSyncClient(profileId: profile.id);
+    final answer = await client.registerPrivateProfile(
+      profile,
+      useHouseholdSources: useHouseholdSources,
+    );
+    await _resetStore.setHouseholdUsedElsewhere(
+      profile.id,
+      answer.usedElsewhere,
+    );
+    return answer.granted;
+  }
+
+  Future<void> _setHouseholdSourcesAside() async =>
+      (await SessionBootstrapService.setHouseholdSourcesAside(
+        database,
+      )).forEach(onHouseholdSourcesUnavailable ?? (_) {});
+
+  /// Sends the changes to the household source list still queued by each
+  /// profile on this device alone that has since left it, acting as that
+  /// profile, and only then tells the server it left. It is told whatever
+  /// became of the changes, as for a server profile, whose leave follows
+  /// them in the same sync: any the server did not take wait for a profile
+  /// here that uses the list. An unreachable server leaves both for the next
+  /// sync.
+  Future<void> _sendHeldHouseholdLeaves() async {
+    for (final profile in await SessionBootstrapService.deviceOnlyProfiles(
+      database,
+    )) {
+      if (!await _resetStore.householdLeaveHeld(profile.id)) continue;
+      if ((await serverConnectionService.stableConfig()).serverBaseUrl
+          .trim()
+          .isEmpty) {
+        return;
+      }
+      try {
+        if (await _register(profile, useHouseholdSources: true)) {
+          await _synchronizeHousehold(profile.id);
+        } else if (!await SessionBootstrapService.householdSourcesUsedHere(
+          database,
+        )) {
+          // The list is gone, and so is any use for the changes to it.
+          await database.deleteAllProfileData(householdSourceScopeId);
+        }
+        await _register(profile, useHouseholdSources: false);
+      } on SyncResetPending {
+        await _register(profile, useHouseholdSources: false);
+      } on SyncClientException catch (error) {
+        if (error.statusCode < 400 || error.statusCode >= 500) rethrow;
+        debugPrint('Household leave of ${profile.id} was refused: $error');
+      }
+      await _resetStore.setHouseholdLeaveHeld(profile.id, false);
+      await _dropUnusedHouseholdList(profile.id);
+    }
+  }
+
+  /// Syncs the household source list's log acting as [profileId]. A server
+  /// that no longer counts the profile as using the list (it left elsewhere,
+  /// or its registration was removed) leaves this device's changes waiting
+  /// for a profile that does.
+  Future<void> _synchronizeHousehold(String profileId) async {
+    try {
+      await _synchronizeLog(profileId, household: true);
+    } on SyncClientException catch (error) {
+      if (!error.householdSourcesNotUsed) rethrow;
+    }
   }
 
   /// Removes a private profile's registration from the server, when the
-  /// profile is deleted on this device. Best effort: a registration left
-  /// behind can be removed from the web.
+  /// profile is deleted on this device, and this device's copy of the
+  /// household source list if it was the last here to use it. Best effort: a
+  /// registration left behind can be removed from the web.
   Future<void> unregisterPrivateProfile(String profileId) async {
     try {
+      await _dropUnusedHouseholdList(profileId);
       final config = await serverConnectionService.stableConfig();
       if (config.serverBaseUrl.trim().isEmpty) return;
       final client = await _buildSyncClient(profileId: profileId);
@@ -146,6 +238,9 @@ class SyncOrchestrator {
   /// - A refusal (a 4xx answer) would only repeat, so the profile is made
   ///   private and the user told; choosing Sync with server in the editor
   ///   tries again. Any other failure leaves it waiting for the next sync.
+  /// - One whose user has yet to say what to do with a household source list
+  ///   that is gone waits for the answer, which decides what its own list
+  ///   holds. A server that has lost the list since raises that question.
   Future<void> joinWaitingProfiles() async {
     final waiting = await SessionBootstrapService.waitingToJoinProfiles(
       database,
@@ -156,11 +251,18 @@ class SyncOrchestrator {
     final serverName =
         await database.getSetting(ServerConnectionService.serverNameKey) ??
         'the server';
-    for (final profile in waiting) {
+    for (final AppProfile(:id) in waiting) {
+      // Read again, as an earlier one may have set the household copy aside.
+      final profile = await SessionBootstrapService.storedProfile(database, id);
+      if (profile == null || profile.householdSourcesAside != null) continue;
       try {
         await addProfileToServer(profile);
       } on SyncClientException catch (error) {
         if (error.statusCode < 400 || error.statusCode >= 500) rethrow;
+        if (error.householdSourcesGone) {
+          await _setHouseholdSourcesAside();
+          continue;
+        }
         await SessionBootstrapService.setProfilePrivate(
           database,
           profile.id,
@@ -175,6 +277,10 @@ class SyncOrchestrator {
 
   Future<ProfileSnapshotSeedResult> bootstrapActiveProfileFromServer() async {
     final activeProfileId = await _activeProfileId();
+    if (await _isDeviceOnly(activeProfileId)) {
+      await _synchronizePrivate(activeProfileId);
+      return _nothingSeeded;
+    }
     if (!await _syncsWithServer(activeProfileId)) return _nothingSeeded;
     try {
       return await _synchronize(activeProfileId);
@@ -187,8 +293,6 @@ class SyncOrchestrator {
       if (profile != null &&
           await SessionBootstrapService.takenLocalElsewhere(
             database,
-            profile,
-            registered: error.takenLocal,
             takenLocalBy: error.takenLocalBy,
           )) {
         await SessionBootstrapService.dropProfileTakenLocal(
@@ -210,9 +314,8 @@ class SyncOrchestrator {
   /// to this device: a sync first, so this device holds the other devices'
   /// latest changes, then the server keeps only its registration for
   /// household sends (`server/services/profileTakeLocal.ts`), and then it
-  /// becomes private here. A profile using the household source list takes
-  /// the household's sources into its own on the way, since a profile on
-  /// this device alone cannot use that list. Its queue is replaced by a create
+  /// becomes private here. One using the household source list goes on using
+  /// it. Its queue is replaced by a create
   /// of everything it has, as for any profile the server no longer has
   /// ([SessionBootstrapService.keepOnDeviceOnly]), so Sync with server later
   /// puts it all back. Any failure before the server's answer, such as a
@@ -222,29 +325,57 @@ class SyncOrchestrator {
     await _synchronize(profileId);
     await (await _buildSyncClient(profileId: profileId)).takeProfileLocal();
     await database.transaction(() async {
-      if (await _usesHouseholdSources(profileId)) {
-        await addHouseholdSourcesToOwn(
-          database,
-          profileId,
-          at: DateTime.now().millisecondsSinceEpoch,
-        );
-      }
       await database.deleteQueuedOperations(profileId: profileId);
-      await SessionBootstrapService.keepOnDeviceOnly(
-        database,
-        profileId,
-        leftHousehold: true,
-      );
+      await SessionBootstrapService.keepOnDeviceOnly(database, profileId);
     });
-    await _dropUnusedHouseholdList(profileId);
+  }
+
+  /// The sync of a profile on this device alone: the household source list's
+  /// log, while it uses that list. Nothing else of it is on the server. Its
+  /// registration lets it sync that log, so a server without one yet leaves
+  /// it for a sync that registers it first ([synchronizeNow]).
+  Future<void> _synchronizePrivate(String profileId) async {
+    if (!await _sharesHouseholdSources(profileId)) {
+      await _dropUnusedHouseholdList(profileId);
+      return;
+    }
+    if ((await serverConnectionService.stableConfig()).serverBaseUrl
+        .trim()
+        .isEmpty) {
+      return;
+    }
+    try {
+      await _synchronizeHousehold(profileId);
+    } on SyncClientException catch (error) {
+      if (!error.profileNotFound) rethrow;
+    } on SyncResetPending catch (reset) {
+      await _reportReset(profileId, reset.kind);
+    }
   }
 
   /// Sends [profileId]'s unsent changes before the profile is removed from
   /// this device, active or not, with a sync of that profile. Returns
   /// whether nothing is left unsent. Removing goes ahead either way, so a
   /// server that cannot be reached, a reset waiting for the user or a
-  /// refusal leaves the changes to be dropped with the profile.
+  /// refusal leaves the changes to be dropped with the profile. For a
+  /// private profile it sends the changes to the household source list, the
+  /// only ones of it that go anywhere.
   Future<bool> sendBeforeRemoving(String profileId) async {
+    if (await _isDeviceOnly(profileId)) {
+      if (await database.countQueuedOperations(
+            profileId: householdSourceScopeId,
+          ) ==
+          0) {
+        return true;
+      }
+      try {
+        await _synchronizePrivate(profileId);
+        await _sendHeldHouseholdLeaves();
+      } on Object catch (error) {
+        debugPrint('Could not send $profileId before removing it: $error');
+      }
+      return true;
+    }
     if (!await _syncsWithServer(profileId)) return true;
     if (await database.countQueuedOperations(profileId: profileId) == 0) {
       return true;
@@ -272,13 +403,9 @@ class SyncOrchestrator {
     Future<void> syncHousehold() async {
       householdSynced = true;
       try {
-        await _synchronizeLog(profileId, household: true);
+        await _synchronizeHousehold(profileId);
       } on SyncResetPending catch (reset) {
         householdReset = reset;
-      } on SyncClientException catch (error) {
-        // The server no longer counts the profile as using the list (it
-        // left elsewhere): its changes wait for a profile that does.
-        if (!error.householdSourcesNotUsed) rethrow;
       }
     }
 
@@ -297,15 +424,15 @@ class SyncOrchestrator {
   /// Whether a sync of [profileId] includes the household log: the profile
   /// uses the list here, or changes to it wait to be sent.
   Future<bool> _syncsHousehold(String profileId) async =>
-      await _usesHouseholdSources(profileId) ||
+      await _sharesHouseholdSources(profileId) ||
       await database.countQueuedOperations(profileId: householdSourceScopeId) >
           0;
 
-  Future<bool> _usesHouseholdSources(String profileId) async =>
+  Future<bool> _sharesHouseholdSources(String profileId) async =>
       (await SessionBootstrapService.storedProfile(
         database,
         profileId,
-      ))?.useHouseholdSources ??
+      ))?.sharesHouseholdSources ??
       false;
 
   /// The newest unsent join (true) or leave (false) of [profileId], or null
@@ -330,18 +457,19 @@ class SyncOrchestrator {
   /// it and nothing for it waits to be sent, so the server has applied the
   /// last leave. Joining again loads it afresh.
   Future<void> _dropUnusedHouseholdList(String syncedProfileId) async {
-    if (await _usesHouseholdSources(syncedProfileId)) return;
-    final profiles = await SessionBootstrapService.addedServerProfiles(
-      database,
-    );
-    if (profiles.any((profile) => profile.useHouseholdSources)) return;
+    if (await _sharesHouseholdSources(syncedProfileId) ||
+        await SessionBootstrapService.householdSourcesUsedHere(database)) {
+      return;
+    }
     if (await database.countQueuedOperations(
           profileId: householdSourceScopeId,
         ) >
         0) {
       return;
     }
-    for (final profile in profiles) {
+    for (final profile in await SessionBootstrapService.addedServerProfiles(
+      database,
+    )) {
       if (await _householdChangeWaiting(profile.id) != null) return;
     }
     await database.deleteAllProfileData(householdSourceScopeId);
@@ -372,14 +500,18 @@ class SyncOrchestrator {
         : await _resetStore.profileGeneration(logId);
     final cursorKey = await _cursorKey(logId);
     final cursorInt = await _storedCursor(logId);
-    // What this device last synced the profile against goes with the read,
-    // so the server can notice a database put back from an older copy,
-    // which it answers by raising the generations compared below.
-    final checksRestore = !household && known != null;
+    // What this device last synced the log against goes with the read, so
+    // the server can notice a database put back from an older copy, which it
+    // answers by raising the generations compared below. The household log
+    // too, as the only one a device with private profiles alone syncs.
     final reading = await syncClient.fetchGenerations(
-      profileGeneration: checksRestore ? known : null,
-      cursor: checksRestore ? cursorInt : null,
-      start: checksRestore ? await _resetStore.serverStart() : null,
+      generation: known,
+      cursor: known == null ? null : cursorInt,
+      start: known == null ? null : await _resetStore.serverStart(),
+    );
+    await _resetStore.setHouseholdUsedElsewhere(
+      profileId,
+      reading.householdUsedElsewhere,
     );
     final server = reading.generations;
     final generation = household ? server.householdSources : server.profile;
@@ -604,7 +736,7 @@ class SyncOrchestrator {
     final profileId = await _activeProfileId();
     return [
       ...await (await _buildSyncService(profileId)).heldRows(),
-      if (await _usesHouseholdSources(profileId))
+      if (await _sharesHouseholdSources(profileId))
         ...await (await _buildSyncService(
           profileId,
           household: true,

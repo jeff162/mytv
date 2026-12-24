@@ -11,7 +11,6 @@ import '../local/local_models.dart';
 import '../recommendations/recommender_rows.dart';
 import '../recommendations/share_bundle.dart';
 import '../session/session_bootstrap.dart';
-import '../session/session_models.dart';
 import '../shows/episode_marks.dart';
 import '../shows/show_payload_helper.dart';
 import '../shows/title_identity.dart';
@@ -253,22 +252,22 @@ backupSourceLists(Map<String, Object?> backup) {
 /// Where a restore writes each of the backup's lists, keeping the target's
 /// choice of list, as the server's `restoreSourceLists`: the own list into
 /// the profile's, the household list into the household's when the target
-/// uses it. A target using its own list takes the household list when the
+/// uses it ([householdScopeId], where this device keeps that list for it).
+/// A target using its own list takes the household list when the
 /// backup has no own list.
 List<(String, List<Map<String, Object?>>)> restoreSourceLists(
   ({List<Map<String, Object?>>? own, List<Map<String, Object?>>? household})
   lists, {
-  required bool targetUsesHousehold,
+  required String? householdScopeId,
   required String profileId,
 }) {
-  if (!targetUsesHousehold) {
+  if (householdScopeId == null) {
     final own = lists.own ?? lists.household;
     return [if (own != null) (profileId, own)];
   }
   return [
     if (lists.own case final own?) (profileId, own),
-    if (lists.household case final household?)
-      (householdSourceScopeId, household),
+    if (lists.household case final household?) (householdScopeId, household),
   ];
 }
 
@@ -339,7 +338,9 @@ Future<BackupMergeResult> mergeBackupIntoProfile({
     if (backup['type'] != DeviceBackupKind.showsOnly.type) {
       for (final (scopeId, rows) in restoreSourceLists(
         backupSourceLists(backup),
-        targetUsesHousehold: profile?.useHouseholdSources ?? false,
+        householdScopeId: profile != null && profile.useHouseholdSources
+            ? profile.sourceScopeId
+            : null,
         profileId: profileId,
       )) {
         sourcesAdded += await writer.mergeSources(rows, scopeId);
@@ -451,7 +452,9 @@ Future<BackupMergeResult> replaceProfileOnDevice({
 /// Delete All My Data for a device-only profile, as the server's
 /// `DELETE /api/data`: the profile's shows, sources, recommendations and
 /// friends go, and their queued changes with them. Received records and
-/// the profile's name and picture are left alone. A profile
+/// the profile's name and picture are left alone, and so is the household
+/// source list, unlike on the server: a profile kept on one device does not
+/// clear it for everyone using it, nor does Replace. A profile
 /// on a server deletes through the server instead
 /// (`SyncOrchestrator.deleteProfileDataOnServer`).
 Future<void> deleteProfileDataOnDevice({

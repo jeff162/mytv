@@ -47,6 +47,13 @@ class HouseholdSourcesStatus {
 /// it makes that merge itself and queues the rows, so it works offline and
 /// the server does not repeat it; otherwise the server makes it, and the
 /// next sync brings the result.
+///
+/// A profile on this device alone keeps its choice here, and its
+/// registration tells the server (`SyncOrchestrator.registerPrivateProfiles`).
+/// Its own list is only here, so it joins only a list already in use, and
+/// this device always makes the merge on leaving. Leaving is also how its
+/// user answers for a copy set aside once the list is gone
+/// ([SessionBootstrapService.setHouseholdSourcesAside]).
 class HouseholdSourcesService {
   HouseholdSourcesService({
     required this.database,
@@ -69,21 +76,22 @@ class HouseholdSourcesService {
   Future<HouseholdSourcesStatus> status(AppProfile profile) async {
     final own = await database.getSources(profileId: profile.id);
     final household = await database.getSources(
-      profileId: householdSourceScopeId,
+      profileId: profile.householdSourcesAside ?? householdSourceScopeId,
     );
     final ownNames = {for (final source in own) _sourceNameKey(source.name)};
     final householdNames = {
       for (final source in household) _sourceNameKey(source.name),
     };
-    final others = await SessionBootstrapService.knownServerProfiles(database);
     return HouseholdSourcesStatus(
       householdJoinedAt: profile.householdJoinedAt,
       ownSourceCount: own.length,
       ownOnlyCount: ownNames.difference(householdNames).length,
       householdOnlyCount: householdNames.difference(ownNames).length,
-      householdInUse: others.any(
-        (other) => other.id != profile.id && other.useHouseholdSources,
-      ),
+      householdInUse:
+          await SessionBootstrapService.householdSourcesUsedByOthers(
+            database,
+            profile,
+          ),
     );
   }
 
@@ -92,6 +100,16 @@ class HouseholdSourcesService {
   /// own when no other profile uses it, and a device that does not hold it
   /// has nothing to show yet.
   Future<bool> join(AppProfile profile) async {
+    if (await _isDeviceOnly(profile)) {
+      await SessionBootstrapService.saveLocalHouseholdSources(
+        database,
+        profile.id,
+        use: true,
+        at: DateTime.now().millisecondsSinceEpoch,
+      );
+      await SyncResetStore(database).setHouseholdLeaveHeld(profile.id, false);
+      return !await holdsHouseholdList();
+    }
     final listHere =
         await holdsHouseholdList() && (await status(profile)).householdInUse;
     await bootstrapService.saveServerHouseholdSources(
@@ -108,12 +126,42 @@ class HouseholdSourcesService {
   /// server makes that merge, so the caller syncs to bring it.
   Future<bool> leave(AppProfile profile, String leave) async {
     final now = DateTime.now().millisecondsSinceEpoch;
+    if (await _isDeviceOnly(profile)) {
+      await database.transaction(() async {
+        if (leave == 'copy') {
+          await addHouseholdSourcesToOwn(
+            database,
+            profile.id,
+            from: profile.sourceScopeId,
+            at: now,
+            uuid: _uuid,
+          );
+        }
+        if (profile.sharesHouseholdSources &&
+            await database.countQueuedOperations(
+                  profileId: householdSourceScopeId,
+                ) >
+                0) {
+          await SyncResetStore(
+            database,
+          ).setHouseholdLeaveHeld(profile.id, true);
+        }
+        await SessionBootstrapService.saveLocalHouseholdSources(
+          database,
+          profile.id,
+          use: false,
+          at: now,
+        );
+      });
+      return false;
+    }
     final mergeHere = leave == 'copy' && await holdsHouseholdList();
     await database.transaction(() async {
       if (mergeHere) {
         await addHouseholdSourcesToOwn(
           database,
           profile.id,
+          from: householdSourceScopeId,
           at: now,
           uuid: _uuid,
         );
@@ -128,19 +176,23 @@ class HouseholdSourcesService {
     });
     return leave == 'copy' && !mergeHere;
   }
+
+  Future<bool> _isDeviceOnly(AppProfile profile) =>
+      SessionBootstrapService.isDeviceOnlyProfile(database, profile.id);
 }
 
-/// Adds the household's sources to [profileId]'s own list held here, as the
+/// Adds the household's sources, kept here under [from] (the list this device
+/// syncs, or a copy set aside), to [profileId]'s own list held here, as the
 /// server merges on a leave (server/services/householdSources.ts), and
 /// queues the changes: over the source of the same name there, which takes
 /// the household's version as an edit of it, or as a copy under a new id.
 /// Links follow a source to its place in the own list, and each change is
 /// queued after those of the sources it links to
-/// ([SourceHelper.linkedFirst]). For a leave, and for a profile taken
-/// local, which stops using the household list.
+/// ([SourceHelper.linkedFirst]).
 Future<void> addHouseholdSourcesToOwn(
   LocalDatabase database,
   String profileId, {
+  required String from,
   required int at,
   Uuid uuid = const Uuid(),
 }) async {
@@ -150,7 +202,7 @@ Future<void> addHouseholdSourcesToOwn(
       _sourceNameKey(source.name): source,
   };
   final household = SourceHelper.linkedFirst(
-    await database.getSources(profileId: householdSourceScopeId),
+    await database.getSources(profileId: from),
   );
   // A second household source of one name follows the first, so the list
   // keeps one source per name.

@@ -268,6 +268,9 @@ const QUEUED_REQUEST_UPGRADES: Record<
   // (`ownerKind` for `originKind`, and so on). The web app's requests never
   // send them.
   5: (item) => item,
+  // Protocol 7 lets a device's private profiles use the household source
+  // list (ADR-007). The web app has none.
+  6: (item) => item,
 };
 
 // The protocol a queued request was written under, from the header it was

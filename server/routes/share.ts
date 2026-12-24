@@ -130,8 +130,10 @@ router.get("/api/share/recipients", optionalHouseholdMember, (req: OptionalProfi
 
 /**
  * Registers a private profile by identity (name, picture, device name) so
- * the household can send to it and it can send, or updates that. Its
- * device calls this whenever it connects, so repeating it is safe.
+ * the household can send to it and it can send, or updates that, with
+ * whether the device's copy uses the household source list. Its device
+ * calls this whenever it connects, so repeating it is safe. The answer
+ * says whether the use was granted (`registerPrivateProfile`).
  */
 router.put("/api/share/private-profiles/:id", (req: ParamsRequest, res) => {
   const result = registerPrivateProfile(req.params.id, req.body ?? {});
@@ -141,11 +143,12 @@ router.put("/api/share/private-profiles/:id", (req: ParamsRequest, res) => {
 
 /**
  * Removes a private profile's registration and the sends waiting to or
- * from it: from its device when the profile is deleted there, or from the
- * web for a device that is gone.
+ * from it: from its device when the profile is deleted there, which names
+ * itself (`?deviceId=`), or from the web for a device that is gone.
  */
 router.delete("/api/share/private-profiles/:id", (req: ParamsRequest, res) => {
-  if (!unregisterPrivateProfile(req.params.id)) {
+  const deviceId = typeof req.query.deviceId === "string" ? req.query.deviceId : undefined;
+  if (!unregisterPrivateProfile(req.params.id, deviceId)) {
     return res.status(404).json({ error: "No private profile is registered with this id." });
   }
   res.json({ success: true });

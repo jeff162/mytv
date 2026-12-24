@@ -89,29 +89,38 @@ export function findHouseholdMember(profileId: string): HouseholdMember | undefi
  * registered private profiles, other than `profileId`. The rows have the
  * profile list's shape, a private profile showing as belonging to its
  * device, so the clients label both alike. A private one says which device
- * took it local, if one did (server/services/profileTakeLocal.ts).
+ * took it local, if one did (server/services/profileTakeLocal.ts), and each
+ * whether it uses the household source list, on any device for a private
+ * one, so a device knows whether the list is in use.
  */
 export function listRecipients(profileId: string | undefined) {
   type Row = Pick<ProfileRow, "id" | "name" | "initials" | "color" | "ownerKind"> & {
     ownerDeviceName: string | null;
     takenLocalBy: string | null;
+    useHouseholdSources: 0 | 1;
     private: 0 | 1;
   };
   const rows = db
     .prepare(
       `
       SELECT id, name, initials, color, ownerKind, ownerDeviceName, NULL AS takenLocalBy,
-        0 AS private
+        useHouseholdSources, 0 AS private
       FROM profiles WHERE id != ?
       UNION ALL
       SELECT id, name, initials, color, 'device' AS ownerKind, ownerDeviceName, takenLocalBy,
+        EXISTS (SELECT 1 FROM private_household_users WHERE privateProfileId = private_profiles.id)
+          AS useHouseholdSources,
         1 AS private
       FROM private_profiles WHERE id != ?
       ORDER BY name COLLATE NOCASE ASC
     `,
     )
     .all(profileId ?? "", profileId ?? "") as Row[];
-  return rows.map((row) => ({ ...row, private: row.private === 1 }));
+  return rows.map((row) => ({
+    ...row,
+    useHouseholdSources: row.useHouseholdSources === 1,
+    private: row.private === 1,
+  }));
 }
 
 /**

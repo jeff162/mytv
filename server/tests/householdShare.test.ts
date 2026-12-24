@@ -21,7 +21,7 @@ test.after(() => {
 
 test.beforeEach(() => {
   db.exec(
-    "DELETE FROM sync_operations; DELETE FROM shows; DELETE FROM recommendations; DELETE FROM contacts; DELETE FROM profiles; DELETE FROM received_recommendations; DELETE FROM sent_recommendations; DELETE FROM pending_recommendations; DELETE FROM private_profiles; DELETE FROM sync_devices; DELETE FROM sources;",
+    "DELETE FROM sync_operations; DELETE FROM shows; DELETE FROM recommendations; DELETE FROM contacts; DELETE FROM profiles; DELETE FROM received_recommendations; DELETE FROM sent_recommendations; DELETE FROM pending_recommendations; DELETE FROM private_profiles; DELETE FROM private_household_users; DELETE FROM sync_devices; DELETE FROM sources;",
   );
   db.exec(`
     INSERT INTO profiles (id, name) VALUES ('alice', 'Alice'), ('bob', 'Bob'), ('carol', 'Carol');
@@ -63,7 +63,7 @@ async function register(baseUrl: string, profileId: string, body: Record<string,
   return fetch(`${baseUrl}/api/share/private-profiles/${profileId}`, {
     method: "PUT",
     headers: { "content-type": "application/json", "x-profile-id": profileId },
-    body: JSON.stringify(body),
+    body: JSON.stringify({ deviceId: `${profileId}-phone`, ...body }),
   });
 }
 
@@ -533,10 +533,13 @@ test("a profile taken local keeps only its identity and its waiting sends", asyn
     );
     // Its waiting send is still listed for it, from the registration.
     assert.equal((await inboxOf(baseUrl, "dana")).length, 1);
-    // Nobody else used the household list.
+    // It goes on using the household list, as its last user, so the list stays.
+    assert.deepEqual(db.prepare("SELECT * FROM private_household_users").all(), [
+      { privateProfileId: "dana", deviceId: "dana-phone" },
+    ]);
     assert.equal(
       count("SELECT COUNT(*) AS count FROM sources WHERE profileId = '__household__'"),
-      0,
+      1,
     );
 
     // Another device's sync is told it was taken local, not just gone.

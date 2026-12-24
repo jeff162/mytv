@@ -7,7 +7,7 @@
 // one on its own, sources linked "Same as" and "Provided by", a paused source,
 // a movie, an archived show, specials being watched, every episode mark state,
 // recommenders linked to a friend and named only, a friend whose profile is
-// private, names with non-ASCII capitals, and the household sends and receipts
+// private and uses the household source list, names with non-ASCII capitals, and the household sends and receipts
 // between profiles. `fullBackup.test.ts` fails when a new column is left empty
 // here, so grow it with the schema.
 //
@@ -68,6 +68,7 @@ const TABLES: Record<string, Row[]> = {
       registeredAt: 1_700_000_300_000,
     },
   ],
+  private_household_users: [{ privateProfileId: PRIVATE, deviceId: "device-robin" }],
   sources: [
     source("src-netflix", HOUSEHOLD_SOURCE_SCOPE_ID, "Netflix"),
     {

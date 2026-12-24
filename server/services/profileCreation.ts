@@ -78,9 +78,9 @@ export function readSearchForMatches(
  * Adds a profile. One made here starts using the household source list
  * if some profile does (server/services/householdSources.ts), with its own
  * list empty, so it joins with nothing to merge. A device adding a profile
- * it made (`POST /api/sync/profiles`) passes `ownSources`: the profile
- * arrives with its own list, which joining would have to merge, so it
- * starts on that list and joins afterwards like any profile.
+ * it made (`POST /api/sync/profiles`) passes `ownSources`, since the
+ * profile arrives with its own list; the route puts it on the household
+ * list if it was using that one.
  */
 export function insertProfile(
   body: Record<string, unknown>,

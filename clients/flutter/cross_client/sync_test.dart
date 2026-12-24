@@ -53,6 +53,7 @@ void main() {
         madeOnDevice: 'phone-local',
       );
       await web.setHouseholdSources(profileId, false);
+      await web.setSearchForMatches(profileId, false);
       await web.addShow(profileId, title: 'Andor', status: 'watching');
       await web.addSource(profileId, name: 'Disney+');
       final device = await Device.joined(
@@ -77,6 +78,7 @@ void main() {
       expect((await web.profileIds()).household, contains(profileId));
       expect((await web.shows(profileId)).keys, ['Andor']);
       expect((await web.sources(profileId)).keys, ['Disney+']);
+      expect(await web.searchForMatches(profileId), isFalse);
     });
 
     // Scenario 2 in docs/sync-scenarios.md: all of it from the snapshot.

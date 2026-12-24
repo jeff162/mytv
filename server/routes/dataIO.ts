@@ -125,6 +125,7 @@ export const FULL_BACKUP_TABLES = {
   sentRecommendations: "sent_recommendations",
   pendingRecommendations: "pending_recommendations",
   privateProfiles: "private_profiles",
+  privateHouseholdUsers: "private_household_users",
 } as const;
 
 // How a backup reads a table whose rows carry their title's details.
@@ -926,6 +927,9 @@ function importFullBackup(
   const privateProfiles: any[] = Array.isArray(payload.privateProfiles)
     ? payload.privateProfiles
     : [];
+  const privateHouseholdUsers: any[] = Array.isArray(payload.privateHouseholdUsers)
+    ? payload.privateHouseholdUsers
+    : [];
   // Registrations are kept so the sends waiting with them still name their
   // sender and recipient; a device that still has the profile registers it
   // again anyway. One whose id is now a household profile is left out.
@@ -945,6 +949,15 @@ function importFullBackup(
         r.registeredAt ?? Date.now(),
         r.id,
       );
+  // The copies using the household list, which goes when nothing does. One
+  // whose registration was left out goes with it.
+  const insertPrivateHouseholdUser = (r: any) =>
+    db
+      .prepare(
+        `INSERT OR IGNORE INTO private_household_users (privateProfileId, deviceId)
+         SELECT ?, ? WHERE EXISTS (SELECT 1 FROM private_profiles WHERE id = ?)`,
+      )
+      .run(r.privateProfileId, r.deviceId, r.privateProfileId);
 
   const exportedAt = typeof payload.exportedAt === "number" ? payload.exportedAt : Date.now();
   const insertProfile = (p: any) => {
@@ -1034,6 +1047,7 @@ function importFullBackup(
         ).run(r.id, r.senderProfileId, r.recipientProfileId, r.shows, r.sentAt ?? Date.now());
       }
       for (const r of privateProfiles) insertPrivateProfile(r);
+      for (const r of privateHouseholdUsers) insertPrivateHouseholdUser(r);
       // The household list exists only while a profile uses it.
       dropHouseholdSourcesIfUnused();
       return;
@@ -1183,6 +1197,7 @@ function importFullBackup(
       ).run(r.id, r.senderProfileId, r.recipientProfileId, r.shows, r.sentAt ?? Date.now());
     }
     for (const r of privateProfiles) insertPrivateProfile(r);
+    for (const r of privateHouseholdUsers) insertPrivateHouseholdUser(r);
     dropHouseholdSourcesIfUnused();
   })();
 

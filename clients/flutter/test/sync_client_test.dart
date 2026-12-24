@@ -135,17 +135,13 @@ void main() {
         await client.pullOperations(since: 3);
         await client.fetchGenerations();
 
-        expect(
-          [for (final url in requests) url.queryParameters['scope']],
-          [
-            'household',
-            'household',
-            'household',
-            'household',
-            'household',
-            null,
-          ],
-        );
+        expect([
+          for (final url in requests) url.queryParameters['scope'],
+        ], everyElement('household'));
+        // The server keeps a private profile's use of the list per device.
+        for (final request in [requests[2], requests[4], requests[5]]) {
+          expect(request.queryParameters['deviceId'], 'test-device');
+        }
         expect(requests[4].queryParameters['since'], '3');
       },
     );

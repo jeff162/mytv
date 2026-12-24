@@ -191,6 +191,88 @@ void main() {
     );
   }
 
+  test('Search for Matches goes with a profile joining the server, over a '
+      'change queued before it was private', () async {
+    await saveProfiles(
+      local: [
+        {'id': 'robin', 'name': 'Robin', 'searchForMatches': true},
+      ],
+    );
+    await database.enqueueOperation(
+      LocalSyncQueueItem(
+        operationId: 'old-setting',
+        profileId: 'robin',
+        entityType: 'profile',
+        entityId: 'robin',
+        action: 'update',
+        payloadJson: jsonEncode({'id': 'robin', 'searchForMatches': true}),
+        createdAt: 1,
+      ),
+    );
+    await SessionBootstrapService(
+      database: database,
+      httpClient: server.client,
+    ).saveLocalSearchForMatches('robin', false);
+
+    await orchestrator().addProfileToServer(
+      (await SessionBootstrapService.storedProfile(database, 'robin'))!,
+    );
+
+    final body = server.addBodies.single;
+    expect((body['profile'] as Map)['searchForMatches'], isFalse);
+    expect(body['operations'], isEmpty);
+  });
+
+  test('a name and picture edited on this device alone are not undone by '
+      'older edits when the profile joins', () async {
+    await saveProfiles(
+      local: [
+        {'id': 'robin', 'name': 'Rob', 'initials': 'RO', 'color': '00695c'},
+      ],
+    );
+    for (final (index, change) in [
+      {'name': 'Rob', 'initials': 'RO'},
+      {'color': '00695c'},
+      {'searchForMatches': true},
+    ].indexed) {
+      await database.enqueueOperation(
+        LocalSyncQueueItem(
+          operationId: 'old-edit-$index',
+          profileId: 'robin',
+          entityType: 'profile',
+          entityId: 'robin',
+          action: 'update',
+          payloadJson: jsonEncode({'id': 'robin', ...change}),
+          createdAt: index,
+        ),
+      );
+    }
+    await SessionBootstrapService(
+      database: database,
+      httpClient: server.client,
+    ).updateLocalProfile(
+      profileId: 'robin',
+      name: 'Robin',
+      initials: null,
+      color: '2e7d32',
+      private: false,
+    );
+
+    await orchestrator().joinWaitingProfiles();
+
+    final body = server.addBodies.single;
+    final sent = body['profile'] as Map;
+    expect(
+      (sent['name'], sent['initials'], sent['color']),
+      ('Robin', null, '2e7d32'),
+    );
+    // A setting the editor does not hold keeps its change.
+    expect(
+      [for (final op in body['operations'] as List) (op as Map)['operationId']],
+      ['old-edit-2'],
+    );
+  });
+
   group('joining a server profile', () {
     setUp(() async {
       await saveProfiles(
@@ -323,6 +405,7 @@ void main() {
         'ownerKind': 'device',
         'ownerDeviceId': 'device-1',
         'ownerDeviceName': "Jo's phone",
+        'searchForMatches': true,
       });
       expect(
         [

@@ -177,7 +177,7 @@ class Api {
   ): Promise<{ generations: Generations; serverStart: ServerStart }> {
     const query = new URLSearchParams();
     if (known.profileGeneration !== undefined) {
-      query.set("profileGeneration", String(known.profileGeneration));
+      query.set("generation", String(known.profileGeneration));
     }
     if (known.cursor !== undefined) query.set("cursor", String(known.cursor));
     if (known.start) {

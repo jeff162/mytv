@@ -323,6 +323,13 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         );
         _refreshSnapshot();
       },
+      onHouseholdSourcesUnavailable: (profile) {
+        _showMessage(
+          'No profile uses the household source list any more, so '
+          '${profile.name} is back to its own sources.',
+        );
+        _refreshSnapshot();
+      },
       titleHolderProvider: () async => TitleHolder(
         watchRegion: await _tmdbService.watchRegion(),
         asksTmdb: await _tmdbService.isConfigured(),
@@ -688,8 +695,10 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   /// A server that speaks another protocol refuses everything, so its
   /// banner wins over the rest, which can't be settled until it is fixed.
   /// A profile kept apart after a reset is not syncing at all, so its
-  /// banner wins over held collisions, which wait until it syncs again.
-  /// Both need the user to act on their data, so they win over a newer
+  /// banner wins over held collisions, which wait until it syncs again. So
+  /// does the question about a household source list that is gone, which only
+  /// a profile that syncs nothing else can have.
+  /// All need the user to act on their data, so they win over a newer
   /// build, which waits behind them.
   Widget? _syncBanner(HomeSnapshot data) {
     final protocolBanner = _protocolMismatchBanner();
@@ -698,6 +707,15 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       return SyncBanner(
         message: "This profile isn't syncing · Tap to reload",
         onTap: () => unawaited(_offerReloadOfKeptProfile()),
+      );
+    }
+    if (data.householdSourcesAside) {
+      return SyncBanner(
+        message: 'Household Sources is gone · Tap to choose',
+        onTap: () {
+          final profile = _activeProfile(data);
+          if (profile != null) unawaited(_askAboutHouseholdCopy(profile));
+        },
       );
     }
     final count = data.collisionsToDecide;
@@ -830,6 +848,36 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       SyncResetKind.deviceAway => SyncResetPrompt.deviceAway,
     };
     unawaited(_showSyncResetPrompt(prompt, reset.unsyncedChanges));
+  }
+
+  /// The profiles asked in this run what to do with their copy of a
+  /// household source list that is gone, so reloads do not ask again. The
+  /// banner still does, and so does the next start.
+  final _askedAboutHouseholdCopy = <String>{};
+
+  /// Asks [profile]'s user what to do with this device's copy of a household
+  /// source list that is gone. Closing the question leaves it for later, with
+  /// the copy still in use. Returns whether it was answered.
+  Future<bool> _askAboutHouseholdCopy(AppProfile profile) async {
+    if (!mounted || _resetPromptOpen) return false;
+    _resetPromptOpen = true;
+    _askedAboutHouseholdCopy.add(profile.id);
+    var answered = false;
+    try {
+      await showDialog<void>(
+        context: context,
+        barrierColor: Colors.black54,
+        builder: (context) => HouseholdSourcesDialog(
+          prompt: HouseholdSourcesPrompt.gone,
+          loadStatus: () => _householdSources.status(profile),
+          onConfirm: (leave) async =>
+              answered = await _changeHouseholdSources(profile, false, leave),
+        ),
+      );
+    } finally {
+      _resetPromptOpen = false;
+    }
+    return answered;
   }
 
   /// Offers the server's copy again for a profile whose copy here was kept
@@ -1031,6 +1079,11 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       _announceProfilesKeptOnDevice(data);
       _announceProfilesGivenAway(data);
       _offerServerSwitch(data.session.serverIdentityChange);
+      if (_activeProfile(data) case final profile?
+          when data.householdSourcesAside &&
+              !_askedAboutHouseholdCopy.contains(profile.id)) {
+        unawaited(_askAboutHouseholdCopy(profile));
+      }
       // The inbox follows the reload's online state, so it goes offline and
       // back with the banner.
       final access = _householdInboxAccess(data);
@@ -2800,6 +2853,14 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       _requestOpportunisticSync();
       return;
     }
+    // Its answer decides what the profile joins with, so it comes first; the
+    // profile waits for it.
+    if (profile.householdSourcesAside != null &&
+        !await _askAboutHouseholdCopy(profile)) {
+      _refreshSnapshot();
+      return;
+    }
+    if (!mounted) return;
     setState(() {
       _isSyncing = true;
     });
@@ -2866,8 +2927,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   /// Takes [profile] off this device after a confirm. A profile only on
   /// this device is deleted. A server profile's unsent changes are sent
   /// first if the server can be reached, and dropped if not; the profile
-  /// stays on the server. Removing the active profile goes back to choosing
-  /// one, which is first run when no profile is left.
+  /// stays on the server. So are a private profile's changes to the household
+  /// source list, which others share. Removing the active profile goes back to
+  /// choosing one, which is first run when no profile is left.
   Future<void> _removeProfile(
     SessionBootstrapResult session,
     AppProfile profile,
@@ -2892,8 +2954,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     if (!deviceOnly && unsent > 0) setState(() => _isSyncing = true);
     final sent = await _opportunisticSyncService.runExclusive(() async {
       final sent =
-          deviceOnly ||
-          unsent == 0 ||
+          (!deviceOnly && unsent == 0) ||
           await _syncOrchestrator.sendBeforeRemoving(profile.id);
       await _sessionProfileService.removeProfileFromDevice(profile);
       return sent;
@@ -2929,8 +2990,14 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     });
     try {
       final activeProfileId = _activeProfileId;
-      // A profile waiting to join syncs, which joins it.
+      // A profile waiting to join syncs, which joins it, and a private one
+      // using the household source list syncs that.
       if (activeProfileId != null &&
+          await SessionBootstrapService.sourceScopeId(
+                LocalDatabase.instance,
+                activeProfileId,
+              ) !=
+              householdSourceScopeId &&
           await SessionBootstrapService.isDeviceOnlyProfile(
             LocalDatabase.instance,
             activeProfileId,
@@ -4269,6 +4336,14 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     final data = _lastSnapshot;
     final profile = data == null ? null : _activeProfile(data);
     if (profile == null) return false;
+    return _changeHouseholdSources(profile, use, leave);
+  }
+
+  Future<bool> _changeHouseholdSources(
+    AppProfile profile,
+    bool use,
+    String? leave,
+  ) async {
     final bool serverMakesIt;
     try {
       serverMakesIt = use

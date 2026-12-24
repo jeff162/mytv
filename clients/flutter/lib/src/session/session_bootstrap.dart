@@ -188,6 +188,16 @@ class SessionBootstrapService {
             givenAway: givenAway,
           )
         : const <AppProfile>[];
+    // The new server's household list, if it has one, is another one. Before
+    // the server is remembered, so no sync can mix the two.
+    if (switchedServer) {
+      await setHouseholdSourcesAside(database);
+      // With no profile here on the list, a copy can still wait for changes
+      // to be sent after a leave. They were meant for the old server's list.
+      if (!await householdSourcesUsedHere(database)) {
+        await database.deleteAllProfileData(householdSourceScopeId);
+      }
+    }
     // A profile this device synced with the old server that the new one
     // also has: this device's copy came from elsewhere, so its next sync
     // asks whether to reload it or keep it, as after a reset. One this
@@ -314,8 +324,6 @@ class SessionBootstrapService {
       final registration = await registrations();
       if (await takenLocalElsewhere(
         database,
-        profile,
-        registered: registration.containsKey(profile.id),
         takenLocalBy: registration[profile.id],
       )) {
         if (_belongsTo(profile, deviceId)) {
@@ -353,28 +361,23 @@ class SessionBootstrapService {
     }
   }
 
-  /// Whether [profile], a server profile the server no longer has, was
-  /// taken local by another device: the server [registered] it as private
-  /// under the same id (`server/services/profileTakeLocal.ts`). A profile
-  /// only ever private was never on the server, so no other device holds
-  /// it. The device that took it local is never one to drop it, since only
-  /// the step that makes it private there was cut short.
+  /// Whether a server profile the server no longer has was taken local by
+  /// another device: [takenLocalBy], as its registration as private records
+  /// (`server/services/profileTakeLocal.ts`). The device that took it local
+  /// is never one to drop it, since only the step that makes it private
+  /// there was cut short.
   ///
-  /// That device is [takenLocalBy], as the registration records it. A
-  /// registration from before it was recorded leaves it to this device's
-  /// record of the owner, which can be out of date: the web app may have
-  /// given the profile to another device while this one was away.
+  /// A registration that names no device says nothing: a profile deleted on
+  /// the server is kept as private by the first device to notice, which
+  /// registers it too, and the deletion may have been a mistake. One from
+  /// before the device was recorded reads the same, and a spare copy is the
+  /// safer error.
   static Future<bool> takenLocalElsewhere(
-    LocalDatabase database,
-    AppProfile profile, {
-    required bool registered,
-    String? takenLocalBy,
-  }) async {
-    if (!registered) return false;
-    final deviceId = await database.getSetting(_deviceIdKey);
-    if (takenLocalBy != null) return takenLocalBy != deviceId;
-    return !_belongsTo(profile, deviceId);
-  }
+    LocalDatabase database, {
+    required String? takenLocalBy,
+  }) async =>
+      takenLocalBy != null &&
+      takenLocalBy != await database.getSetting(_deviceIdKey);
 
   /// Takes a profile another device took local off this device, with
   /// everything it holds here and its unsent changes: the profile belongs to
@@ -595,41 +598,40 @@ class SessionBootstrapService {
     return _deviceOnlyIds(localProfiles, serverProfiles).contains(profileId);
   }
 
-  /// The profiles waiting to join the server: on this device alone and not
-  /// private.
-  static Future<List<AppProfile>> waitingToJoinProfiles(
+  /// The profiles on this device alone, private or waiting to join.
+  static Future<List<AppProfile>> deviceOnlyProfiles(
     LocalDatabase database,
   ) async {
     final localProfiles = _parseLocalProfiles(
       await database.getSetting(_localProfilesKey),
     );
-    final serverProfiles = _parseProfiles(
-      await database.getSetting(_serverProfilesKey),
+    final deviceOnly = _deviceOnlyIds(
+      localProfiles,
+      _parseProfiles(await database.getSetting(_serverProfilesKey)),
     );
-    final waiting = _waitingToJoinIds(localProfiles, serverProfiles);
     return [
       for (final profile in localProfiles)
-        if (waiting.contains(profile.id)) profile,
+        if (deviceOnly.contains(profile.id)) profile,
     ];
   }
+
+  /// The profiles waiting to join the server: on this device alone and not
+  /// private.
+  static Future<List<AppProfile>> waitingToJoinProfiles(
+    LocalDatabase database,
+  ) async => [
+    for (final profile in await deviceOnlyProfiles(database))
+      if (!profile.private) profile,
+  ];
 
   /// The private profiles on this device: on it alone, by the user's
   /// choice or because this device kept one the server lost.
   static Future<List<AppProfile>> privateProfiles(
     LocalDatabase database,
-  ) async {
-    final localProfiles = _parseLocalProfiles(
-      await database.getSetting(_localProfilesKey),
-    );
-    final serverProfiles = _parseProfiles(
-      await database.getSetting(_serverProfilesKey),
-    );
-    final deviceOnly = _deviceOnlyIds(localProfiles, serverProfiles);
-    return [
-      for (final profile in localProfiles)
-        if (profile.private && deviceOnly.contains(profile.id)) profile,
-    ];
-  }
+  ) async => [
+    for (final profile in await deviceOnlyProfiles(database))
+      if (profile.private) profile,
+  ];
 
   /// Saves the name the user gave this device, on the device and on the
   /// profiles stored here that belong to it. A device-only profile has no
@@ -684,14 +686,13 @@ class SessionBootstrapService {
   /// has no record of it; such an id is left alone, because queuing its
   /// rows on every attempt would pile up duplicates.
   ///
-  /// [leftHousehold] is for a profile that stopped using the household
-  /// source list on the way, as one taken local does: a profile on this
-  /// device alone cannot use it.
+  /// One using the household source list goes on using it. If the server
+  /// dropped the list with it, the next registration says so
+  /// (`SyncOrchestrator.registerPrivateProfiles`).
   static Future<AppProfile?> keepOnDeviceOnly(
     LocalDatabase database,
-    String profileId, {
-    bool leftHousehold = false,
-  }) => database.transaction(() async {
+    String profileId,
+  ) => database.transaction(() async {
     final serverProfiles = _parseProfiles(
       await database.getSetting(_serverProfilesKey),
     );
@@ -705,11 +706,7 @@ class SessionBootstrapService {
     if (found == null) return null;
     // Private, so it is not published again on its own: the server may
     // have lost it because someone deleted it there on purpose.
-    final profile = found.copyWith(
-      private: true,
-      useHouseholdSources: leftHousehold ? false : null,
-      householdJoinedAt: leftHousehold ? () => null : null,
-    );
+    final profile = found.withPrivate(true);
 
     serverProfiles.removeWhere((candidate) => candidate.id == profileId);
     localProfiles
@@ -744,7 +741,8 @@ class SessionBootstrapService {
   }
 
   /// The fields a device-made profile goes to the server with: the same id,
-  /// so friends who added it by id still have it, and its owner.
+  /// so friends who added it by id still have it, its owner, and its
+  /// settings.
   static Future<Map<String, Object?>> serverProfileFields(
     LocalDatabase database,
     AppProfile profile,
@@ -760,6 +758,11 @@ class SessionBootstrapService {
       'ownerDeviceName':
           profile.ownerDeviceName ??
           await DeviceIdentityService(database: database).getDeviceName(),
+      'searchForMatches': profile.searchForMatches,
+      if (profile.sharesHouseholdSources) ...{
+        'useHouseholdSources': true,
+        'householdJoinedAt': ?profile.householdJoinedAt,
+      },
     };
   }
 
@@ -920,19 +923,22 @@ class SessionBootstrapService {
       return null;
     }
 
-    final updated = AppProfile(
-      id: profiles[index].id,
-      name: name,
-      initials: initials,
-      color: color,
-      ownerKind: profiles[index].ownerKind,
-      ownerDeviceId: profiles[index].ownerDeviceId,
-      ownerDeviceName: profiles[index].ownerDeviceName,
-      private: private,
-      searchForMatches: profiles[index].searchForMatches,
-    );
+    final updated = AppProfile.fromJson({
+      ...profiles[index].toJson(),
+      'name': name,
+      'initials': initials,
+      'color': color,
+      'private': private,
+    });
     profiles[index] = updated;
-    await _saveLocalProfiles(profiles);
+    await database.transaction(() async {
+      await _saveLocalProfiles(profiles);
+      await _dropQueuedChanges(database, profileId, const {
+        'name',
+        'initials',
+        'color',
+      });
+    });
     return updated;
   }
 
@@ -1072,7 +1078,8 @@ class SessionBootstrapService {
   }
 
   /// Saves Search for Matches for a profile on this device alone. Returns
-  /// the saved profile, or null when it is no longer on this device.
+  /// the saved profile, or null when it is no longer on this device. The
+  /// server learns it with the profile when it joins.
   Future<AppProfile?> saveLocalSearchForMatches(
     String profileId,
     bool value,
@@ -1082,9 +1089,160 @@ class SessionBootstrapService {
     if (index < 0) return null;
     final updated = profiles[index].copyWith(searchForMatches: value);
     profiles[index] = updated;
-    await _saveLocalProfiles(profiles);
+    await database.transaction(() async {
+      await _saveLocalProfiles(profiles);
+      await _dropQueuedChanges(database, profileId, const {'searchForMatches'});
+    });
     return updated;
   }
+
+  /// Drops the changes to any of [fields] queued while [profileId] was on
+  /// the server, for later ones made on this device alone: sent when the
+  /// profile joins, they would undo them. A change is dropped whole, because
+  /// name and picture are queued together and each setting on its own
+  /// ([_saveServerProfileChange]).
+  static Future<void> _dropQueuedChanges(
+    LocalDatabase database,
+    String profileId,
+    Set<String> fields,
+  ) async {
+    final queued = await database.getQueuedOperations(
+      profileId: profileId,
+      limit: null,
+      entityTypes: const {'profile'},
+    );
+    await database.markOperationsApplied([
+      for (final item in queued)
+        if ((jsonDecode(item.payloadJson ?? '{}') as Map).keys.any(
+          fields.contains,
+        ))
+          item.operationId,
+    ]);
+    await database.purgeAppliedOperations(profileId: profileId);
+  }
+
+  /// Saves whether a profile on this device alone uses the household source
+  /// list, from [at]. Nothing is queued: the server learns it from the
+  /// profile's registration, or with the profile when it joins. No longer
+  /// using the list also gives up a copy set aside,
+  /// which goes with its last user here.
+  static Future<void> saveLocalHouseholdSources(
+    LocalDatabase database,
+    String profileId, {
+    required bool use,
+    required int at,
+  }) => database.transaction(() async {
+    final profiles = _parseLocalProfiles(
+      await database.getSetting(_localProfilesKey),
+    );
+    await _storeProfiles(database, _localProfilesKey, [
+      for (final profile in profiles)
+        profile.id != profileId
+            ? profile
+            : profile.copyWith(
+                useHouseholdSources: use,
+                householdJoinedAt: () => use ? at : null,
+                householdSourcesAside: () => null,
+              ),
+    ]);
+    await _dropQueuedChanges(database, profileId, const {
+      'useHouseholdSources',
+    });
+    await _dropAnsweredHouseholdCopies(database, before: profiles);
+  });
+
+  /// Sets this device's copy of the household source list aside when that
+  /// list is gone (the server has none any more, or is a different one), for
+  /// the profiles on this device alone that use it: each goes on using the
+  /// copy until its user says what to do with it
+  /// ([AppProfile.householdSourcesAside]). Changes to it still unsent are in
+  /// its rows already, and there is no list left to send them to.
+  ///
+  /// It has its own id, because profiles here may meanwhile use the new
+  /// server's list, or start the list again, and the two would mix. Server
+  /// profiles are left alone: the server says which list each uses.
+  ///
+  /// With no copy here, or an empty one, there is nothing to ask. Those
+  /// profiles go back to their own lists, and are returned.
+  static Future<List<AppProfile>> setHouseholdSourcesAside(
+    LocalDatabase database,
+  ) => database.transaction(() async {
+    final localProfiles = _parseLocalProfiles(
+      await database.getSetting(_localProfilesKey),
+    );
+    final using = [
+      for (final profile in await deviceOnlyProfiles(database))
+        if (profile.sharesHouseholdSources) profile,
+    ];
+    if (using.isEmpty) return const [];
+    final copied = (await database.getSources(
+      profileId: householdSourceScopeId,
+    )).isNotEmpty;
+    final asideId = '$householdSourceScopeId:${_uuid.v4()}';
+    final usingIds = {for (final profile in using) profile.id};
+    if (copied) {
+      await database.moveSources(from: householdSourceScopeId, to: asideId);
+    }
+    await _storeProfiles(database, _localProfilesKey, [
+      for (final profile in localProfiles)
+        !usingIds.contains(profile.id)
+            ? profile
+            : copied
+            ? profile.copyWith(householdSourcesAside: () => asideId)
+            : profile.copyWith(
+                useHouseholdSources: false,
+                householdJoinedAt: () => null,
+              ),
+    ]);
+    await database.deleteAllProfileData(householdSourceScopeId);
+    return copied ? const [] : using;
+  });
+
+  /// Deletes the household copies set aside that [before] used and no
+  /// profile here still does.
+  static Future<void> _dropAnsweredHouseholdCopies(
+    LocalDatabase database, {
+    required List<AppProfile> before,
+  }) async {
+    final waiting = {
+      for (final profile in _parseLocalProfiles(
+        await database.getSetting(_localProfilesKey),
+      ))
+        profile.householdSourcesAside,
+    };
+    for (final id in {
+      for (final profile in before) ?profile.householdSourcesAside,
+    }.difference(waiting)) {
+      await database.deleteAllProfileData(id);
+    }
+  }
+
+  /// Whether any profile on this device uses the household source list it
+  /// syncs, leaving out [exceptProfileId].
+  static Future<bool> householdSourcesUsedHere(
+    LocalDatabase database, {
+    String? exceptProfileId,
+  }) async =>
+      [
+        ...await addedServerProfiles(database),
+        ...await deviceOnlyProfiles(database),
+      ].any(
+        (profile) =>
+            profile.id != exceptProfileId && profile.sharesHouseholdSources,
+      );
+
+  /// Whether another profile uses the household source list, as far as this
+  /// device knows: from the profiles it can see, and what the server last
+  /// said ([SyncResetStore.householdUsedElsewhere]).
+  static Future<bool> householdSourcesUsedByOthers(
+    LocalDatabase database,
+    AppProfile profile,
+  ) async =>
+      (await knownServerProfiles(
+        database,
+      )).any((other) => other.id != profile.id && other.useHouseholdSources) ||
+      await householdSourcesUsedHere(database, exceptProfileId: profile.id) ||
+      await SyncResetStore(database).householdUsedElsewhere(profile.id);
 
   /// The profile [profileId] as this device has it, with its unsent edits:
   /// a server profile or one on this device alone. Null when it has none.
@@ -1174,8 +1332,10 @@ class SessionBootstrapService {
   Future<void> removeProfileFromDevice(String profileId) async {
     final profiles = await _loadLocalProfilesForEditing();
     if (profiles.any((profile) => profile.id == profileId)) {
+      final before = [...profiles];
       profiles.removeWhere((profile) => profile.id == profileId);
       await _saveLocalProfiles(profiles);
+      await _dropAnsweredHouseholdCopies(database, before: before);
     }
     await _forgetAddedProfile(database, profileId);
     await database.deleteAllProfileData(profileId);

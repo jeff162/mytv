@@ -21,6 +21,8 @@ class HomeSnapshot {
     required this.useHouseholdSources,
     required this.searchForMatchesWhenAddingShows,
     this.holdsHouseholdList = false,
+    this.householdSourcesInUse = false,
+    this.householdSourcesAside = false,
     this.rejectedSyncReport,
     this.keptOnDevice = false,
     this.collisionsToDecide = 0,
@@ -46,6 +48,15 @@ class HomeSnapshot {
   /// This device holds the household source list, so the active profile
   /// can join or leave it offline.
   final bool holdsHouseholdList;
+
+  /// Whether another profile uses the household source list, as far as this
+  /// device knows. A profile on this device alone can join only then.
+  final bool householdSourcesInUse;
+
+  /// The household source list the active profile uses is gone, and its user
+  /// has yet to say what to do with this device's copy
+  /// (`AppProfile.householdSourcesAside`).
+  final bool householdSourcesAside;
   final RejectedSyncReport? rejectedSyncReport;
 
   /// The web build in a browser tab was told to stay there (Use MyTV in this

@@ -1571,6 +1571,18 @@ class LocalDatabase {
     return db.delete(table, where: 'profileId = ?', whereArgs: [profileId]);
   }
 
+  /// Moves the source list kept under [from] to [to], leaving its queued
+  /// changes behind.
+  Future<void> moveSources({required String from, required String to}) async {
+    final db = await _requireDb();
+    await db.update(
+      'sources',
+      {'profileId': to},
+      where: 'profileId = ?',
+      whereArgs: [from],
+    );
+  }
+
   /// Deletes everything this device holds for [profileId]: its rows in
   /// every profile table, its queued changes, and the settings kept for it,
   /// whose keys end in the profile's id or have it as a segment

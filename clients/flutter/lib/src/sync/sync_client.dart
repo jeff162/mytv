@@ -51,9 +51,11 @@ class SyncClient {
   final Future<String?> Function() profileIdProvider;
 
   /// Whether the sync requests ([registerDevice], [updateCursor],
-  /// [fetchSnapshot], [pushOperations] and [pullOperations]) are for the
+  /// [fetchGenerations], [fetchSnapshot], [pushOperations] and [pullOperations]) are for the
   /// household source list's log rather than the profile's. They still act
-  /// as the profile, which must use the household list.
+  /// as the profile, which must use the household list; a private profile
+  /// has no other log on the server. The server keeps a private profile's use
+  /// of the list per device, so these requests name this one.
   final bool household;
 
   http.Client get _httpClient => _server.httpClient;
@@ -164,7 +166,7 @@ class SyncClient {
   /// household log's rows are its sources alone.
   Future<ProfileSnapshot> fetchSnapshot() async {
     final response = await _httpClient.get(
-      _syncUri('/api/sync/snapshot'),
+      _syncUri('/api/sync/snapshot', {'deviceId': deviceId}),
       headers: await _headers(),
     );
     final snapshot = ProfileSnapshot.fromJson(_expectSuccess(response));
@@ -207,22 +209,26 @@ class SyncClient {
   }
 
   /// The profile's current sync generations, and the server's current run
-  /// (null from a server from before runs were recorded).
+  /// (null from a server from before runs were recorded), and whether
+  /// anything but this device's copy of the profile uses the household
+  /// source list.
   ///
-  /// [profileGeneration], [cursor] and [start] are what this device last
+  /// [generation] (the log's), [cursor] and [start] are what this device last
   /// synced against. With them the server notices a database put back from
   /// an older copy, and raises every generation so this device and the
   /// others ask about it as after a restore.
-  Future<({SyncGenerations generations, ServerStart? serverStart})>
-  fetchGenerations({
-    int? profileGeneration,
-    int? cursor,
-    ServerStart? start,
-  }) async {
+  Future<
+    ({
+      SyncGenerations generations,
+      ServerStart? serverStart,
+      bool householdUsedElsewhere,
+    })
+  >
+  fetchGenerations({int? generation, int? cursor, ServerStart? start}) async {
     final response = await _httpClient.get(
-      _uri('/api/sync/generations', {
-        if (profileGeneration != null)
-          'profileGeneration': '$profileGeneration',
+      _syncUri('/api/sync/generations', {
+        'deviceId': deviceId,
+        if (generation != null) 'generation': '$generation',
         if (cursor != null) 'cursor': '$cursor',
         if (start != null) ...{
           'startNumber': '${start.number}',
@@ -242,6 +248,7 @@ class SyncClient {
     return (
       generations: generations,
       serverStart: ServerStart.fromJson(payload['serverStart']),
+      householdUsedElsewhere: payload['householdSourcesInUse'] == true,
     );
   }
 
@@ -402,7 +409,14 @@ class SyncClient {
   /// Registers a private profile on the server by identity only (name,
   /// picture and device name), so the household can send to it and it can
   /// send, or updates that. Repeating it is safe.
-  Future<void> registerPrivateProfile(AppProfile profile) async {
+  ///
+  /// [useHouseholdSources] asks for this device's copy to use the household
+  /// source list. `granted` is false when the server has no list for it to
+  /// use, and `usedElsewhere` is whether anything else uses the list.
+  Future<({bool granted, bool usedElsewhere})> registerPrivateProfile(
+    AppProfile profile, {
+    required bool useHouseholdSources,
+  }) async {
     final response = await _httpClient.put(
       _uri('/api/share/private-profiles/${Uri.encodeComponent(profile.id)}'),
       headers: await _headers(),
@@ -411,16 +425,25 @@ class SyncClient {
         'initials': profile.initials,
         'color': ?profile.color,
         'ownerDeviceName': profile.ownerDeviceName,
+        'deviceId': deviceId,
+        'useHouseholdSources': useHouseholdSources,
       }),
     );
-    _expectSuccess(response);
+    final payload = _expectSuccess(response);
+    return (
+      granted: payload['useHouseholdSources'] == true,
+      usedElsewhere: payload['householdSourcesInUse'] == true,
+    );
   }
 
   /// Removes a private profile's registration and the sends waiting to or
-  /// from it. One already gone counts as removed.
+  /// from it, for its copy on this device. One already gone counts as
+  /// removed.
   Future<void> unregisterPrivateProfile(String profileId) async {
     final response = await _httpClient.delete(
-      _uri('/api/share/private-profiles/${Uri.encodeComponent(profileId)}'),
+      _uri('/api/share/private-profiles/${Uri.encodeComponent(profileId)}', {
+        'deviceId': deviceId,
+      }),
       headers: await _headers(),
     );
     if (response.statusCode == 404) return;
@@ -513,9 +536,9 @@ class SyncClient {
         message,
         response.statusCode,
         profileNotFound: payload['profileNotFound'] == true,
-        takenLocal: payload['takenLocal'] == true,
         takenLocalBy: payload['takenLocalBy'] as String?,
         householdSourcesNotUsed: payload['householdSourcesNotUsed'] == true,
+        householdSourcesGone: payload['householdSourcesGone'] == true,
       );
     }
     return payload;
@@ -544,9 +567,9 @@ class SyncClientException implements Exception {
     this.message,
     this.statusCode, {
     this.profileNotFound = false,
-    this.takenLocal = false,
     this.takenLocalBy,
     this.householdSourcesNotUsed = false,
+    this.householdSourcesGone = false,
   });
 
   final String message;
@@ -556,17 +579,17 @@ class SyncClientException implements Exception {
   /// example because it was deleted there.
   final bool profileNotFound;
 
-  /// With [profileNotFound]: the device the profile belonged to took it
-  /// local, so the server has it only as a private profile's registration.
-  final bool takenLocal;
-
-  /// With [takenLocal]: the id of the device that took it local, when the
-  /// registration records one.
+  /// With [profileNotFound]: the id of the device that took the profile
+  /// local, when one did, so the server has only its registration.
   final String? takenLocalBy;
 
   /// The server refused the household log because the profile does not
   /// use the household source list there.
   final bool householdSourcesNotUsed;
+
+  /// The server did not add a profile that uses the household source list,
+  /// because it has no such list any more.
+  final bool householdSourcesGone;
 
   @override
   String toString() => 'SyncClientException($statusCode): $message';

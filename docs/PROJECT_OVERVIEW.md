@@ -94,8 +94,9 @@ Options that is the same in the web app and on every device. A new profile
 starts on the household list when another profile uses it. Joining switches
 the profile to the household list without adding its own sources. Leaving
 restores the profile's own list, kept while it shared, or adds the household's
-sources to it. The last profile to leave deletes the household list. The Flutter app can join or leave offline while it holds
-the household list.
+sources to it. The last profile to leave deletes the household list. The Flutter app can
+join or leave offline while it holds the household list. A profile kept only
+on a device can join a list another profile uses.
 
 ### Server discovery and connection
 

@@ -42,7 +42,8 @@ Backup, and Replace and Delete All My Data for a profile on the server.
 
 - **Local to device.** The profile editor offers Sync with server or Local to device (a private
   profile), because only an installed app can keep a profile off the server
-  ([backlog](backlog/profiles.md)). A profile only on the device cannot use the household source list.
+  ([backlog](backlog/profiles.md)). Such a profile can use the household source list while another
+  profile does, but cannot start one.
   The device a server profile belongs to can take it local the same way, which the web app cannot,
   having no copy of its own to keep.
 - **Belongs to.** Only the web app's profile editor changes who a profile belongs to: a device that

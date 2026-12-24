@@ -72,10 +72,10 @@ class HomeSnapshotService {
       database,
     ).isKeptOnDevice(effectiveProfileId);
     // The household list's held changes are decided here too while the
-    // profile uses it.
+    // profile shares it.
     final collisionsToDecide =
         await database.countHeldRows(profileId: effectiveProfileId) +
-        (useHouseholdSources
+        (profile != null && profile.sharesHouseholdSources
             ? await database.countHeldRows(profileId: householdSourceScopeId)
             : 0);
     final holdsHouseholdList =
@@ -83,6 +83,12 @@ class HomeSnapshotService {
           database,
         ).householdSourcesGeneration(householdSourceScopeId) !=
         null;
+    final householdSourcesInUse =
+        profile != null &&
+        await SessionBootstrapService.householdSourcesUsedByOthers(
+          database,
+          profile,
+        );
     final usingBrowserTab = await _readBoolSetting(usingBrowserTabKey);
 
     return HomeSnapshot(
@@ -100,6 +106,8 @@ class HomeSnapshotService {
       useHouseholdSources: useHouseholdSources,
       searchForMatchesWhenAddingShows: searchForMatchesWhenAddingShows,
       holdsHouseholdList: holdsHouseholdList,
+      householdSourcesInUse: householdSourcesInUse,
+      householdSourcesAside: profile?.householdSourcesAside != null,
       rejectedSyncReport: rejectedSyncReport,
       keptOnDevice: keptOnDevice,
       collisionsToDecide: collisionsToDecide,

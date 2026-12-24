@@ -99,14 +99,20 @@ class SettingsTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final session = data.session;
     final palette = MyTvPalette.of(context);
-    // The profile's setting, so only for a profile on the server. Offline it
-    // can switch only while this device holds the household list.
+    // Offline a profile can switch only while this device holds the
+    // household list. One only on this device can't start the list, since
+    // that takes a copy of its own list on the server, so it can only join
+    // one in use; one about to join the server chooses once it has.
     final deviceOnly = session.deviceOnlyProfileIds.contains(
       session.activeProfileId,
     );
     final offline = session.instanceId.isEmpty;
-    final householdSourcesNote = deviceOnly
-        ? 'Available for profiles on the server.'
+    final householdSourcesNote = data.householdSourcesAside
+        ? null
+        : session.waitingToJoinProfileIds.contains(session.activeProfileId)
+        ? 'Available once this profile has joined the server.'
+        : deviceOnly && !useHouseholdSources && !data.householdSourcesInUse
+        ? 'Needs a profile on the server to turn it on first.'
         : offline && !data.holdsHouseholdList
         ? 'Needs a connection to the server.'
         : null;
@@ -205,15 +211,19 @@ class SettingsTab extends StatelessWidget {
     );
   }
 
-  /// Asks before switching, as the web does: joining merges the profile's
-  /// sources into the household list, and leaving chooses which list to
-  /// keep.
+  /// Asks before switching, as the web does: leaving chooses which list to
+  /// keep. For a list that is gone, turning it off is the answer to what
+  /// becomes of its sources.
   Future<void> _confirmHouseholdSources(BuildContext context, bool join) {
     return showDialog<void>(
       context: context,
       barrierColor: Colors.black54,
       builder: (context) => HouseholdSourcesDialog(
-        joining: join,
+        prompt: join
+            ? HouseholdSourcesPrompt.join
+            : data.householdSourcesAside
+            ? HouseholdSourcesPrompt.gone
+            : HouseholdSourcesPrompt.leave,
         loadStatus: loadHouseholdSourcesStatus,
         onConfirm: (leave) => onHouseholdSourcesChanged(join, leave),
       ),
@@ -235,18 +245,30 @@ class SettingsTab extends StatelessWidget {
   }
 }
 
+/// What [HouseholdSourcesDialog] asks.
+enum HouseholdSourcesPrompt {
+  join,
+  leave,
+
+  /// The household list a profile on this device alone was using is gone, so
+  /// its user says what to do with the copy here
+  /// (`SessionBootstrapService.setHouseholdSourcesAside`). The answers are
+  /// those of leaving, since the profile stops using the list either way.
+  gone,
+}
+
 /// The confirmation for joining or leaving the household source list, as
 /// the web's (`src/components/HouseholdSourcesDialog.tsx`).
 @visibleForTesting
 class HouseholdSourcesDialog extends StatefulWidget {
   const HouseholdSourcesDialog({
     super.key,
-    required this.joining,
+    required this.prompt,
     required this.loadStatus,
     required this.onConfirm,
   });
 
-  final bool joining;
+  final HouseholdSourcesPrompt prompt;
   final Future<HouseholdSourcesStatus> Function() loadStatus;
 
   /// Called with null to join, or `restore` or `copy` to leave; resolves to
@@ -302,8 +324,9 @@ class _HouseholdSourcesDialogState extends State<HouseholdSourcesDialog> {
   Widget build(BuildContext context) {
     final palette = MyTvPalette.of(context);
     final busy = _saving != null;
+    final gone = widget.prompt == HouseholdSourcesPrompt.gone;
     final cancel = DialogButton(
-      label: 'Cancel',
+      label: gone ? 'Not now' : 'Cancel',
       onPressed: busy ? null : () => Navigator.of(context).pop(),
     );
     return PopScope(
@@ -316,7 +339,7 @@ class _HouseholdSourcesDialogState extends State<HouseholdSourcesDialog> {
             final String title;
             String? body;
             Widget? buttons;
-            if (widget.joining) {
+            if (widget.prompt == HouseholdSourcesPrompt.join) {
               title = status == null
                   ? 'Turn On Household Sources?'
                   : status.householdInUse
@@ -342,16 +365,20 @@ class _HouseholdSourcesDialogState extends State<HouseholdSourcesDialog> {
                 );
               }
             } else {
-              title = 'Stop using Household Sources?';
+              title = gone
+                  ? 'Household Sources is no longer available'
+                  : 'Stop using Household Sources?';
               if (status != null) {
                 final joined = ShowPayloadHelper.formatDate(
                   status.householdJoinedAt,
                 );
                 body = [
-                  if (joined != null)
+                  if (gone)
+                    'The household list this profile used is gone from the server, or this device now uses a different server. You can keep its sources or go back to your own list.'
+                  else if (joined != null)
                     'You joined Household Sources on $joined.',
                   _comparison(status),
-                  if (!status.householdInUse)
+                  if (!gone && !status.householdInUse)
                     'No other profile uses the household list, so it will be deleted.',
                 ].join(' ');
                 buttons = Column(

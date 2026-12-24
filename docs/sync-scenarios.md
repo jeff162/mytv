@@ -93,9 +93,10 @@ sync it.
 locked and the note says who the profile belongs to, or that no device owns it,
 and that the web app can give it to this device. The device it belongs to
 syncs first, then the server removes the profile's data and keeps
-only its name, picture and device name, so the waiting send stays and
-household sends keep working. The device keeps everything, with the household
-sources added to its own list, and the profile is now Device only. The web
+only its name, picture and device name, and that it uses the household list, so
+the waiting send stays and household sends keep working. The device keeps
+everything, the profile is now Device only, and it goes on using the household
+list: source changes still go both ways. The web
 app no longer lists the profile, but lists it under the profile picker as a
 device's profile. The second device drops the profile on its next load or
 sync, with its unsent change and without a message, and asks who is watching
@@ -308,6 +309,38 @@ sync and the web app shows the same list. A profile's setting is the same on
 every device and in the web app: turning it on in one reaches the others on
 their next sync.
 
+### 12a. A private profile uses the household list
+
+**Setup:** A Flutter device with a profile that is Local to device, and a
+profile on the server that does not use the household list.
+
+**Action:** Open **Settings > Options** for the private profile. Turn on
+Household Sources for the server profile, sync the device, and turn it on for
+the private one. Change a source on each side and sync. Then turn it off for
+the server profile, and on the web remove the private profile from the list
+under the profile picker. Sync the device again.
+
+**Expected:** At first the switch is locked, and the note says it needs a
+profile on the server to turn it on first. Once it is on for both, source
+changes go both ways, and none of the private profile's shows, friends or own
+sources reach the server. The private profile keeps the list going after the
+server profile leaves it. Removing the private profile on the web deletes the
+list, so the device asks whether to keep the household's sources or go back
+to the profile's own. Until that is answered the profile goes on showing the
+household's sources, and a banner brings the question back.
+
+### 12b. A profile is deleted from the server while two devices use it
+
+**Setup:** Two Flutter devices sync one profile, which uses the household
+list, as another profile does. The second device holds an unsent change.
+
+**Action:** Delete the profile in the web app. Sync the first device, then the
+second.
+
+**Expected:** Both keep the profile as Device only with its data, the second
+with its unsent change, and both go on using the household list. If no other
+profile used the list, each asks what to do with its sources, as in 12a.
+
 ### 13. Invalid or duplicate source changes do not spread
 
 **Setup:** Create a source operation that duplicates a canonical name or forms
@@ -379,7 +412,9 @@ the Replace asks the same way at its next request, which the server refuses.
 Staying offline asks again on the next start. Switching connects, and
 the profile's first sync asks whether to reload it from the server or keep
 this device's copy. A profile the device used that server A's backup lacks
-stays on the device as a private profile, with its data. A full Merge, or a Replace from server B's own backup,
+stays on the device as a private profile, with its data. A private profile that used the household list is
+asked whether to keep the household's sources, as in 12a, whether or not the new
+server has a list. A full Merge, or a Replace from server B's own backup,
 keeps B's id and asks nothing at connect.
 
 ### 17. The web app's offline queue

@@ -6,6 +6,7 @@ import 'package:mytv_flutter/src/backup/backup_export.dart';
 import 'package:mytv_flutter/src/backup/backup_import.dart';
 import 'package:mytv_flutter/src/local/local_database.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
+import 'package:mytv_flutter/src/session/session_models.dart';
 import 'package:mytv_flutter/src/recommendations/recommender_rows.dart';
 import 'package:mytv_flutter/src/recommendations/share_bundle.dart';
 import 'package:mytv_flutter/src/shows/episode_marks.dart';
@@ -700,7 +701,7 @@ void main() {
       ) => [
         for (final (scope, rows) in restoreSourceLists(
           lists,
-          targetUsesHousehold: shares,
+          householdScopeId: shares ? householdSourceScopeId : null,
           profileId: 'p',
         ))
           '$scope: ${names(rows).join(', ')}',

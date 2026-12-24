@@ -342,6 +342,7 @@ void main() {
       SessionBootstrapService serverAnswering(
         String instanceId, {
         List<String> registered = const [],
+        String? takenLocalBy,
       }) {
         return SessionBootstrapService(
           startupNetworkBudget: _untilAnswered,
@@ -367,7 +368,12 @@ void main() {
                 return http.Response(
                   jsonEncode([
                     for (final id in registered)
-                      {'id': id, 'name': id, 'private': true},
+                      {
+                        'id': id,
+                        'name': id,
+                        'private': true,
+                        'takenLocalBy': takenLocalBy,
+                      },
                   ]),
                   200,
                 );
@@ -385,12 +391,28 @@ void main() {
         final session = await serverAnswering(
           'server-a',
           registered: ['fiona'],
+          takenLocalBy: 'tablet',
         ).bootstrap();
 
         expect(session.profilesRemovedFromServer, isEmpty);
         expect(session.profiles, isEmpty);
         expect(session.activeProfileId, isNull);
         expect(await database.getShows(profileId: 'fiona'), isEmpty);
+      });
+
+      test('is kept when it was deleted and another device kept and '
+          'registered its own copy', () async {
+        await seedCachedProfiles();
+        await database.setSetting(key: 'device.id', value: 'this-phone');
+
+        final session = await serverAnswering(
+          'server-a',
+          registered: ['fiona'],
+        ).bootstrap();
+
+        expect(session.profilesRemovedFromServer.map((p) => p.id), ['fiona']);
+        expect(session.deviceOnlyProfileIds, {'fiona'});
+        expect(await database.getShows(profileId: 'fiona'), hasLength(1));
       });
 
       test('is kept on the device at startup if it was used here', () async {

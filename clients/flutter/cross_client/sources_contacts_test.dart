@@ -257,6 +257,107 @@ void main() {
       expect(await web.sources(otherId), household, reason: 'household kept');
     });
 
+    test('a profile taken local goes on using the household list, and back '
+        'on the server too', () async {
+      await web.dropHouseholdList();
+      final otherId = await web.createProfile('Household keeper');
+      final profileId = await web.createProfile(
+        'Household private',
+        madeOnDevice: 'phone-household',
+      );
+      await web.addSource(otherId, name: 'Netflix');
+      await web.addSource(profileId, name: 'Own');
+      await web.setHouseholdSources(otherId, true);
+      await web.setHouseholdSources(profileId, true);
+      final device = await Device.joined(
+        database(),
+        profileId,
+        deviceId: 'phone-household',
+      );
+      await device.sync();
+
+      await device.takeLocal();
+      await web.addSource(otherId, name: 'Max');
+      await device.sourceEdits.createSource(
+        name: 'Hulu',
+        type: 'streaming',
+        networkName: null,
+        aliasForSourceId: null,
+        providedBySourceId: null,
+        suspendedAt: null,
+      );
+      await device.sync();
+      final household = {
+        for (final name in ['Netflix', 'Max', 'Hulu']) name: expectedSource(),
+      };
+      expect(await device.sources(), household, reason: 'Flutter sources');
+      expect(await web.sources(otherId), household, reason: 'web sources');
+
+      // It keeps the list while it is the only one using it.
+      await web.setHouseholdSources(otherId, false);
+      await device.sync();
+      expect(await device.askedAboutHouseholdCopy(), isFalse);
+      expect(await device.sources(), household);
+
+      await device.syncWithServerAgain();
+      expect(await web.sources(profileId), household);
+      await web.setHouseholdSources(profileId, false);
+      expect((await web.sources(profileId)).keys, ['Own']);
+    });
+
+    test('a profile deleted on the web and kept here goes on using the '
+        'household list while another profile does', () async {
+      await web.dropHouseholdList();
+      final otherId = await web.createProfile('Household stays');
+      final profileId = await web.createProfile('Household deleted');
+      await web.addSource(otherId, name: 'Netflix');
+      await web.setHouseholdSources(otherId, true);
+      await web.setHouseholdSources(profileId, true);
+      final device = await Device.joined(database(), profileId);
+      await device.sync();
+
+      await web.deleteProfile(profileId);
+      await device.sync();
+      await web.addSource(otherId, name: 'Max');
+      await device.sync();
+
+      expect((await web.profileIds()).private, contains(profileId));
+      expect(await device.askedAboutHouseholdCopy(), isFalse);
+      expect(
+        (await device.sources()).keys,
+        unorderedEquals(['Netflix', 'Max']),
+      );
+    });
+
+    test('a profile deleted on the web that was the last to use the household '
+        'list is asked about its sources', () async {
+      await web.dropHouseholdList();
+      final profileId = await web.createProfile('Household last');
+      await web.addSource(profileId, name: 'Netflix');
+      await web.setHouseholdSources(profileId, true);
+      final device = await Device.joined(database(), profileId);
+      await device.sync();
+      await web.addSource(profileId, name: 'Max');
+      await device.sync();
+
+      await web.deleteProfile(profileId);
+      await device.sync();
+      // Registered from the next sync, which finds the list gone.
+      await device.sync();
+
+      expect(await device.askedAboutHouseholdCopy(), isTrue);
+      expect(
+        (await device.sources()).keys,
+        unorderedEquals(['Netflix', 'Max']),
+      );
+      await device.setHouseholdSources(false, leave: 'copy');
+      expect(await device.askedAboutHouseholdCopy(), isFalse);
+      expect(
+        (await device.sources()).keys,
+        unorderedEquals(['Netflix', 'Max']),
+      );
+    });
+
     test('web to Flutter: each friend edit arrives on the next sync', () async {
       final friendId = await web.createProfile('Web friend');
       final profileId = await web.createProfile('Web friends');

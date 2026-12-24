@@ -18,6 +18,7 @@ class AppProfile {
     this.private = false,
     this.useHouseholdSources = false,
     this.householdJoinedAt,
+    this.householdSourcesAside,
     this.searchForMatches = true,
   });
 
@@ -49,18 +50,31 @@ class AppProfile {
   final bool private;
 
   /// Whether the profile uses the household source list rather than its
-  /// own, which it keeps to go back to (ADR-007).
-  /// Never for a profile on this device alone.
+  /// own, which it keeps to go back to (ADR-007). A private profile syncs
+  /// that list too, and nothing else.
   final bool useHouseholdSources;
 
   /// When it started using the household list, for the leave dialog.
   final int? householdJoinedAt;
 
+  /// With [useHouseholdSources], for a profile on this device alone: the id
+  /// this device keeps its copy of a household list under once that list is
+  /// gone, while the user has yet to say what to do with it
+  /// (`setHouseholdSourcesAside`). The profile goes on using that copy, which
+  /// is not synced.
+  final String? householdSourcesAside;
+
   /// Search for Matches When Adding Shows.
   final bool searchForMatches;
 
   /// The id of the source list the profile uses here.
-  String get sourceScopeId => useHouseholdSources ? householdSourceScopeId : id;
+  String get sourceScopeId => useHouseholdSources
+      ? householdSourcesAside ?? householdSourceScopeId
+      : id;
+
+  /// Whether the profile uses the household list as this device syncs it,
+  /// rather than a copy set aside.
+  bool get sharesHouseholdSources => sourceScopeId == householdSourceScopeId;
 
   factory AppProfile.fromJson(Map<String, Object?> json) {
     return AppProfile(
@@ -75,6 +89,7 @@ class AppProfile {
       // The server sends 0 and 1.
       useHouseholdSources: _flag(json['useHouseholdSources'], false),
       householdJoinedAt: (json['householdJoinedAt'] as num?)?.toInt(),
+      householdSourcesAside: json['householdSourcesAside'] as String?,
       searchForMatches: _flag(json['searchForMatches'], true),
     );
   }
@@ -95,6 +110,7 @@ class AppProfile {
     bool? private,
     bool? useHouseholdSources,
     int? Function()? householdJoinedAt,
+    String? Function()? householdSourcesAside,
     bool? searchForMatches,
   }) {
     return AppProfile(
@@ -110,6 +126,9 @@ class AppProfile {
       householdJoinedAt: householdJoinedAt != null
           ? householdJoinedAt()
           : this.householdJoinedAt,
+      householdSourcesAside: householdSourcesAside != null
+          ? householdSourcesAside()
+          : this.householdSourcesAside,
       searchForMatches: searchForMatches ?? this.searchForMatches,
     );
   }
@@ -126,6 +145,7 @@ class AppProfile {
       'private': private,
       'useHouseholdSources': useHouseholdSources,
       'householdJoinedAt': householdJoinedAt,
+      'householdSourcesAside': ?householdSourcesAside,
       'searchForMatches': searchForMatches,
     };
   }

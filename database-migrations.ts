@@ -37,7 +37,7 @@ export const BASELINE_SCHEMA_VERSION = 47;
  * bump the version in `shared/protocol.json` (see `src/lib/protocol.ts`)
  * and convert the sync log here along with the rows.
  */
-export const LATEST_SCHEMA_VERSION = 54;
+export const LATEST_SCHEMA_VERSION = 55;
 
 /**
  * Instants are stored as INTEGER UTC epoch milliseconds (see
@@ -209,6 +209,12 @@ export function buildBaseSchema(db: Database.Database): void {
       ownerDeviceName TEXT,
       takenLocalBy TEXT,
       registeredAt INTEGER NOT NULL DEFAULT ${NOW_MS}
+    );
+
+    CREATE TABLE IF NOT EXISTS private_household_users (
+      privateProfileId TEXT NOT NULL,
+      deviceId TEXT NOT NULL,
+      PRIMARY KEY (privateProfileId, deviceId)
     );
 
     CREATE TABLE IF NOT EXISTS instance (
@@ -685,6 +691,18 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
         ALTER TABLE profiles RENAME COLUMN originDeviceName TO ownerDeviceName;
         ALTER TABLE private_profiles RENAME COLUMN originDeviceName TO ownerDeviceName;
         ALTER TABLE private_profiles ADD COLUMN takenLocalBy TEXT;
+      `);
+    },
+
+    // The devices' private profiles that use the household source list
+    // (server/services/privateProfiles.ts).
+    55: (db) => {
+      db.exec(`
+        CREATE TABLE private_household_users (
+          privateProfileId TEXT NOT NULL,
+          deviceId TEXT NOT NULL,
+          PRIMARY KEY (privateProfileId, deviceId)
+        )
       `);
     },
   };

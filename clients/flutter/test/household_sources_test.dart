@@ -384,49 +384,44 @@ void main() {
     expect(await sourceNames(householdSourceScopeId), hasLength(4));
   });
 
-  test(
-    'taking a profile local syncs it first, then keeps the household '
-    'sources in its own list and queues everything for a later rejoin',
-    () async {
-      await storeProfiles(joShares: true);
-      server.joUsesHousehold = true;
-      await holdHouseholdList({'h-max': 'Max'});
-      await addSource(_jo, 'jo-old', 'Old');
-      await database.upsertShow(
-        LocalShow(
-          id: 'show-1',
-          profileId: _jo,
-          title: 'Andor',
-          status: 'watching',
-          updatedAt: 1000,
-        ),
-      );
+  test('taking a profile local syncs it first, then keeps it on the household '
+      'list and queues everything of its own for a later rejoin', () async {
+    await storeProfiles(joShares: true);
+    server.joUsesHousehold = true;
+    await holdHouseholdList({'h-max': 'Max'});
+    await addSource(_jo, 'jo-old', 'Old');
+    await database.upsertShow(
+      LocalShow(
+        id: 'show-1',
+        profileId: _jo,
+        title: 'Andor',
+        status: 'watching',
+        updatedAt: 1000,
+      ),
+    );
 
-      await orchestrator().takeProfileLocal(_jo);
+    await orchestrator().takeProfileLocal(_jo);
 
-      final paths = [
-        for (final request in server.requests)
-          if (request.startsWith('POST')) request,
-      ];
-      expect(paths.last, 'POST /api/sync/take-local');
-      final profile = await jo();
-      expect(profile.private, isTrue);
-      expect(profile.useHouseholdSources, isFalse);
-      expect(
-        await SessionBootstrapService.isDeviceOnlyProfile(database, _jo),
-        isTrue,
-      );
-      expect((await sourceNames(_jo)).keys, unorderedEquals(['Old', 'Max']));
-      // Only creates of what it has, sources first, so Sync with server puts
-      // it all back.
-      final queued = await database.getQueuedOperations(profileId: _jo);
-      expect({for (final item in queued) item.action}, {'create'});
-      expect(
-        [for (final item in queued) item.entityType],
-        ['source', 'source', 'show'],
-      );
-    },
-  );
+    final paths = [
+      for (final request in server.requests)
+        if (request.startsWith('POST')) request,
+    ];
+    expect(paths.last, 'POST /api/sync/take-local');
+    final profile = await jo();
+    expect(profile.private, isTrue);
+    expect(profile.sharesHouseholdSources, isTrue);
+    expect(
+      await SessionBootstrapService.isDeviceOnlyProfile(database, _jo),
+      isTrue,
+    );
+    expect((await sourceNames(_jo)).keys, ['Old']);
+    expect((await sourceNames(householdSourceScopeId)).keys, ['Max']);
+    // Only creates of what it has, sources first, so Sync with server puts
+    // it all back.
+    final queued = await database.getQueuedOperations(profileId: _jo);
+    expect({for (final item in queued) item.action}, {'create'});
+    expect([for (final item in queued) item.entityType], ['source', 'show']);
+  });
 
   test('a failed take-local leaves the profile on the server', () async {
     await storeProfiles(joShares: false);

@@ -181,7 +181,9 @@ void main() {
       );
     }
 
-    ({SyncOrchestrator orchestrator, List<String> events}) refusing() {
+    ({SyncOrchestrator orchestrator, List<String> events}) refusing({
+      required String? takenLocalBy,
+    }) {
       final events = <String>[];
       return (
         events: events,
@@ -197,6 +199,7 @@ void main() {
                 'error': "This profile isn't on this server.",
                 'profileNotFound': true,
                 'takenLocal': true,
+                'takenLocalBy': takenLocalBy,
               }),
               404,
             ),
@@ -207,7 +210,7 @@ void main() {
 
     test('is dropped from another device, unsent changes and all', () async {
       await holdFiona(ownerDeviceId: 'device-2');
-      final (:orchestrator, :events) = refusing();
+      final (:orchestrator, :events) = refusing(takenLocalBy: 'device-2');
 
       await orchestrator.synchronizeNow();
 
@@ -224,7 +227,7 @@ void main() {
     test('is kept as private on the device that made it', () async {
       // Taking it local was cut short after the server's part.
       await holdFiona(ownerDeviceId: 'device-1');
-      final (:orchestrator, :events) = refusing();
+      final (:orchestrator, :events) = refusing(takenLocalBy: 'device-1');
 
       await orchestrator.synchronizeNow();
 
@@ -234,6 +237,21 @@ void main() {
         isTrue,
       );
       expect(await database.getShows(profileId: 'fiona'), hasLength(1));
+    });
+
+    test('is kept as private, unsent changes and all, when it was deleted and '
+        'another device registered the copy it kept', () async {
+      await holdFiona(ownerDeviceId: 'device-2');
+      final (:orchestrator, :events) = refusing(takenLocalBy: null);
+
+      await orchestrator.synchronizeNow();
+
+      expect(events, ['kept']);
+      expect(await database.getShows(profileId: 'fiona'), hasLength(1));
+      expect(
+        await database.countQueuedOperations(profileId: 'fiona'),
+        greaterThan(0),
+      );
     });
   });
 

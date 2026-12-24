@@ -152,6 +152,15 @@ class Device {
   /// lib/main.dart).
   Future<void> takeLocal() => _sync.takeProfileLocal(profileId);
 
+  /// Whether the user still has to say what to do with this device's copy of
+  /// a household source list that is gone.
+  Future<bool> askedAboutHouseholdCopy() async =>
+      (await SessionBootstrapService.storedProfile(
+        database,
+        profileId,
+      ))?.householdSourcesAside !=
+      null;
+
   /// Edit Profile → Sync with server for a Device only profile, which joins
   /// it on the sync that follows.
   Future<void> syncWithServerAgain() async {
@@ -365,6 +374,38 @@ class WebClient {
     profileId: profileId,
     body: {'useHouseholdSources': on, if (!on) 'householdLeave': 'restore'},
   );
+
+  /// Options → Search for Matches When Adding Shows.
+  Future<void> setSearchForMatches(String profileId, bool on) => _send(
+    'PATCH',
+    '/api/profiles/$profileId',
+    profileId: profileId,
+    body: {'searchForMatches': on},
+  );
+
+  Future<bool> searchForMatches(String profileId) async =>
+      (await _send('GET', '/api/profiles') as List)
+          .cast<Map<String, Object?>>()
+          .singleWhere((row) => row['id'] == profileId)['searchForMatches'] ==
+      1;
+
+  /// Deletes a profile, as the profile editor's Delete does.
+  Future<void> deleteProfile(String profileId) =>
+      _send('DELETE', '/api/profiles/$profileId', profileId: profileId);
+
+  /// Turns Household Sources off everywhere, so the household list is gone
+  /// and a test knows who uses the next one. Private profiles are removed
+  /// as the profile picker's Remove does.
+  Future<void> dropHouseholdList() async {
+    for (final row
+        in (await _send('GET', '/api/profiles') as List)
+            .cast<Map<String, Object?>>()) {
+      await setHouseholdSources(row['id'] as String, false);
+    }
+    for (final id in (await profileIds()).private) {
+      await _send('DELETE', '/api/share/private-profiles/$id');
+    }
+  }
 
   Future<String> addShow(
     String profileId, {

@@ -15,25 +15,25 @@
 //     the server until the web app gives them to it again.
 //   - In one transaction the profile's rows go, as deleting it does, and
 //     its registration takes its place, so household sends to and from it
-//     never stop. The sends already waiting stay with it.
-//   - The registration is also how the household's other devices tell this
-//     from a deletion: a profile they hold that the server lists no longer
-//     but has registered under the same id was taken local, so they drop
-//     their copy rather than keep it as private, as they do for one that
-//     only disappears (in case that was a mistake). A profile always
-//     private was never on the server, so no other device holds it.
+//     never stop. The sends already waiting stay with it. So does its use
+//     of the household source list, before an unused list is dropped, or
+//     taking the list's last user local would delete it.
 //   - The registration records the device that took it local
-//     (`takenLocalBy`), which keeps its copy. A device's own record of the
-//     owner can be out of date, since the web app may have given the profile
-//     to another device while it was away, so that record cannot decide it.
+//     (`takenLocalBy`), which is how the household's other devices tell this
+//     from a deletion: they drop their copy only when it names another
+//     device. A registration alone does not say so, because a device that
+//     keeps its copy of a deleted profile registers it under the same id,
+//     and the others should keep theirs too, in case the deletion was a
+//     mistake. A device's own record of the owner cannot decide it either,
+//     since the web app may have given the profile to another device while
+//     it was away.
 //
 // The device syncs the profile first and makes it private on its own once
 // this succeeds. See docs/architecture.md, _Local-First Sync Model_.
 
 import { db } from "../db";
 import type { PrivateProfileRow, ProfileRow } from "../db/types";
-import { dropHouseholdSourcesIfUnused } from "./householdSources";
-import { registerPrivateProfile } from "./privateProfiles";
+import { registerPrivateProfile, setPrivateHouseholdUse } from "./privateProfiles";
 import { deleteProfileRows } from "./profileDeletion";
 
 export type TakeLocalResult =
@@ -52,12 +52,15 @@ export function takeProfileLocal(profileId: string, deviceId: string): TakeLocal
       };
     }
     deleteProfileRows(profileId, { keepWaitingSends: true });
-    dropHouseholdSourcesIfUnused();
+    // Before the registration, which would drop a list nobody uses.
+    setPrivateHouseholdUse(profileId, deviceId, profile.useHouseholdSources === 1);
     const registered = registerPrivateProfile(profileId, {
       name: profile.name,
       initials: profile.initials,
       color: profile.color ?? undefined,
       ownerDeviceName: profile.ownerDeviceName,
+      deviceId,
+      useHouseholdSources: profile.useHouseholdSources === 1,
     });
     // Its picture was valid on the profile, so this would mean a bug; the
     // transaction is undone rather than leave the profile half gone.

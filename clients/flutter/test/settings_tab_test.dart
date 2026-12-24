@@ -501,7 +501,9 @@ void main() {
       expect(find.byType(HouseholdSourcesDialog), findsNothing);
     }
 
-    testWidgets('for a profile on this device alone', (tester) async {
+    testWidgets('for a private profile while no profile uses the list', (
+      tester,
+    ) async {
       await expectUnavailable(
         tester,
         _settingsHarness(
@@ -509,7 +511,21 @@ void main() {
           profiles: const [AppProfile(id: 'profile-1', name: 'Main')],
           deviceOnlyProfileIds: const {'profile-1'},
         ),
-        'Available for profiles on the server.',
+        'Needs a profile on the server to turn it on first.',
+      );
+    });
+
+    testWidgets('for a profile waiting to join the server', (tester) async {
+      await expectUnavailable(
+        tester,
+        _settingsHarness(
+          instanceId: 'server-1',
+          profiles: const [AppProfile(id: 'profile-1', name: 'Main')],
+          deviceOnlyProfileIds: const {'profile-1'},
+          waitingToJoinProfileIds: const {'profile-1'},
+          householdSourcesInUse: true,
+        ),
+        'Available once this profile has joined the server.',
       );
     });
 
@@ -522,6 +538,64 @@ void main() {
         'Needs a connection to the server.',
       );
     });
+  });
+
+  testWidgets('a private profile can join a list in use', (tester) async {
+    await tester.pumpWidget(
+      _settingsHarness(
+        instanceId: 'server-1',
+        profiles: const [AppProfile(id: 'profile-1', name: 'Main')],
+        deviceOnlyProfileIds: const {'profile-1'},
+        householdSourcesInUse: true,
+      ),
+    );
+
+    await tester.tap(find.text('Household Sources'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(HouseholdSourcesDialog), findsOneWidget);
+  });
+
+  testWidgets('turning off a list that is gone asks what to do with its '
+      'sources, and can wait', (tester) async {
+    _useLargeTestView(tester);
+    final changes = <(bool, String?)>[];
+    await tester.pumpWidget(
+      _settingsHarness(
+        profiles: const [AppProfile(id: 'profile-1', name: 'Main')],
+        deviceOnlyProfileIds: const {'profile-1'},
+        useHouseholdSources: true,
+        householdSourcesAside: true,
+        status: const HouseholdSourcesStatus(
+          householdJoinedAt: 1000,
+          ownSourceCount: 2,
+          ownOnlyCount: 0,
+          householdOnlyCount: 1,
+          householdInUse: false,
+        ),
+        onHouseholdSourcesChanged: (use, leave) async {
+          changes.add((use, leave));
+          return true;
+        },
+      ),
+    );
+
+    await tester.tap(find.text('Household Sources'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Household Sources is no longer available'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('missing 1 source'), findsOneWidget);
+    await tester.tap(find.text('Not now'));
+    await tester.pumpAndSettle();
+    expect(changes, isEmpty);
+
+    await tester.tap(find.text('Household Sources'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add the household sources to mine'));
+    await tester.pumpAndSettle();
+    expect(changes, [(false, 'copy')]);
   });
 
   testWidgets('offline, a device holding the household list can switch', (
@@ -586,7 +660,10 @@ Widget _settingsHarness({
   bool searchForMatchesWhenAddingShows = true,
   String serverBaseUrl = '',
   Set<String> deviceOnlyProfileIds = const {},
+  Set<String> waitingToJoinProfileIds = const {},
   bool holdsHouseholdList = false,
+  bool householdSourcesInUse = false,
+  bool householdSourcesAside = false,
   HouseholdSourcesStatus status = const HouseholdSourcesStatus(
     householdJoinedAt: null,
     ownSourceCount: 0,
@@ -632,10 +709,13 @@ Widget _settingsHarness({
             profiles: profiles,
             activeProfileId: profiles.isEmpty ? null : profiles.first.id,
             deviceOnlyProfileIds: deviceOnlyProfileIds,
+            waitingToJoinProfileIds: waitingToJoinProfileIds,
           ),
           useHouseholdSources: useHouseholdSources,
           searchForMatchesWhenAddingShows: searchForMatchesWhenAddingShows,
           holdsHouseholdList: holdsHouseholdList,
+          householdSourcesInUse: householdSourcesInUse,
+          householdSourcesAside: householdSourcesAside,
           rejectedSyncReport: null,
         ),
         useHouseholdSources: useHouseholdSources,
