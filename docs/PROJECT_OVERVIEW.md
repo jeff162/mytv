@@ -1,14 +1,13 @@
 # MyTV Project Overview
 
-This document is a durable orientation to the MyTV project: why it exists, the
+This document is an orientation to the MyTV project: why it exists, the
 product and technical direction, what is implemented today, and the remaining
 work. It is intended to make the project understandable without relying on a
 particular development conversation.
 
-For detailed implementation rules, see [architecture.md](architecture.md).
-Where the Flutter app deliberately differs from the web app is listed in
-[client-differences.md](client-differences.md). Deferred and planned work,
-and the order it is planned in, lives in [backlog/](backlog/README.md).
+- [architecture.md](architecture.md) contains implementation rules
+- [client-differences.md](client-differences.md) details intentional differences between the Flutter and web versions of the app
+- [backlog/](backlog/README.md) contains the possible future projects
 
 Companion documents serve different maintenance needs:
 
@@ -16,8 +15,7 @@ Companion documents serve different maintenance needs:
   discovery runbook.
 - [sync-scenarios.md](sync-scenarios.md) defines end-to-end sync behavior for
   manual validation and test planning.
-- [decisions.md](decisions.md) records durable architecture decisions and why
-  they were made.
+- [decisions.md](decisions.md) is a record of the architecture decisions and the reasoning behind them. References such as ADR-023 (architecture decision record) refer to entries in this document.
 - [RELEASE.md](RELEASE.md) says how to cut and check a release.
 
 ## Product Goal
