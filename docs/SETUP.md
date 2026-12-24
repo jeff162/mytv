@@ -68,7 +68,7 @@ There is no installation process. The zip holds a `mytv-bin` folder with the pro
    - A `mytv-data` folder is created next to `mytv-bin` to hold the database and cache.
    - A **MyTV** shortcut is created next to `mytv-bin`. Use it to start MyTV from now on.
 
-5. Windows asks (separately) whether MyTV and Caddy should be allowed to access Public **and** Private networks:
+5. Windows asks (individually) whether MyTV and Caddy should be allowed to access Public **and** Private networks:
    - For both, click *more* and uncheck Public so that only private access is allowed.
    - Check in **Settings → Network & internet** that your Wi-Fi or Ethernet connection is a **Private network**.
 
