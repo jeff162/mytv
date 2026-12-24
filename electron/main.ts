@@ -141,13 +141,12 @@ function hideMainWindow() {
     tray?.displayBalloon({
       iconType: "info",
       title,
-      content:
-        "Devices can still connect. Use the MyTV icon in the notification area to open MyTV or quit it. If you don't see the icon, click ^ next to the clock.",
+      content: "MyTV has been minimized to the system tray. Use the MyTV icon to shut it down",
     });
   } else if (Notification.isSupported()) {
     new Notification({
       title,
-      body: "Devices can still connect. Use the MyTV icon in the menu bar to open MyTV or quit it.",
+      body: "MyTV has been minimized to the system tray. Use the MyTV icon to shut it down.",
     }).show();
   }
 }
@@ -189,20 +188,20 @@ function updateTray() {
     !accessUrl
       ? "MyTV is starting"
       : travelMode
-        ? "MyTV: this computer only (travel mode)"
-        : "MyTV: other devices can connect",
+        ? "This computer only (travel mode)"
+        : "Serving connection requests",
   );
   const status = !accessUrl
     ? "MyTV is starting"
     : travelMode
-      ? "Running on this computer only (travel mode)"
-      : `Running at ${accessUrl}`;
+      ? "This computer only (travel mode)"
+      : `Reachable at ${accessUrl}`;
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: status, enabled: false },
       { type: "separator" },
       {
-        label: "Open MyTV in Browser",
+        label: "Open in Browser",
         enabled: Boolean(accessUrl),
         click: () => {
           if (accessUrl) shell.openExternal(accessUrl).catch(() => {});
@@ -213,7 +212,7 @@ function updateTray() {
       {
         // Electron has already flipped the check when click runs. Turning it off or on restarts
         // MyTV, so on success this menu is not seen again; on failure it is rebuilt as it was.
-        label: "Travel mode (restarts MyTV)",
+        label: "Travel mode (triggers a restart)",
         type: "checkbox",
         checked: travelMode,
         enabled: !systemEnvKeys.has(TRAVEL_MODE_KEY),
@@ -227,7 +226,7 @@ function updateTray() {
       },
       ...loginItemMenu(),
       { type: "separator" },
-      { label: "Quit MyTV", click: () => app.quit() },
+      { label: "Exit and shutdown", click: () => app.quit() },
     ]),
   );
 }
