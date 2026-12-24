@@ -238,7 +238,7 @@ Devices download the MyTV app from the server's HTTPS address, which the server'
 
 ### iPhone and iPad
 
-1. Scan the server's QR code with the Camera and open the link in Safari. Only Safari can install the certificate. The Camera opens the link in your default browser, so if that isn't Safari, tap **Open in Safari** on the certificate steps (step 3). If nothing happens, tap **Copy address** and paste the address into Safari.
+1. Scan the server's QR code with the Camera and open the link in Safari. Only Safari can install the certificate. If the link opens with a different browser, tap **Open in Safari** to restart in Safari. If nothing happens, tap **Copy address** and paste the address into Safari. Any browser can download the certificate but only Safari offers to add as a profile.
 
 2. Safari warns that the connection is not private.
    - Tap **Show Details**
@@ -246,15 +246,15 @@ Devices download the MyTV app from the server's HTTPS address, which the server'
 
 3. MyTV's first page is an **Install MyTV** checklist. Under **Install the server's certificate**:
    - Tap **Show the Steps**.
-   - Tap **Download the certificate** and allow the configuration profile.
+   - Tap **Download the certificate** and allow the configuration profile. If it asks you where to save it, you aren't using safari. Change browsers and try again.
    - In Settings, open **General → VPN & Device Management** and install the downloaded profile.
    - In Settings, open **General → About → Certificate Trust Settings** and turn on full trust for the certificate.
 
 4. Close the page and open the address again. The warning should be gone.
 
-5. In Safari tap **Share**, then **Add to Home Screen**. If the icon is the letter M rather than MyTV's icon, the certificate is not trusted: remove the app, check step 3, and try again.
+5. In Safari (or any browser now) tap **Share**, then **Add to Home Screen**. If the icon is the letter M rather than MyTV's icon, the certificate is not trusted: remove the app, check step 3, and try again.
 
-6. Open MyTV from the Home Screen and create a profile or choose an existing one.
+6. Open MyTV from the Home Screen and create a profile or choose an existing one. Close the browser tabs because the app running in the browser will have a different data store than the one saved to the home screen.
 
 ### Android
 
@@ -282,9 +282,9 @@ Any computer on the network can use MyTV at `http://mytv.local:3000` with nothin
 2. The browser warns that the connection is not private. Click **Advanced**, then **Continue** (or **Proceed**).
 
 3. MyTV's first page is an **Install MyTV** checklist. Under **Install the server's certificate**, click **Show the Steps**, then **Download the certificate**, and trust it:
-   - **Windows**: open the Downloads folder and double-click `root-certificate.crt` (if Windows asks which app to use, choose **Crypto Shell Extensions**). Choose **Install Certificate**, then **Current User**, then **Place all certificates in the following store**, **Browse**, and **Trusted Root Certification Authorities**. Any other store appears to work and does not. Accept the security warning.
+   - **Windows**: open the Downloads folder and double-click `root-certificate.crt` (if Windows asks which app to use, choose **Crypto Shell Extensions**). Choose **Install Certificate**, then **Current User**, then **Place all certificates in the following store**, **Browse**, and **Trusted Root Certification Authorities**. Any other store appears to work and does not. Accept the security warning. You can also do this from the browser's Manage certificates setting. In newer Chromium-based browsers (Chrome, Edge, Vivaldi) you can add the certificate to the browser itself instead of to Windows, but then only that browser trusts it.
    - **Mac**: open the file, which adds it to Keychain Access. Open the certificate, expand **Trust**, and set **When using this certificate** to **Always Trust**.
-   - **Linux**: in the browser's settings, open the certificate manager and its **Authorities** list. Import the file and trust it for identifying websites.
+   - **Linux**: in the browser's settings, open the certificate manager and its **Authorities** list. Import the file and trust it for identifying websites. 
 
 4. Close the browser and open the address again. The warning is gone.
 
@@ -298,17 +298,15 @@ Every device running MyTV shows the QR code at the bottom of its **Settings**, s
 
 If the server shares its TMDB key, the app copies it the first time it connects and says *TMDB API key copied from server*. To fetch it later, or to replace an old key after you change the server's, use the download button beside the key in **Settings > Local Configuration**. Without a shared key, paste your own into the same field and tap **Save Settings**.
 
-To get started it may be easier to create the profile in a browser on a laptop, add the various shows you are watching with your current progress (if desired) and create the list of streaming services you are using. This can all be done from any device.
-
-If the server's certificate changes, the app on a device will stop working without any error or notice. It simply presents a blank screen and will refuse to load if a connection to the server can be made (it will work disconnected but not connected). If you connect to the `http://mytv.local:3000` page and go to settings you will probably see a note that the server's certificate has changed. If this is not expected you should investigate the cause. Otherwise you can dismiss the warning and use the QR code to repeat the certificate download and installation process on a device. The installed app on the device is fine: once the new certificate is loaded as trusted, it will start working again.
+If the server's certificate changes, the app on a device will stop working without any error or notice. It will work fine without the server (e.g. in airplane mode) but if the server can be reached the app will presents a blank screen and will refuse to load. Connect to the `http://mytv.local:3000` page, go to settings and it will probably indicate that the server's certificate has changed. If this unexpected you should investigate the cause before continuing. Otherwise, dismiss the warning and use the QR code to repeat the certificate download and installation process. The installed app and the database are fine. Once the new certificate is loaded as trusted, it will start working again.
 
 ## Using MyTV Away From Home
 
-The app works anywhere, but it syncs only when it can reach the server, and the `mytv.local` name only works on the home network. To sync away from home, the server needs a name that also works over a VPN. This uses [Tailscale](https://tailscale.com/) and a DNS server at home that can hold local names, such as pfSense, OPNsense or Pi-hole. Most routers from an ISP can't do this.
+The app works anywhere, but it syncs only when it can reach the server, and the `mytv.local` name only works on the home network. To sync away from home, the server needs a name that also works over a VPN. This configuration uses [Tailscale](https://tailscale.com/) for the VPN connection and a DNS server on the home network to hold local names. A Pi-hole or a firewall such as pfSense or OPNsense can provide this service, most routers from an ISP can not.
 
 1. Give the server a fixed address on the home network, either a static address or a DHCP reservation in the router.
 
-2. In the DNS server, add a record for `mytv.home.arpa` with that address. If the server's network name isn't `mytv`, use that name instead, such as `den.home.arpa` for `den`. To use any other name, add it as `HTTPS_NAME` in the settings and restart MyTV.
+2. In the DNS server, add a record for `mytv.home.arpa` with that address. If the server's network name isn't `mytv`, use that name instead, such as `den.home.arpa` for `den`. If something other than `mytv` is used, it needs to be listed in the configuration file so that Caddy is configured correctly. Specify the name in the HTTPS_NAME .env file parameter, for example HTTPS_NAME=den.home.arpa, and restart MyTV. If you run your own Caddy, update its config as well.
 
 3. Install Tailscale on the server and on each phone, tablet and laptop that uses MyTV, all in the same tailnet.
 
@@ -323,24 +321,25 @@ The app works anywhere, but it syncs only when it can reach the server, and the 
 
 6. Open MyTV's **Settings**. Once the server finds its new name, the QR code shows it, for example `https://mytv.home.arpa:3001`.
 
-7. A device already set up from `mytv.local` needs the app installed again from the new address:
-   - At home, let the app sync, so nothing is left only in the old copy.
-   - Scan the QR code and install the app. The certificate is the same one, so it doesn't need installing again.
-   - Choose the same profile, then remove the old MyTV icon.
+7. A device already set up from `mytv.local` needs the app installed again from the new `mytv.home.arpa` address:
+   - While connected to the network, let the app sync.
+   - Scan the QR code and install the app. The certificate has not changed, so it doesn't need to be installed.
+   - Select your profile, remove the old MyTV icon.
+   - Using the web page on the server, update the device which owns the profile
 
 ## Settings
 
-The desktop app's **Settings** covers the common settings:
+Most of the configuration settings are available from desktop app's **Settings** panel:
 
-- **Start at login** (Windows and macOS): MyTV starts when you log in, with its icon in the notification area (the menu bar on a Mac) and no window. It applies as soon as it's switched, and it's also in the menu of MyTV's tray icon. On a Mac, move MyTV to the Applications folder first. macOS lists it in **System Settings → General → Login Items**, under **Allow in the Background**.
-- **TMDB tab**: the key, with a link to TMDB's page for getting a free one and a **Test** button that asks TMDB whether it accepts the key (a newly saved key is checked automatically). Also the watch region and whether devices can copy the key. These apply as soon as they're saved.
-- **Advanced tab**: server name, network name, port, and whether to start MyTV's own Caddy. The defaults work, and changes apply after **Restart MyTV**.
+- **Start at login** (Windows and macOS): MyTV starts at user log in, with its icon in the notification area (the menu bar on a Mac) and no window. Also available in the menu of MyTV's tray icon.  On a Mac, MyTV needs to be in the Applications folder. macOS lists it in **System Settings → General → Login Items**, under **Allow in the Background**.
+- **TMDB tab**: the key, with a link to TMDB's page for getting a new one and a **Test** button that asks TMDB whether it accepts the key (a newly saved key is checked automatically). Also the watch region and whether devices can copy the key.
+- **Advanced tab**: server name, network name, port, and whether to MyTV starts and manages Caddy. Changes require **Restart MyTV** to take effect.
 
-**Travel mode** is a switch on the MyTV window itself, below the address, and on Windows and macOS it's also in the menu of MyTV's tray icon. It's for a laptop taken away from home. MyTV then only opens in a browser on the laptop, so other people on a hotel or café network can't reach it. Phones and tablets can't connect or sync until it is turned off again. Switching it restarts MyTV. The tray icon shows a dot (green on Windows) while other devices can connect, and no dot in travel mode.
+**Travel mode** is a switch on the main window, below the address, also in the menu of the tray icon for use when connected to a 'foreign' network. After restarting MyTV only responds to requests from a browser on the laptop, so that it cannot be reached by other people if the connections are allowed through the machine's firewall. Phones and tablets cannot connect or sync until travel mode is turned off. The tray icon shows a dot (green on Windows) while other devices can connect, and no dot in travel mode.
 
-Every setting is listed in [`.env.example`](https://github.com/jeff162/mytv/blob/main/.env.example), and any of them can be set in the `.env` file in the data folder (each version's section says where it is). For the server `.deb`, the file is `/etc/mytv/mytv.env`. Changes require restarting MyTV. A portable version also reads a `.env` next to the program, but the one in `mytv-data` wins.
+All of the setting are listed in [`.env.example`](https://github.com/jeff162/mytv/blob/main/.env.example), and can be set by putting a `.env` file in the data folder. For the server `.deb`, the file is `/etc/mytv/mytv.env`. Changes require restarting MyTV. A portable version also reads a `.env` sitting next to the program, but it also reads the one in `mytv-data` and any conflicts use the version from `mytv-data`.
 
-A setting set in the system environment wins over the file, and the desktop app's Settings shows it without letting it be changed.
+If a setting is also set as an environment variable at the operating system level before running MyTV, MyTV uses that value instead of the value from the file. The desktop app's Settings panel will the value read-only as it needs to be changed elsewhere. 
 
 Common settings:
 
@@ -365,7 +364,7 @@ MYTV_SERVER_NAME=MyTV
 
 ## Backups
 
-The data folder holds the database `mytv.db`, the poster cache in `cache`, and the `.env` settings. When MyTV runs its own Caddy, it also holds a `caddy` folder with the certificate your devices trust.
+The data folder contains the database `mytv.db`, the poster cache in `cache`, and the `.env` settings. When MyTV runs its own Caddy, it also contains a `caddy` folder with the certificate your devices trust.
 
 - **To back up**: shut down the server and copy `mytv.db` and the `caddy` folder to a safe location. If the `caddy` folder is lost, every device has to install a new certificate. The `cache` folder does not need to be backed up: missing images are downloaded again, and it can be deleted anytime.
 - **To restore**: shut down the server and put the files back in the data folder.
