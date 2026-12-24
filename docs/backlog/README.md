@@ -12,10 +12,11 @@ Ready to build:
 
 1. **Split `lib/main.dart`** ([local-first-sync.md](local-first-sync.md)). No visible change, so it fits
    wherever it is convenient.
+2. **Private profiles using the household source list**
+   ([profiles.md](profiles.md#private-profiles-using-the-household-source-list)). The design is reviewed.
 
 Waiting on a decision: [sharing-design.md](sharing-design.md), [profiles.md](profiles.md)
-(private profiles using the household source list, designed and waiting for review; removing a
-profile from the server), [tvmaze.md](tvmaze.md) and
+(removing a profile from the server), [tvmaze.md](tvmaze.md) and
 [laptop-provisioning.md](laptop-provisioning.md).
 
 Waiting on something else: [flutter-web.md](flutter-web.md) (a measurement on an iPhone), and
@@ -30,7 +31,7 @@ Each of these has its own file because it carries a plan, a design or open quest
 | --- | --- |
 | [local-first-sync.md](local-first-sync.md) | Each installed device owns its database; the server is an optional sync hub. Built, including the cursor design (whole joins and uploads, collisions held for the user to decide, the gap rule) and the Flutter client; splitting `main.dart` remains, and fewer requests per sync is deferred. |
 | [tvmaze.md](tvmaze.md) | TVmaze as an early source for episodes TMDB does not list yet, and reconciling numbering between providers. |
-| [profiles.md](profiles.md) | The profile editor, private profiles (on the device, taking household sends), settling which server a device has reached before anything talks to it, and a device listing only its own profiles. Open: private profiles using the household source list (designed, to review), removing a profile from the server. |
+| [profiles.md](profiles.md) | The profile editor, private profiles (on the device, taking household sends), settling which server a device has reached before anything talks to it, and a device listing only its own profiles. Open: private profiles using the household source list (ready to build), removing a profile from the server. |
 | [guest-connections.md](guest-connections.md) | Visiting another household's server from a native app: sends between guest and host, and the host's household sources while there. One home server per profile; not possible from the iPhone web build. |
 | [sharing-design.md](sharing-design.md) | The share records MyTV keeps (received, sent, the household inbox and recommenders) and open questions about them: showing the received and sent records, and cleaning up rows no record uses. |
 | [flutter-web.md](flutter-web.md) | The Flutter app's web build, the installed client on phones: the smaller gap left (first open of each screen). |

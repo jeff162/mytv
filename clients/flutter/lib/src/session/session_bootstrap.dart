@@ -247,8 +247,8 @@ class SessionBootstrapService {
   }
 
   /// The profiles added to this device that belonged to it as it last
-  /// loaded them and that [listed], the server's list now, gives to the
-  /// household or another device: the web app changed the owner while
+  /// loaded them and that [listed], the server's list now, gives to
+  /// another device or leaves unowned: the web app changed the owner while
   /// this device was away (`server/services/profileOwner.ts`). Nothing else
   /// tells the device, so its user hears it from here. A profile it
   /// removed is left out, as no concern of its user's.
