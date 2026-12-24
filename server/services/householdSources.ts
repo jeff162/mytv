@@ -11,47 +11,55 @@
 // The household list exists only while some profile uses it:
 //
 //   - Joining when no other profile uses it starts it as a copy of the
-//     joining profile's list. Joining when others do merges the profile's
-//     list into it: a source with the same name (ignoring case, as the name
-//     check does) keeps the household's version, and the others are added.
+//     joining profile's list. Joining when others do only switches the
+//     profile to it: the profile's own sources are not added, since the
+//     household list says what the household has, and a missing one can be
+//     added to it.
 //   - Leaving either restores the profile's own list as it was, or first
-//     replaces it with a copy of the household list. The last profile to
-//     leave deletes the household list, since the next to join starts it
-//     again from its own list.
+//     adds the household's sources to it: a source with the same name
+//     (ignoring case, as the name check does) takes the household's
+//     version, since the profile's own list went unedited while it shared,
+//     and the others are added. The last profile to leave deletes the
+//     household list, since the next to join starts it again from its own
+//     list.
 //
 // Starting or deleting the household list changes it without sync
 // operations, so it raises its generation (server/services/syncGenerations.ts).
-// The merge on joining is logged under the household list, so devices
-// syncing it pull the additions. The copy on leaving goes to the
-// profile's own list as ordinary source changes, so the profile's other
-// devices pull it.
+// The merge on leaving goes to the profile's own list as ordinary source
+// changes, so the profile's other devices pull it.
 //
 // The web app's request and a device's queued profile change both apply
 // a change here, newest edit winning as for the profile's other fields
-// (server/services/fieldEdits.ts). A device that already merged or copied
-// on its own, offline, sends those rows as ordinary changes and says so
-// (`householdListsSent`), so the merge or copy is not made twice. Starting
-// and deleting the household list happen here whatever the device did:
-// they follow from who uses it when the change arrives.
+// (server/services/fieldEdits.ts). A device that already merged on its
+// own, offline, sends those rows as ordinary changes and says so
+// (`householdListsSent`), so the merge is not made twice. Starting and
+// deleting the household list happen here whatever the device did: they
+// follow from who uses it when the change arrives.
 
 import crypto from "crypto";
 import { db, matchKey } from "../db";
 import type { SourceRow } from "../db/types";
 import { HOUSEHOLD_SOURCE_SCOPE_ID, usesHouseholdSources } from "../sourceScope";
 import { insertSource } from "../rowInserts";
+import { normalizeSourceLinks } from "../sourceRelations";
+import { buildUpdateClause, SOURCE_UPDATABLE_COLUMNS } from "../updateClause";
+import { SOURCE_VERSION_GROUPS } from "../../src/lib/sourceVersions";
 import { fieldEditTimes, recordFieldEdits } from "./fieldEdits";
 import { sourceSyncPayload } from "./profileSnapshot";
 import { raiseSyncGeneration } from "./syncGenerations";
 import { recordServerSyncOperation } from "./syncLog";
 
-/** What leaving does with the profile's own list. */
+/**
+ * What leaving does with the profile's own list: `copy` adds the
+ * household's sources to it.
+ */
 export type HouseholdLeave = "restore" | "copy";
 
 export interface HouseholdSourcesChange {
   useHouseholdSources: boolean;
   /** Required to leave. */
   householdLeave?: HouseholdLeave;
-  /** The device made the merge or copy itself and sends the rows. */
+  /** The device made the merge on leaving itself and sends the rows. */
   householdListsSent: boolean;
 }
 
@@ -94,12 +102,13 @@ export function applyHouseholdSourcesChange(
   }
   const using = usesHouseholdSources(profileId);
   if (change.useHouseholdSources && !using) {
-    join(profileId, change.householdListsSent, editedAt);
+    join(profileId, editedAt);
   } else if (!change.useHouseholdSources && using) {
     if (!change.householdLeave) {
       return {
         ok: false,
-        error: "Leaving household sources needs a choice: restore your old sources or copy.",
+        error:
+          "Leaving household sources needs a choice: restore your old sources or add the household's.",
       };
     }
     leave(profileId, change.householdLeave, change.householdListsSent);
@@ -131,7 +140,7 @@ export function dropHouseholdSourcesIfUnused(): void {
 
 /**
  * How the profile's own list compares with the household list, by name as
- * the merge on join matches them: how many sources only the profile's list
+ * the merge on leaving matches them: how many sources only the profile's list
  * has, and how many only the household's has. For the leave dialog.
  */
 export function compareWithHousehold(profileId: string): {
@@ -163,14 +172,12 @@ export function ownSourceCount(profileId: string): number {
   ).count;
 }
 
-function join(profileId: string, listsSent: boolean, joinedAt: number): void {
+function join(profileId: string, joinedAt: number): void {
   if (!householdSourcesInUse(profileId)) {
     const own = sourceList(profileId);
     db.prepare("DELETE FROM sources WHERE profileId = ?").run(HOUSEHOLD_SOURCE_SCOPE_ID);
-    insertCopies(HOUSEHOLD_SOURCE_SCOPE_ID, own, new Map());
+    insertCopies(HOUSEHOLD_SOURCE_SCOPE_ID, own);
     raiseSyncGeneration(HOUSEHOLD_SOURCE_SCOPE_ID);
-  } else if (!listsSent) {
-    mergeIntoHousehold(profileId);
   }
   db.prepare("UPDATE profiles SET useHouseholdSources = 1, householdJoinedAt = ? WHERE id = ?").run(
     joinedAt,
@@ -179,82 +186,116 @@ function join(profileId: string, listsSent: boolean, joinedAt: number): void {
 }
 
 function leave(profileId: string, choice: HouseholdLeave, listsSent: boolean): void {
-  if (choice === "copy" && !listsSent) copyHouseholdToOwn(profileId);
+  if (choice === "copy" && !listsSent) mergeHouseholdIntoOwn(profileId);
   db.prepare(
     "UPDATE profiles SET useHouseholdSources = 0, householdJoinedAt = NULL WHERE id = ?",
   ).run(profileId);
   dropHouseholdSourcesIfUnused();
 }
 
-// Each of the profile's sources whose name the household list lacks is
-// added. Links follow a source to the household's version of it. The
-// added rows link only to each other and to rows already there, which
-// link only among themselves, so no loop can form that the profile's own
-// list did not already have.
-function mergeIntoHousehold(profileId: string): void {
-  const sameName = db.prepare(
-    "SELECT id FROM sources WHERE profileId = ? AND match_key(name) = match_key(?)",
-  );
-  const linkTo = new Map<string, string>();
-  const added: SourceRow[] = [];
-  for (const row of sourceList(profileId)) {
-    const existing = sameName.get(HOUSEHOLD_SOURCE_SCOPE_ID, row.name) as
-      Pick<SourceRow, "id"> | undefined;
-    if (existing) {
-      linkTo.set(row.id, existing.id);
-    } else {
-      added.push(row);
-    }
+// Each household source goes into the profile's own list: over the
+// source of the same name there, which takes the household's version, or
+// as a copy under a new id. Links follow a source to its place in the own
+// list. The household's links reach only household sources, which the
+// own list then has in the household's shape, so no loop can form that
+// the household list did not already have. The changes are logged with a
+// source after the ones it links to, so a device replaying them never
+// sees a link to a source it does not have yet.
+function mergeHouseholdIntoOwn(profileId: string): void {
+  const own = new Map(sourceList(profileId).map((row) => [matchKey(row.name), row]));
+  const household = linkedFirst(sourceList(HOUSEHOLD_SOURCE_SCOPE_ID));
+  // A second household source of one name follows the first, as a copy
+  // does, so the list keeps one source per name.
+  const ids = new Map<string, string>();
+  const idByName = new Map<string, string>();
+  for (const row of household) {
+    const key = matchKey(row.name);
+    const id = idByName.get(key) ?? own.get(key)?.id ?? crypto.randomUUID();
+    idByName.set(key, id);
+    ids.set(row.id, id);
   }
-  for (const row of insertCopies(HOUSEHOLD_SOURCE_SCOPE_ID, added, linkTo)) {
-    recordServerSyncOperation({
-      profileId: HOUSEHOLD_SOURCE_SCOPE_ID,
-      entityType: "source",
-      entityId: row.id,
-      action: "create",
-      payload: sourceSyncPayload(row),
-      createdAt: row.updatedAt,
-    });
+  const link = (id: string | null) => (id ? (ids.get(id) ?? null) : null);
+  const written = new Set<string>();
+  const now = Date.now();
+  for (const row of household) {
+    const id = ids.get(row.id)!;
+    if (written.has(id)) continue;
+    written.add(id);
+    const notSelf = (target: string | null) => (target === id ? null : target);
+    const fields = {
+      name: row.name,
+      type: row.type,
+      networkName: row.networkName,
+      isActive: row.isActive,
+      suspendedAt: row.suspendedAt,
+      ...normalizeSourceLinks({
+        aliasForSourceId: notSelf(link(row.aliasForSourceId)),
+        providedBySourceId: notSelf(link(row.providedBySourceId)),
+      }),
+    };
+    const existing = own.get(matchKey(row.name));
+    if (!existing) {
+      insertSource({ id, profileId, ...fields, updatedAt: now });
+      logSourceChange(profileId, id, "create");
+      continue;
+    }
+    // Each group that changes goes whole, with its version raised, as an
+    // edit of the source would.
+    const updates: Record<string, unknown> = {};
+    for (const group of Object.values(SOURCE_VERSION_GROUPS)) {
+      const changed = group.fields.some((field) => fields[field] !== existing[field]);
+      if (!changed) continue;
+      for (const field of group.fields) updates[field] = fields[field];
+      updates[group.column] = existing[group.column] + 1;
+    }
+    const built = buildUpdateClause(SOURCE_UPDATABLE_COLUMNS, updates);
+    if (!built) continue;
+    db.prepare(
+      `UPDATE sources SET ${built.setClause}, updatedAt = ? WHERE id = ? AND profileId = ?`,
+    ).run(...built.values, now, id, profileId);
+    logSourceChange(profileId, id, "update");
   }
 }
 
-function copyHouseholdToOwn(profileId: string): void {
-  const now = Date.now();
-  for (const { id } of sourceList(profileId)) {
-    recordServerSyncOperation({
-      profileId,
-      entityType: "source",
-      entityId: id,
-      action: "delete",
-      payload: { id, profileId, updatedAt: now },
-      createdAt: now,
-    });
+function logSourceChange(profileId: string, id: string, action: "create" | "update"): void {
+  const row = db.prepare("SELECT * FROM sources WHERE id = ?").get(id) as SourceRow;
+  recordServerSyncOperation({
+    profileId,
+    entityType: "source",
+    entityId: id,
+    action,
+    payload: sourceSyncPayload(row),
+    createdAt: row.updatedAt,
+  });
+}
+
+// [rows] with each after the rows of the list it links to. A loop of links,
+// which the link checks refuse, goes as it is.
+function linkedFirst(rows: SourceRow[]): SourceRow[] {
+  const inList = new Set(rows.map((row) => row.id));
+  const placed = new Set<string>();
+  const waiting = [...rows];
+  const ordered: SourceRow[] = [];
+  const ready = (row: SourceRow) =>
+    [row.aliasForSourceId, row.providedBySourceId].every(
+      (id) => id == null || !inList.has(id) || placed.has(id),
+    );
+  while (waiting.length > 0) {
+    const index = Math.max(0, waiting.findIndex(ready));
+    const [next] = waiting.splice(index, 1);
+    placed.add(next.id);
+    ordered.push(next);
   }
-  db.prepare("DELETE FROM sources WHERE profileId = ?").run(profileId);
-  const copies = insertCopies(profileId, sourceList(HOUSEHOLD_SOURCE_SCOPE_ID), new Map());
-  for (const row of copies) {
-    recordServerSyncOperation({
-      profileId,
-      entityType: "source",
-      entityId: row.id,
-      action: "create",
-      payload: sourceSyncPayload(row),
-      createdAt: row.updatedAt,
-    });
-  }
+  return ordered;
 }
 
 // Copies [rows] into [scopeId] under new ids, since a source's id is
-// unique across lists. A link to a copied row follows it to its copy, one
-// in [linkTo] goes where it says, and any other is dropped. A row named as
-// an earlier one is not copied, and links to it follow the earlier one's
-// copy, so the list keeps one source per name. Returns the copies.
-function insertCopies(
-  scopeId: string,
-  rows: SourceRow[],
-  linkTo: Map<string, string>,
-): SourceRow[] {
-  const ids = new Map(linkTo);
+// unique across lists. A link to a copied row follows it to its copy, and
+// any other is dropped. A row named as an earlier one is not copied, and
+// links to it follow the earlier one's copy, so the list keeps one source
+// per name.
+function insertCopies(scopeId: string, rows: SourceRow[]): void {
+  const ids = new Map<string, string>();
   const copyByName = new Map<string, string>();
   const copied: SourceRow[] = [];
   for (const row of rows) {
@@ -286,8 +327,6 @@ function insertCopies(
       updatedAt: now,
     });
   }
-  const select = db.prepare("SELECT * FROM sources WHERE id = ?");
-  return copied.map((row) => select.get(ids.get(row.id)) as SourceRow);
 }
 
 function sourceList(scopeId: string): SourceRow[] {

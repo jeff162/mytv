@@ -43,6 +43,8 @@ Backup, and Replace and Delete All My Data for a profile on the server.
 - **Local to device.** The profile editor offers Sync with server or Local to device (a private
   profile), because only an installed app can keep a profile off the server
   ([backlog](backlog/profiles.md)). A profile only on the device cannot use the household source list.
+  The device that made a server profile can take it local the same way, which the web app cannot,
+  having no copy of its own to keep.
 - **Profile chooser.** Flutter adds the device name to a profile made on a device, to tell same-named
   profiles apart, and marks a profile that is private or waiting to join the server.
 - **Delete profile (not yet the same).** Flutter's Delete removes a server profile from this device

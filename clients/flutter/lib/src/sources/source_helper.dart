@@ -15,6 +15,29 @@ typedef ElsewhereAvailability = ({ElsewhereKind kind, List<String> names});
 class SourceHelper {
   const SourceHelper._();
 
+  /// [rows] with each after the rows of the list it links to, the order to
+  /// send them in: the server checks each change's links against the
+  /// sources it has, so a link to one not sent yet would be refused, and an
+  /// edit sent early could see a loop the finished list does not have. A
+  /// loop of links, which the link checks refuse, goes as it is.
+  static List<LocalSource> linkedFirst(List<LocalSource> rows) {
+    final inList = {for (final row in rows) row.id};
+    final placed = <String>{};
+    final waiting = [...rows];
+    final ordered = <LocalSource>[];
+    bool ready(LocalSource row) => [
+      row.aliasForSourceId,
+      row.providedBySourceId,
+    ].every((id) => id == null || !inList.contains(id) || placed.contains(id));
+    while (waiting.isNotEmpty) {
+      final next = waiting.firstWhere(ready, orElse: () => waiting.first);
+      waiting.remove(next);
+      placed.add(next.id);
+      ordered.add(next);
+    }
+    return ordered;
+  }
+
   /// The services offered as tiles before they are added, and as picker
   /// suggestions, as the web's `MAJOR_SERVICES`.
   static const majorServices = <({String name, String type})>[

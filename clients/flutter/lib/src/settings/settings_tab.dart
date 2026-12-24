@@ -324,7 +324,7 @@ class _HouseholdSourcesDialogState extends State<HouseholdSourcesDialog> {
                   : 'Start Household Sources?';
               if (status != null) {
                 body = status.householdInUse
-                    ? "Your sources are added to the household list. Where both have a source with the same name, the household's is kept. Your own list is kept in case you turn this off."
+                    ? "You'll use the household list of sources. Your own list is kept in case you turn this off."
                     : 'Your ${_sources(status.ownSourceCount)} become the household list. Other profiles can turn on Household Sources to share it. Your own list is kept in case you turn this off.';
                 buttons = Row(
                   spacing: 8,
@@ -367,7 +367,9 @@ class _HouseholdSourcesDialogState extends State<HouseholdSourcesDialog> {
                       onPressed: busy ? null : () => _confirm('restore'),
                     ),
                     DialogButton(
-                      label: 'Copy the household sources',
+                      label: status.ownSourceCount > 0
+                          ? 'Add the household sources to mine'
+                          : 'Copy the household sources',
                       busy: _saving == 'copy',
                       onPressed: busy ? null : () => _confirm('copy'),
                     ),

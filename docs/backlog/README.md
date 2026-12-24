@@ -10,9 +10,7 @@ when it is done.
 
 Ready to build:
 
-1. **Make a server profile Local to device** ([profiles.md](profiles.md#questions-to-settle)). Settled
-   and ready to build.
-2. **Split `lib/main.dart`** ([local-first-sync.md](local-first-sync.md)). No visible change, so it fits
+1. **Split `lib/main.dart`** ([local-first-sync.md](local-first-sync.md)). No visible change, so it fits
    wherever it is convenient.
 
 Waiting on a decision: [sharing-design.md](sharing-design.md), [profiles.md](profiles.md)

@@ -339,7 +339,10 @@ void main() {
         );
       }
 
-      SessionBootstrapService serverAnswering(String instanceId) {
+      SessionBootstrapService serverAnswering(
+        String instanceId, {
+        List<String> registered = const [],
+      }) {
         return SessionBootstrapService(
           startupNetworkBudget: _untilAnswered,
           database: database,
@@ -360,11 +363,35 @@ void main() {
                   '[{"id":"jamie","name":"Jamie","originKind":"server"}]',
                   200,
                 );
+              case '/api/share/recipients' when registered.isNotEmpty:
+                return http.Response(
+                  jsonEncode([
+                    for (final id in registered)
+                      {'id': id, 'name': id, 'private': true},
+                  ]),
+                  200,
+                );
             }
             return http.Response('not found', 404);
           }),
         );
       }
+
+      test('is dropped from the device when another device took it local, '
+          'and there is nothing to report', () async {
+        await seedCachedProfiles();
+        await database.setSetting(key: 'device.id', value: 'this-phone');
+
+        final session = await serverAnswering(
+          'server-a',
+          registered: ['fiona'],
+        ).bootstrap();
+
+        expect(session.profilesRemovedFromServer, isEmpty);
+        expect(session.profiles, isEmpty);
+        expect(session.activeProfileId, isNull);
+        expect(await database.getShows(profileId: 'fiona'), isEmpty);
+      });
 
       test('is kept on the device at startup if it was used here', () async {
         await seedCachedProfiles();

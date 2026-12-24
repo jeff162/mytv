@@ -169,92 +169,93 @@ void main() {
     );
 
     // Scenario 12 in docs/sync-scenarios.md.
-    test(
-      'a profile keeps its own sources until it joins the household list',
-      () async {
-        final otherId = await web.createProfile('Household other');
-        final profileId = await web.createProfile('Household device');
-        await web.setHouseholdSources(otherId, false);
-        await web.setHouseholdSources(profileId, false);
-        await web.addSource(otherId, name: 'Netflix');
-        await web.addSource(otherId, name: 'Max');
-        // The household list starts from the other profile's.
-        await web.setHouseholdSources(otherId, true);
-        final household = <String, Map<String, Object?>>{
-          'Netflix': expectedSource(),
-          'Max': expectedSource(),
-        };
+    test('a profile keeps its own sources until it joins the household list, '
+        'and can add the household sources to them on leaving', () async {
+      final otherId = await web.createProfile('Household other');
+      final profileId = await web.createProfile('Household device');
+      await web.setHouseholdSources(otherId, false);
+      await web.setHouseholdSources(profileId, false);
+      await web.addSource(otherId, name: 'Netflix');
+      await web.addSource(otherId, name: 'Max');
+      // The household list starts from the other profile's.
+      await web.setHouseholdSources(otherId, true);
+      final household = <String, Map<String, Object?>>{
+        'Netflix': expectedSource(),
+        'Max': expectedSource(),
+      };
 
-        final device = await Device.joined(database(), profileId);
-        final edits = device.sourceEdits;
-        for (final (name, type) in [
-          ('Netflix', 'streaming'),
-          ('Antenna', 'ota'),
-        ]) {
-          await edits.createSource(
-            name: name,
-            type: type,
-            networkName: null,
-            aliasForSourceId: null,
-            providedBySourceId: null,
-            suspendedAt: null,
-          );
-        }
-        await device.sync();
-        final own = {
-          'Netflix': expectedSource(),
-          'Antenna': expectedSource(type: 'ota'),
-        };
-        expect(await device.sources(), own, reason: 'Flutter, own list');
-        expect(await web.sources(profileId), own, reason: 'web, own list');
-        expect(await web.sources(otherId), household, reason: 'household');
-
-        // Same-name sources become the household's and the others are
-        // added to it.
-        await device.setHouseholdSources(true);
-        household['Antenna'] = expectedSource(type: 'ota');
-        expect(await device.sources(), household, reason: 'Flutter sources');
-        expect(await web.sources(profileId), household, reason: 'web sources');
-        expect(await web.sources(otherId), household, reason: 'other profile');
-        expect(
-          (await device.source('Netflix')).id,
-          await web.sourceId(otherId, 'Netflix'),
+      final device = await Device.joined(database(), profileId);
+      final edits = device.sourceEdits;
+      for (final (name, type) in [
+        ('Netflix', 'streaming'),
+        ('Antenna', 'ota'),
+      ]) {
+        await edits.createSource(
+          name: name,
+          type: type,
+          networkName: null,
+          aliasForSourceId: null,
+          providedBySourceId: null,
+          suspendedAt: null,
         );
+      }
+      await device.sync();
+      final own = {
+        'Netflix': expectedSource(),
+        'Antenna': expectedSource(type: 'ota'),
+      };
+      expect(await device.sources(), own, reason: 'Flutter, own list');
+      expect(await web.sources(profileId), own, reason: 'web, own list');
+      expect(await web.sources(otherId), household, reason: 'household');
 
-        // Shared both ways with the other profile.
-        await web.addSource(otherId, name: 'Hulu');
-        household['Hulu'] = expectedSource();
-        await device.sync();
-        expect(await device.sources(), household, reason: 'Flutter sources');
+      // Joining switches to the household list and adds nothing to it.
+      await device.setHouseholdSources(true);
+      expect(await device.sources(), household, reason: 'Flutter sources');
+      expect(await web.sources(profileId), household, reason: 'web sources');
+      expect(await web.sources(otherId), household, reason: 'other profile');
+      expect(
+        (await device.source('Netflix')).id,
+        await web.sourceId(otherId, 'Netflix'),
+      );
 
-        final max = await device.source('Max');
-        await edits.updateSource(
-          max,
-          name: max.name,
-          type: max.type,
-          networkName: max.networkName,
-          aliasForSourceId: max.aliasForSourceId,
-          providedBySourceId: max.providedBySourceId,
-          suspendedAt: DateTime.now().millisecondsSinceEpoch,
-          isActive: false,
-        );
-        household['Max'] = expectedSource(paused: true);
-        await device.sync();
-        expect(await web.sources(otherId), household, reason: 'web sources');
-        expect(await device.sources(), household, reason: 'Flutter sources');
+      // Shared both ways with the other profile.
+      await web.addSource(otherId, name: 'Hulu');
+      household['Hulu'] = expectedSource();
+      await device.sync();
+      expect(await device.sources(), household, reason: 'Flutter sources');
 
-        // Leaving brings back the profile's old list, and the household
-        // list stays with the other profile.
-        await device.setHouseholdSources(false);
-        expect(await device.sources(), own, reason: 'Flutter, own list again');
-        expect(
-          await web.sources(profileId),
-          own,
-          reason: 'web, own list again',
-        );
-        expect(await web.sources(otherId), household, reason: 'household kept');
-      },
-    );
+      final max = await device.source('Max');
+      await edits.updateSource(
+        max,
+        name: max.name,
+        type: max.type,
+        networkName: max.networkName,
+        aliasForSourceId: max.aliasForSourceId,
+        providedBySourceId: max.providedBySourceId,
+        suspendedAt: DateTime.now().millisecondsSinceEpoch,
+        isActive: false,
+      );
+      household['Max'] = expectedSource(paused: true);
+      await device.sync();
+      expect(await web.sources(otherId), household, reason: 'web sources');
+      expect(await device.sources(), household, reason: 'Flutter sources');
+
+      // Leaving brings back the profile's old list, and the household
+      // list stays with the other profile.
+      await device.setHouseholdSources(false);
+      expect(await device.sources(), own, reason: 'Flutter, own list again');
+      expect(await web.sources(profileId), own, reason: 'web, own list again');
+      expect(await web.sources(otherId), household, reason: 'household kept');
+
+      // Leaving with Add keeps the profile's own sources and adds the
+      // household's, made on the device and sent.
+      await device.setHouseholdSources(true);
+      await device.setHouseholdSources(false, leave: 'copy');
+      final merged = {...own, ...household};
+      expect(await device.sources(), merged, reason: 'Flutter, merged');
+      expect(await web.sources(profileId), merged, reason: 'web, merged');
+      expect(await web.sources(otherId), household, reason: 'household kept');
+    });
 
     test('web to Flutter: each friend edit arrives on the next sync', () async {
       final friendId = await web.createProfile('Web friend');

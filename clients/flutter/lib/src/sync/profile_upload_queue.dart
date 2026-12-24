@@ -9,13 +9,16 @@ import '../local/local_database.dart';
 import '../local/local_models.dart';
 import '../recommendations/recommender_rows.dart';
 import '../shows/episode_marks.dart';
+import '../sources/source_helper.dart';
 
-/// Queues a profile's current shows with their episode marks,
-/// recommendations, contacts and recommender rows as
-/// creates, for a profile the server no longer has. Their earlier changes
-/// were sent and cleared from the queue, so without this, adding the
-/// profile to a server again would leave the server empty. These are the
-/// tables the server's profile delete clears; sources survive it.
+/// Queues a profile's current own sources, shows with their episode marks,
+/// recommendations, contacts and recommender rows as creates, for a profile
+/// the server no longer has. Their earlier changes were sent and cleared
+/// from the queue, so without this, adding the profile to a server again
+/// would leave the server empty. These are the tables the server's profile
+/// delete clears (`server/services/profileDeletion.ts`). A create the
+/// server already has is ignored there, so one still queued from before
+/// does no harm.
 Future<void> requeueProfileForUpload(
   LocalDatabase database,
   String profileId, {
@@ -42,6 +45,13 @@ Future<void> requeueProfileForUpload(
   }
 
   await database.transaction(() async {
+    // First, as shows name their service; each after the sources it links
+    // to.
+    for (final source in SourceHelper.linkedFirst(
+      await database.getSources(profileId: profileId),
+    )) {
+      await enqueue('source', source.id, sourceCreatePayload(source));
+    }
     for (final show in await database.getShows(profileId: profileId)) {
       await enqueue('show', show.id, showCreatePayload(show));
       await marks.requeueForShow(

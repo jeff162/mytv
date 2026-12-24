@@ -287,6 +287,15 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       deviceIdProvider: () => _deviceIdFuture,
       profileIdProvider: _getStoredActiveProfileId,
       onProfileRemovedFromServer: _handleProfileRemovedFromServer,
+      // Nothing to say: the profile is another device's now.
+      onProfileTakenLocalElsewhere: (profile) {
+        if (!mounted) return;
+        _refreshSnapshot(
+          updateState: () {
+            if (_activeProfileId == profile.id) _activeProfileId = null;
+          },
+        );
+      },
       onResetPending: _handleSyncResetPending,
       // A change the server refused is gone from this device, so the user
       // is told rather than left to find it in Local Configuration.
@@ -2536,11 +2545,23 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   /// a new profile when it is null.
   ProfileSyncSetting _profileSyncSetting(
     SessionBootstrapResult session,
-    AppProfile? profile,
-  ) {
+    AppProfile? profile, {
+    String? deviceId,
+    String deviceName = '',
+  }) {
     final serverName = _serverLabel(session);
     if (profile != null && !session.deviceOnlyProfileIds.contains(profile.id)) {
-      return OnServerSync(serverName: serverName);
+      final madeOn = profile.originDeviceName?.trim() ?? '';
+      return OnServerSync(
+        serverName: serverName,
+        connected: session.instanceId.isNotEmpty,
+        owner: profileOwner(
+          profile,
+          deviceId: deviceId,
+          deviceName: deviceName,
+        ),
+        ownerDeviceName: madeOn.isEmpty ? null : madeOn,
+      );
     }
     final hasServer =
         _lastSnapshot?.config.serverBaseUrl.trim().isNotEmpty ?? false;
@@ -2613,12 +2634,23 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     AppProfile profile,
   ) async {
     final deviceOnly = session.deviceOnlyProfileIds.contains(profile.id);
+    final deviceId = await _deviceIdFuture;
+    final deviceName = await DeviceIdentityService(
+      database: LocalDatabase.instance,
+    ).getDeviceName();
+    if (!mounted) return;
     AppProfile? join;
     var synced = false;
+    String? tookLocal;
     final outcome = await showProfileEditorDialog(
       context: context,
       profile: profile,
-      sync: _profileSyncSetting(session, profile),
+      sync: _profileSyncSetting(
+        session,
+        profile,
+        deviceId: deviceId,
+        deviceName: deviceName,
+      ),
       removeLabel: deviceOnly ? 'Delete Profile' : 'Remove from This Device',
       onSave: (edit) async {
         if (deviceOnly) {
@@ -2642,10 +2674,30 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
           color: edit.color,
         );
         synced = true;
+        if (!edit.private) return null;
+        // Confirmed in the editor. The sync it starts with also sends the
+        // edit just saved.
+        try {
+          await _opportunisticSyncService.runExclusive(
+            () => _syncOrchestrator.takeProfileLocal(profile.id),
+          );
+        } on Object catch (error) {
+          debugPrint('Taking ${profile.id} local failed: $error');
+          return TaskErrorPolicy.isLikelyOfflineError(error)
+              ? "Couldn't reach ${_serverLabel(session)}, so ${edit.name} "
+                    'is still on it.'
+              : "Couldn't make ${edit.name} local: ${describeSyncFailure(error)}";
+        }
+        tookLocal = edit.name;
         return null;
       },
     );
     if (!mounted || outcome == null) return;
+    if (tookLocal case final name?) {
+      _refreshSnapshot();
+      _showMessage('$name is now local to this device.');
+      return;
+    }
     if (outcome == ProfileEditorOutcome.removeRequested) {
       await _removeProfile(session, profile);
       return;

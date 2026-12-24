@@ -401,9 +401,8 @@ void main() {
       );
     });
 
-    testWidgets('offers restoring or copying, and with no old list, none', (
-      tester,
-    ) async {
+    testWidgets('offers restoring or adding the household sources, and with no '
+        'old list, none', (tester) async {
       final changes = <(bool, String?)>[];
       Future<bool> record(bool use, String? leave) async {
         changes.add((use, leave));
@@ -411,7 +410,7 @@ void main() {
       }
 
       await openLeave(tester, status(), onChanged: record);
-      await tester.tap(find.text('Copy the household sources'));
+      await tester.tap(find.text('Add the household sources to mine'));
       await tester.pumpAndSettle();
       await openLeave(tester, status(own: 0), onChanged: record);
       await tester.tap(find.text('Start with no sources'));

@@ -36,13 +36,60 @@ class ChoosableSync extends ProfileSyncSetting {
   final bool connected;
 }
 
-/// The profile is on the server. Making it private again would reach the
-/// household's other devices, each left with its own copy, so the choice
-/// is shown off and cannot be changed.
+/// Who a profile on the server belongs to, which decides whether this
+/// device can take it local.
+enum ProfileOwner {
+  /// This device made it, so it can take it local.
+  thisDevice,
+
+  /// Another device made it.
+  otherDevice,
+
+  /// This device made it before it was reset or replaced, which gave it a
+  /// new id, so the profile stays on the server.
+  earlierInstall,
+
+  /// It was made in the web app, so no device has a copy to fall back to.
+  server,
+}
+
+/// Who [profile] belongs to, as seen from the device with [deviceId] and
+/// [deviceName].
+ProfileOwner profileOwner(
+  AppProfile profile, {
+  required String? deviceId,
+  required String deviceName,
+}) {
+  if (profile.originKind != 'device') return ProfileOwner.server;
+  if (deviceId != null && profile.originDeviceId == deviceId) {
+    return ProfileOwner.thisDevice;
+  }
+  final madeOn = profile.originDeviceName?.trim() ?? '';
+  return madeOn.isNotEmpty && madeOn == deviceName.trim()
+      ? ProfileOwner.earlierInstall
+      : ProfileOwner.otherDevice;
+}
+
+/// The profile is on the server. Only the device that made it can take it
+/// local, and only while it can reach the server: taking it local removes it
+/// from the server and from the household's other devices
+/// (`SyncOrchestrator.takeProfileLocal`). Everywhere else the choice is shown
+/// off and cannot be changed.
 class OnServerSync extends ProfileSyncSetting {
-  const OnServerSync({required this.serverName});
+  const OnServerSync({
+    required this.serverName,
+    required this.connected,
+    required this.owner,
+    this.ownerDeviceName,
+  });
 
   final String serverName;
+  final bool connected;
+  final ProfileOwner owner;
+
+  /// The name of the device that made it, for [ProfileOwner.otherDevice]
+  /// and [ProfileOwner.earlierInstall].
+  final String? ownerDeviceName;
 }
 
 /// The editor's fields as the user left them.
@@ -154,6 +201,10 @@ class _ProfileEditorDialogState extends State<_ProfileEditorDialog> {
       setState(() => _error = 'Initials can be at most 2 letters.');
       return;
     }
+    if (widget.sync is OnServerSync && _private && !await _confirmTakeLocal()) {
+      return;
+    }
+    if (!mounted) return;
     setState(() {
       _saving = true;
       _error = null;
@@ -175,6 +226,29 @@ class _ProfileEditorDialogState extends State<_ProfileEditorDialog> {
         _error = error;
       });
     }
+  }
+
+  Future<bool> _confirmTakeLocal() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Make Local?'),
+        content: const Text(
+          'This profile will be removed from the server and the other devices.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Make Local'),
+          ),
+        ],
+      ),
+    );
+    return confirmed == true;
   }
 
   @override
@@ -427,25 +501,50 @@ class _PrivateRow extends StatelessWidget {
         style: noteStyle,
       );
     }
+    String localNote(String serverName) =>
+        'Local to this device. $serverName gets the profile name and '
+        'initials for household sharing, the shows are kept local. '
+        'Use Export Data in Settings to save a copy.';
+    String syncedNote(String serverName) =>
+        'Synced with $serverName. Can be managed from a web page and '
+        'the server acts as a backup copy.';
     final (note, enabled) = switch (sync) {
       NoServerSync() => ('', false),
       ChoosableSync(:final serverName, :final connected) => (
         private
-            ? 'Local to this device. $serverName gets the profile name and '
-                  'initials for household sharing, the shows are kept local. '
-                  'Use Export Data in Settings to save a copy.'
+            ? localNote(serverName)
             : connected
-            ? 'Synced with $serverName. Can be managed from a web page and '
-                  'the server acts as a backup copy.'
+            ? syncedNote(serverName)
             : 'Joins $serverName the next time this device reaches it, so '
                   "other devices in the household can use it. Until then it's "
                   'kept on this device.',
         true,
       ),
-      OnServerSync(:final serverName) => (
-        "On $serverName. A profile on the server can't be made device-only yet.",
-        false,
-      ),
+      OnServerSync(
+        :final serverName,
+        :final connected,
+        :final owner,
+        :final ownerDeviceName,
+      ) =>
+        switch (owner) {
+          ProfileOwner.thisDevice when !connected => (
+            'Making it local needs a connection to $serverName.',
+            false,
+          ),
+          ProfileOwner.thisDevice => (
+            private ? localNote(serverName) : syncedNote(serverName),
+            true,
+          ),
+          ProfileOwner.otherDevice => (
+            'This profile belongs to ${ownerDeviceName ?? 'another device'}.',
+            false,
+          ),
+          ProfileOwner.earlierInstall => (
+            'This profile belongs to an earlier install of $ownerDeviceName.',
+            false,
+          ),
+          ProfileOwner.server => ('This profile belongs to the server.', false),
+        },
     };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

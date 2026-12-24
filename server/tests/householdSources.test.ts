@@ -319,32 +319,25 @@ test("a list copied with two sources of one name keeps one of them", async () =>
   });
 });
 
-test("joining a list in use merges by name, keeping the household's version", async () => {
+test("joining a list in use switches to it without adding the profile's sources", async () => {
   await withApp(async (api) => {
     const jo = await api.createProfile("Jo");
     const sid = await api.createProfile("Sid");
     await api.join(jo);
     seedSources(HOUSEHOLD, [{ name: "Max" }, { name: "Netflix" }]);
-    seedSources(sid, [
-      { name: "netflix ", providedBy: "Max" },
-      { name: "HBO", alias: "Max" },
-      { name: "Hulu" },
-      { name: "Hulu Live", providedBy: "Hulu" },
-      { name: "Max" },
-    ]);
+    seedSources(sid, [{ name: "netflix ", providedBy: "Max" }, { name: "Hulu" }, { name: "Max" }]);
     const before = householdGeneration();
 
     await api.join(sid);
 
     assert.deepEqual(list(HOUSEHOLD), {
-      HBO: { alias: "Max", providedBy: null },
-      Hulu: { alias: null, providedBy: null },
-      "Hulu Live": { alias: null, providedBy: "Hulu" },
       Max: { alias: null, providedBy: null },
       Netflix: { alias: null, providedBy: null },
     });
     assert.equal(householdGeneration(), before);
-    assert.equal(Object.keys(list(sid)).length, 5);
+    assert.deepEqual(await api.sourceNames(sid), ["Max", "Netflix"]);
+    // Kept for a leave that restores it.
+    assert.equal(Object.keys(list(sid)).length, 3);
   });
 });
 
@@ -361,44 +354,70 @@ test("leaving restores the profile's own list, and the list stays for those stil
     await api.leave(sid, "restore");
 
     assert.deepEqual(await api.sourceNames(sid), ["Old Sid Source"]);
-    assert.deepEqual(await api.sourceNames(jo), ["Old Sid Source", "Shared"]);
+    assert.deepEqual(await api.sourceNames(jo), ["Shared"]);
     assert.equal(setting(sid).useHouseholdSources, 0);
     assert.equal(setting(sid).householdJoinedAt, null);
     assert.equal(householdGeneration(), before);
   });
 });
 
-test("leaving with a copy replaces the profile's own list, as changes its devices pull", async () => {
+test("leaving with a copy adds the household's sources to the profile's, as changes its devices pull", async () => {
   await withApp(async (api) => {
     const jo = await api.createProfile("Jo");
     const sid = await api.createProfile("Sid");
-    seedSources(sid, [{ name: "Old Sid Source" }]);
+    seedSources(sid, [
+      { name: "Old Sid Source", providedBy: "max" },
+      { name: "max" },
+      { name: "Netflix" },
+    ]);
     await api.join(jo);
     await api.join(sid);
-    seedSources(HOUSEHOLD, [{ name: "Shared" }, { name: "Shared Too", alias: "Shared" }]);
-    const oldIds = sourceIds(sid);
+    seedSources(HOUSEHOLD, [
+      { name: "Netflix" },
+      { name: "HBO", alias: "Max" },
+      { name: "Max", providedBy: "Netflix" },
+    ]);
+    db.prepare("UPDATE sources SET type = 'live', suspendedAt = 2000 WHERE id = ?").run(
+      `${HOUSEHOLD}-Max`,
+    );
+    const ownIds = sourceIds(sid);
 
     await api.leave(sid, "copy");
 
-    assert.deepEqual(list(sid), list(HOUSEHOLD));
-    assert.deepEqual(Object.keys(list(sid)), ["Old Sid Source", "Shared", "Shared Too"]);
+    assert.deepEqual(list(sid), {
+      HBO: { alias: "Max", providedBy: null },
+      Max: { alias: null, providedBy: "Netflix" },
+      Netflix: { alias: null, providedBy: null },
+      // Its own sources stay, and so do their links.
+      "Old Sid Source": { alias: null, providedBy: "Max" },
+    });
+    // A source both had keeps its id here and takes the household's version.
+    const max = db.prepare("SELECT * FROM sources WHERE id = ?").get(`${sid}-max`) as Record<
+      string,
+      unknown
+    >;
+    assert.equal(max.type, "live");
+    assert.equal(max.suspendedAt, 2000);
+    assert.equal(max.detailsVersion, 2);
+    assert.equal(max.availabilityVersion, 2);
+    assert.equal(max.relationshipVersion, 2);
+    const unchanged = db
+      .prepare("SELECT detailsVersion FROM sources WHERE id = ?")
+      .get(`${sid}-Netflix`) as { detailsVersion: number };
+    assert.equal(unchanged.detailsVersion, 1);
+
     const pull = await (
       await api.send("GET", "/api/sync/pull?deviceId=tablet&since=0", sid)
     ).json();
     const sourceOps = (
-      pull.operations as Array<{ entityType: string; action: string; entityId: string }>
-    ).filter((op) => op.entityType === "source");
-    assert.deepEqual(
-      sourceOps.filter((op) => op.action === "delete").map((op) => op.entityId),
-      oldIds,
-    );
-    assert.deepEqual(
-      sourceOps
-        .filter((op) => op.action === "create")
-        .map((op) => op.entityId)
-        .sort(),
-      sourceIds(sid).sort(),
-    );
+      pull.operations as Array<{ entityType: string; action: string; payload: { name: string } }>
+    )
+      .filter((op) => op.entityType === "source")
+      .map((op) => `${op.action} ${op.payload.name}`);
+    // Netflix is unchanged, so it sends nothing; a source comes after the
+    // ones it links to.
+    assert.deepEqual(sourceOps, ["update Max", "create HBO"]);
+    assert.ok(ownIds.every((id) => sourceIds(sid).includes(id)));
   });
 });
 
@@ -506,10 +525,8 @@ test("a device joins and leaves through its profile change, newest change winnin
     seedSources(HOUSEHOLD, [{ name: "Shared" }]);
     seedSources(sid, [{ name: "Sid Source" }]);
 
-    // Merged on the device, which sends the rows itself: nothing is added here.
     const joined = await api.pushProfileChange(sid, {
       useHouseholdSources: true,
-      householdListsSent: true,
       updatedAt: 5000,
     });
     assert.equal(joined.applied, 1);
@@ -532,7 +549,7 @@ test("a device joins and leaves through its profile change, newest change winnin
       updatedAt: 6000,
     });
     assert.equal(left.applied, 1);
-    assert.deepEqual(Object.keys(list(sid)), ["Shared"]);
+    assert.deepEqual(Object.keys(list(sid)), ["Shared", "Sid Source"]);
   });
 });
 
@@ -545,9 +562,6 @@ test("changes to the household list are logged under it, for every profile using
     await api.join(jo);
     await api.join(sid);
 
-    // Sid's list merged in: Jo's devices pull the addition.
-    assert.deepEqual((await api.pulled(jo, "jo-phone", "household")).changes, ["create Hulu"]);
-
     // A web edit by Jo, and a device change by Sid, reach the other.
     const created = await api.send("POST", "/api/sources", jo, { name: "Max", type: "streaming" });
     assert.equal(created.status, 200);
@@ -557,12 +571,8 @@ test("changes to the household list are logged under it, for every profile using
       { deviceId: "sid-phone" },
     );
     assert.equal(pushed.applied, 1, JSON.stringify(pushed));
-    assert.deepEqual((await api.pulled(sid, "sid-phone", "household")).changes, [
-      "create Hulu",
-      "create Max",
-    ]);
+    assert.deepEqual((await api.pulled(sid, "sid-phone", "household")).changes, ["create Max"]);
     assert.deepEqual((await api.pulled(jo, "jo-phone", "household")).changes, [
-      "create Hulu",
       "create Max",
       "create Peacock",
     ]);

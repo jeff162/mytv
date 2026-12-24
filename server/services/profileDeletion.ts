@@ -16,12 +16,18 @@
 //     never happened.
 //   - Other profiles' records that name it, such as a received record
 //     from it as a friend. Those belong to the other profile.
+//   - With `keepWaitingSends`, the household sends waiting to or from it,
+//     for a profile taken local (server/services/profileTakeLocal.ts),
+//     which goes on taking and making them as a private profile.
 //
 // Add a table here when it gains a column keyed by a profile id.
 
 import { db } from "../db";
 
-export function deleteProfileRows(profileId: string): void {
+export function deleteProfileRows(
+  profileId: string,
+  { keepWaitingSends = false }: { keepWaitingSends?: boolean } = {},
+): void {
   db.transaction(() => {
     db.prepare("DELETE FROM shows WHERE profileId = ?").run(profileId);
     db.prepare("DELETE FROM recommendations WHERE profileId = ?").run(profileId);
@@ -36,9 +42,11 @@ export function deleteProfileRows(profileId: string): void {
     // parent was missing, as a hand-edited full backup can leave.
     db.prepare("DELETE FROM recommenders WHERE profileId = ?").run(profileId);
     db.prepare("DELETE FROM episode_marks WHERE profileId = ?").run(profileId);
-    db.prepare(
-      "DELETE FROM pending_recommendations WHERE senderProfileId = ? OR recipientProfileId = ?",
-    ).run(profileId, profileId);
+    if (!keepWaitingSends) {
+      db.prepare(
+        "DELETE FROM pending_recommendations WHERE senderProfileId = ? OR recipientProfileId = ?",
+      ).run(profileId, profileId);
+    }
     db.prepare("DELETE FROM sync_operations WHERE profileId = ?").run(profileId);
     db.prepare("DELETE FROM sync_tombstones WHERE profileId = ?").run(profileId);
     db.prepare("DELETE FROM combined_copies WHERE profileId = ?").run(profileId);

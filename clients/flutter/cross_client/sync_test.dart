@@ -44,6 +44,40 @@ void main() {
   }
 
   group('cross-client sync', skip: skipWithoutServer, () {
+    // Scenario 3a in docs/sync-scenarios.md.
+    test('a device takes a profile it made local, and the server keeps only '
+        'its identity for household sends', () async {
+      final profileId = await web.createProfile(
+        'Going local',
+        madeOnDevice: 'phone-local',
+      );
+      await web.setHouseholdSources(profileId, false);
+      await web.addShow(profileId, title: 'Andor', status: 'watching');
+      await web.addSource(profileId, name: 'Disney+');
+      final device = await Device.joined(
+        database(),
+        profileId,
+        deviceId: 'phone-local',
+      );
+
+      await device.takeLocal();
+
+      final ids = await web.profileIds();
+      expect(ids.household, isNot(contains(profileId)));
+      expect(ids.private, contains(profileId));
+      expect((await device.shows()).keys, ['Andor']);
+      expect((await device.sources()).keys, ['Disney+']);
+      // As a private profile it only registers again.
+      await device.sync();
+      expect((await web.profileIds()).private, contains(profileId));
+
+      // Back on the server with everything it has.
+      await device.syncWithServerAgain();
+      expect((await web.profileIds()).household, contains(profileId));
+      expect((await web.shows(profileId)).keys, ['Andor']);
+      expect((await web.sources(profileId)).keys, ['Disney+']);
+    });
+
     // Scenario 2 in docs/sync-scenarios.md: all of it from the snapshot.
     test('a device joining a profile gets what the web added', () async {
       final friendId = await web.createProfile('Joining friend');

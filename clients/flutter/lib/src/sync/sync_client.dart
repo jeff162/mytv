@@ -121,6 +121,18 @@ class SyncClient {
     _expectSuccess(response);
   }
 
+  /// Takes the active profile local to this device, which made it: the
+  /// server keeps only its registration for household sends
+  /// (`server/services/profileTakeLocal.ts`).
+  Future<void> takeProfileLocal() async {
+    final response = await _httpClient.post(
+      _uri('/api/sync/take-local'),
+      headers: await _headers(),
+      body: jsonEncode({'deviceId': deviceId}),
+    );
+    _expectSuccess(response);
+  }
+
   /// Deletes the active profile's shows, sources, recommendations and
   /// friends on the server (the web's Delete All My Data).
   Future<void> deleteProfileData() async {
@@ -495,6 +507,7 @@ class SyncClient {
         message,
         response.statusCode,
         profileNotFound: payload['profileNotFound'] == true,
+        takenLocal: payload['takenLocal'] == true,
         householdSourcesNotUsed: payload['householdSourcesNotUsed'] == true,
       );
     }
@@ -524,6 +537,7 @@ class SyncClientException implements Exception {
     this.message,
     this.statusCode, {
     this.profileNotFound = false,
+    this.takenLocal = false,
     this.householdSourcesNotUsed = false,
   });
 
@@ -533,6 +547,10 @@ class SyncClientException implements Exception {
   /// The server has no profile with the id this device synced as, for
   /// example because it was deleted there.
   final bool profileNotFound;
+
+  /// With [profileNotFound]: the device that made the profile took it
+  /// local, so the server has it only as a private profile's registration.
+  final bool takenLocal;
 
   /// The server refused the household log because the profile does not
   /// use the household source list there.

@@ -5,7 +5,7 @@
 
 import { apiRouter } from "../apiRouter";
 import type { Response } from "express";
-import { db, isTransientDatabaseError } from "../db";
+import { compactDatabase, db, isTransientDatabaseError } from "../db";
 import { authMiddleware, type AuthedRequest } from "../auth";
 import type { SyncDeviceRow, SyncOperationRow } from "../db/types";
 import { applySyncOperation, type ApplySyncOperationResult } from "../services/syncApplier";
@@ -31,7 +31,9 @@ import {
 } from "../services/profileSnapshot";
 import { combineTitleCopies, listMergedCopies } from "../services/titleCopies";
 import { exchangeTitles, serverTitleHolder } from "../services/titleSync";
-import { listProfileTitles, withoutTitleFields } from "../titles";
+import { listProfileTitles, profilePosterUrls, withoutTitleFields } from "../titles";
+import { cleanupCachedImage } from "../imageCache";
+import { takenLocal, takeProfileLocal } from "../services/profileTakeLocal";
 import { findInvalidTimestampField, isEpochMs } from "../timestamps";
 import { STALE_SOURCE_VERSION } from "../../src/lib/sourceVersions";
 
@@ -65,9 +67,13 @@ router.use("/api/sync", authMiddleware, (req: AuthedRequest, res, next) => {
     ? db.prepare("SELECT id FROM profiles WHERE id = ?").get(req.profileId)
     : undefined;
   if (!known) {
-    return res
-      .status(404)
-      .json({ error: "This profile isn't on this server.", profileNotFound: true });
+    // A device holding a copy drops it when the profile was taken local
+    // (server/services/profileTakeLocal.ts), and keeps it otherwise.
+    return res.status(404).json({
+      error: "This profile isn't on this server.",
+      profileNotFound: true,
+      takenLocal: req.profileId ? takenLocal(req.profileId) : false,
+    });
   }
   next();
 });
@@ -498,6 +504,24 @@ router.post("/api/sync/profiles", authMiddleware, (req: AuthedRequest, res) => {
     generations,
     resetRequired,
   });
+});
+
+/**
+ * Takes the profile the request acts as local to the device that made it
+ * (`deviceId` in the body): its data goes from the server, and it stays
+ * registered by identity for household sends. See
+ * server/services/profileTakeLocal.ts.
+ */
+router.post("/api/sync/take-local", authMiddleware, (req: AuthedRequest, res) => {
+  const profileId = req.profileId!;
+  const deviceId = asString(req.body?.deviceId);
+  if (!deviceId) return res.status(400).json({ error: "deviceId is required." });
+  const imagesToClean = profilePosterUrls(profileId);
+  const result = takeProfileLocal(profileId, deviceId);
+  if (!result.ok) return res.status(result.status).json({ error: result.error });
+  compactDatabase();
+  imagesToClean.forEach(cleanupCachedImage);
+  res.json({ success: true, profile: result.profile });
 });
 
 router.get("/api/sync/pull", authMiddleware, (req: AuthedRequest, res) => {

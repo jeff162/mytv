@@ -6,8 +6,6 @@ because that is where updates come from and how shows are shared with people in 
 profile stays private on the device. Visiting another household's server is a separate project,
 [guest-connections.md](guest-connections.md).
 
-Making a server profile Local to device is settled and in the [work order](README.md#work-order); what else is left is the open questions at the end.
-
 ## Where things stand
 
 - **The profile editor is shared by Create and Edit** in both clients, with a live preview of the
@@ -22,11 +20,10 @@ Making a server profile Local to device is settled and in the [work order](READM
   sends. What sets it apart is that it lives on one device, so the labels say that. A household profile
   created while the server cannot be reached is not private but waiting to join, and joins by itself
   on the next sync that reaches the server; the chooser marks private and waiting profiles
-  ([architecture](../architecture.md#local-first-sync-model)). A profile on the server shows Sync with
-  server and cannot be changed: making it private reaches the household's other devices, each of which
-  would be left with its own copy, so it is really "remove from server", part of
-  [removing a profile from the server](#questions-to-settle). Its name and picture are synced like any other edit, so they can be
-  changed offline. A device's copy kept after a reset stays a recovery state with its own banner.
+  ([architecture](../architecture.md#local-first-sync-model)). The device that made a server profile
+  can make it Local to device, which takes it off the server and the household's other devices; on
+  every other device the choice is locked. Its name and picture are synced like any other edit, so
+  they can be changed offline. A device's copy kept after a reset stays a recovery state with its own banner.
 - **Private profiles take part in household sends.** Each is registered on the server by identity
   (name, picture and the device's name), so the household can send to it and it can send, and it
   accepts a send on its device with the share-code rules
@@ -61,14 +58,3 @@ app.
   profile, which it does not track today: deleting a server profile from a device, offered only once no
   other device uses it or with a warning naming the ones that do; and Add Profile showing which devices
   already use each profile, which would help pick the right one of two with the same name.
-
-  Making a server profile Local to device, which is removing it from the server and keeping it here,
-  is settled and can be built. Only the device that created the profile may do it: the server already
-  records that device on the profile (`originKind`, `originDeviceId`), the option stays greyed out on
-  every other device, and a profile made in the web app is never taken local, because no device has
-  a copy to fall back to. A device that is reset or replaced gets a new id, so its profiles stay on
-  the server. The server records the profile as taken local by its device rather than just gone, so
-  the other devices that added it drop their copy instead of keeping it as private, which they do for
-  a profile that disappears, in case that was a mistake. A warning naming those devices would help
-  but is not required, so this does not wait for the tracking above. Changes one of those devices
-  had not yet sent are dropped with its copy, as when a profile is removed from a device.

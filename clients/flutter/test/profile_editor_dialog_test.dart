@@ -115,7 +115,11 @@ void main() {
     await open(
       tester,
       profile: const AppProfile(id: 'p', name: 'Old', color: '2e7d32'),
-      sync: const OnServerSync(serverName: 'Den'),
+      sync: const OnServerSync(
+        serverName: 'Den',
+        connected: true,
+        owner: ProfileOwner.server,
+      ),
     );
 
     await tester.enterText(field('Name'), 'New');
@@ -132,19 +136,96 @@ void main() {
     expect(outcome, ProfileEditorOutcome.saved);
   });
 
-  testWidgets('a profile on the server cannot be made private', (tester) async {
-    await open(
-      tester,
-      profile: const AppProfile(id: 'p', name: 'Sid'),
-      sync: const OnServerSync(serverName: 'Den'),
-    );
+  testWidgets('only the device that made a server profile, online, can make '
+      'it local', (tester) async {
+    for (final sync in const [
+      OnServerSync(
+        serverName: 'Den',
+        connected: true,
+        owner: ProfileOwner.server,
+      ),
+      OnServerSync(
+        serverName: 'Den',
+        connected: true,
+        owner: ProfileOwner.otherDevice,
+        ownerDeviceName: 'Pixel',
+      ),
+      OnServerSync(
+        serverName: 'Den',
+        connected: true,
+        owner: ProfileOwner.earlierInstall,
+        ownerDeviceName: 'Pixel',
+      ),
+      OnServerSync(
+        serverName: 'Den',
+        connected: false,
+        owner: ProfileOwner.thisDevice,
+      ),
+    ]) {
+      saves.clear();
+      await open(
+        tester,
+        profile: const AppProfile(id: 'p', name: 'Sid'),
+        sync: sync,
+      );
+      await tester.tap(find.text('Local to device'));
+      await tester.pumpAndSettle();
+      await tapButton(tester, 'Save');
+      await tester.pumpAndSettle();
+      expect(saves.single.private, isFalse, reason: '${sync.owner}');
+    }
+  });
 
-    await tester.tap(find.text('Local to device'));
+  testWidgets('making a server profile local asks first', (tester) async {
+    Future<void> chooseLocalAndSave() async {
+      await open(
+        tester,
+        profile: const AppProfile(id: 'p', name: 'Sid'),
+        sync: const OnServerSync(
+          serverName: 'Den',
+          connected: true,
+          owner: ProfileOwner.thisDevice,
+        ),
+      );
+      await tester.tap(find.text('Local to device'));
+      await tester.pumpAndSettle();
+      await tapButton(tester, 'Save');
+      await tester.pumpAndSettle();
+    }
+
+    await chooseLocalAndSave();
+    await tester.tap(find.text('Cancel').last);
     await tester.pumpAndSettle();
+    expect(saves, isEmpty);
+    expect(closed, isFalse);
+
     await tapButton(tester, 'Save');
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Make Local'));
+    await tester.pumpAndSettle();
+    expect(saves.single.private, isTrue);
+    expect(closed, isTrue);
+  });
 
-    expect(saves.single.private, isFalse);
+  test('a profile belongs to the device that made it, by its id', () {
+    const fromPhone = AppProfile(
+      id: 'p',
+      name: 'Sid',
+      originKind: 'device',
+      originDeviceId: 'phone-1',
+      originDeviceName: 'Pixel',
+    );
+    ProfileOwner owner(AppProfile profile, String deviceId, String name) =>
+        profileOwner(profile, deviceId: deviceId, deviceName: name);
+
+    expect(owner(fromPhone, 'phone-1', 'Renamed'), ProfileOwner.thisDevice);
+    expect(owner(fromPhone, 'tablet-1', 'iPad'), ProfileOwner.otherDevice);
+    // Reset since, so a new id under the same name.
+    expect(owner(fromPhone, 'phone-2', 'Pixel'), ProfileOwner.earlierInstall);
+    expect(
+      owner(const AppProfile(id: 'w', name: 'Web'), 'phone-1', 'Pixel'),
+      ProfileOwner.server,
+    );
   });
 
   testWidgets(
@@ -169,7 +250,11 @@ void main() {
     await open(
       tester,
       profile: profile,
-      sync: const OnServerSync(serverName: 'Den'),
+      sync: const OnServerSync(
+        serverName: 'Den',
+        connected: true,
+        owner: ProfileOwner.server,
+      ),
     );
     expect(find.text('Delete Profile'), findsNothing);
     expect(find.text('Remove from This Device'), findsNothing);

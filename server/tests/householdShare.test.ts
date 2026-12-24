@@ -21,7 +21,7 @@ test.after(() => {
 
 test.beforeEach(() => {
   db.exec(
-    "DELETE FROM sync_operations; DELETE FROM shows; DELETE FROM recommendations; DELETE FROM contacts; DELETE FROM profiles; DELETE FROM received_recommendations; DELETE FROM sent_recommendations; DELETE FROM pending_recommendations; DELETE FROM private_profiles; DELETE FROM sync_devices;",
+    "DELETE FROM sync_operations; DELETE FROM shows; DELETE FROM recommendations; DELETE FROM contacts; DELETE FROM profiles; DELETE FROM received_recommendations; DELETE FROM sent_recommendations; DELETE FROM pending_recommendations; DELETE FROM private_profiles; DELETE FROM sync_devices; DELETE FROM sources;",
   );
   db.exec(`
     INSERT INTO profiles (id, name) VALUES ('alice', 'Alice'), ('bob', 'Bob'), ('carol', 'Carol');
@@ -497,6 +497,73 @@ test("a private profile that joins the household keeps its waiting sends", async
       count("SELECT COUNT(*) AS count FROM recommendations WHERE profileId = 'dana'"),
       1,
     );
+  } finally {
+    server.close();
+  }
+});
+
+test("a profile taken local keeps only its identity and its waiting sends", async () => {
+  const { server, baseUrl } = await startApp([shareRoutes, syncRoutes]);
+  try {
+    db.exec(`
+      INSERT INTO profiles (id, name, initials, color, originKind, originDeviceId, originDeviceName, useHouseholdSources)
+        VALUES ('dana', 'Dana', 'DN', '2563eb', 'device', 'dana-phone', 'Pixel', 1);
+      INSERT INTO shows (id, profileId, title) VALUES ('dana-show', 'dana', 'Andor');
+      INSERT INTO sources (id, profileId, name, type, isActive, updatedAt)
+        VALUES ('household-netflix', '__household__', 'Netflix', 'streaming', 1, 1);
+    `);
+    await post(baseUrl, "/api/share/send-local", "alice", {
+      shows: offered(["severance"]),
+      recipientProfileIds: ["dana"],
+    });
+    const takeLocal = (deviceId: string) =>
+      post(baseUrl, "/api/sync/take-local", "dana", { deviceId });
+
+    // Only the device that made it.
+    assert.equal((await takeLocal("tablet")).status, 403);
+    assert.equal(count("SELECT COUNT(*) AS count FROM shows WHERE profileId = 'dana'"), 1);
+
+    const taken = await takeLocal("dana-phone");
+    assert.equal(taken.status, 200, await taken.clone().text());
+    assert.equal(count("SELECT COUNT(*) AS count FROM profiles WHERE id = 'dana'"), 0);
+    assert.equal(count("SELECT COUNT(*) AS count FROM shows WHERE profileId = 'dana'"), 0);
+    assert.deepEqual(
+      db.prepare("SELECT name, initials, color, originDeviceName FROM private_profiles").get(),
+      { name: "Dana", initials: "DN", color: "2563eb", originDeviceName: "Pixel" },
+    );
+    // Its waiting send is still listed for it, from the registration.
+    assert.equal((await inboxOf(baseUrl, "dana")).length, 1);
+    // Nobody else used the household list.
+    assert.equal(
+      count("SELECT COUNT(*) AS count FROM sources WHERE profileId = '__household__'"),
+      0,
+    );
+
+    // Another device's sync is told it was taken local, not just gone.
+    const pull = (profileId: string) =>
+      fetch(`${baseUrl}/api/sync/pull?deviceId=tablet`, {
+        headers: { "x-profile-id": profileId },
+      });
+    const refused = await pull("dana");
+    assert.equal(refused.status, 404);
+    assert.deepEqual(await refused.json(), {
+      error: "This profile isn't on this server.",
+      profileNotFound: true,
+      takenLocal: true,
+    });
+    assert.equal((await (await pull("zed")).json()).takenLocal, false);
+  } finally {
+    server.close();
+  }
+});
+
+test("a profile made in the web app is never taken local", async () => {
+  const { server, baseUrl } = await startApp([syncRoutes]);
+  try {
+    const taken = await post(baseUrl, "/api/sync/take-local", "alice", { deviceId: "phone" });
+    assert.equal(taken.status, 403);
+    assert.equal(count("SELECT COUNT(*) AS count FROM profiles WHERE id = 'alice'"), 1);
+    assert.equal(count("SELECT COUNT(*) AS count FROM private_profiles"), 0);
   } finally {
     server.close();
   }

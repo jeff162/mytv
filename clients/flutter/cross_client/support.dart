@@ -87,11 +87,12 @@ LocalDatabase Function() setUpCrossClient() {
 /// One Flutter device, wired as the app wires it (lib/main.dart) but
 /// without the widgets.
 class Device {
-  Device._(this.database, this.profileId);
+  Device._(this.database, this.profileId, {String? deviceId})
+    : _deviceId = deviceId ?? const Uuid().v4();
 
   final LocalDatabase database;
   final String profileId;
-  final String _deviceId = const Uuid().v4();
+  final String _deviceId;
   late final ServerConnectionService _connection = ServerConnectionService(
     database: database,
   );
@@ -126,8 +127,12 @@ class Device {
 
   /// Connects to the server and joins [profileId], as choosing a server
   /// and then a profile on it does (`_joinProfile` in lib/main.dart).
-  static Future<Device> joined(LocalDatabase database, String profileId) async {
-    final device = Device._(database, profileId);
+  static Future<Device> joined(
+    LocalDatabase database,
+    String profileId, {
+    String? deviceId,
+  }) async {
+    final device = Device._(database, profileId, deviceId: deviceId);
     await database.saveClientConfig(
       const ClientAppConfig(serverBaseUrl: _serverUrl, useMdnsDiscovery: false),
     );
@@ -142,6 +147,21 @@ class Device {
   Future<void> reconnect() => _bootstrap.connectToConfiguredServer();
 
   Future<void> sync() => _sync.synchronizeNow();
+
+  /// Edit Profile → Local to device, confirmed (`_showEditProfileDialog` in
+  /// lib/main.dart).
+  Future<void> takeLocal() => _sync.takeProfileLocal(profileId);
+
+  /// Edit Profile → Sync with server for a Device only profile, which joins
+  /// it on the sync that follows.
+  Future<void> syncWithServerAgain() async {
+    await SessionBootstrapService.setProfilePrivate(
+      database,
+      profileId,
+      private: false,
+    );
+    await sync();
+  }
 
   /// Answers the dialog for the one row with changes held for the user.
   Future<void> decideHeldRow({required bool keep}) async {
@@ -294,9 +314,38 @@ class WebClient {
     return response.body.isEmpty ? null : jsonDecode(response.body);
   }
 
-  Future<String> createProfile(String name) async {
-    final profile = await _send('POST', '/api/profiles', body: {'name': name});
+  /// With [madeOnDevice], as a device adds a profile it made.
+  Future<String> createProfile(String name, {String? madeOnDevice}) async {
+    final profile = await _send(
+      'POST',
+      '/api/profiles',
+      body: {
+        'name': name,
+        if (madeOnDevice != null) ...{
+          'originKind': 'device',
+          'originDeviceId': madeOnDevice,
+          'originDeviceName': 'Test phone',
+        },
+      },
+    );
     return (profile as Map)['id'] as String;
+  }
+
+  /// The profile picker's lists: the household's profiles, and the private
+  /// profiles registered from devices.
+  Future<({List<String> household, List<String> private})> profileIds() async {
+    final profiles = (await _send('GET', '/api/profiles') as List)
+        .cast<Map<String, Object?>>();
+    // Everyone but the profile it acts as, which is a household one.
+    final recipients = (await _send('GET', '/api/share/recipients') as List)
+        .cast<Map<String, Object?>>();
+    return (
+      household: [for (final row in profiles) row['id'] as String],
+      private: [
+        for (final row in recipients)
+          if (row['private'] == true) row['id'] as String,
+      ],
+    );
   }
 
   /// Options → Household. Joining merges [profileId]'s sources into the

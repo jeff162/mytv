@@ -4,10 +4,10 @@
  */
 
 // The confirmation for turning Household Sources on or off for the active
-// profile (ADR-007). Joining merges the
-// profile's sources into the household list, or starts that list from them
-// when no other profile uses it. Leaving either restores the profile's own
-// list from before it joined or replaces it with a copy of the household's.
+// profile (ADR-007). Joining switches the profile to the household list, or
+// starts that list from its sources when no other profile uses it. Leaving
+// either restores the profile's own list from before it joined or adds the
+// household's sources to it.
 
 import { useEffect, useState, type ReactNode } from "react";
 import { Home, Loader2 } from "lucide-react";
@@ -98,7 +98,7 @@ export default function HouseholdSourcesDialog({ onClose }: { onClose: () => voi
         : "Start Household Sources?";
     if (status) {
       body = status.householdInUse
-        ? "Your sources are added to the household list. Where both have a source with the same name, the household's is kept. Your own list is kept in case you turn this off."
+        ? "You'll use the household list of sources. Your own list is kept in case you turn this off."
         : `Your ${sourceCount(status.ownSourceCount)} become the household list. Other profiles can turn on Household Sources to share it. Your own list is kept in case you turn this off.`;
       buttons = (
         <div className="mt-6 flex gap-2">
@@ -130,7 +130,9 @@ export default function HouseholdSourcesDialog({ onClose }: { onClose: () => voi
           </button>
           <button onClick={() => void change(false, "copy")} disabled={busy} className={secondary}>
             {spinner("copy")}
-            Copy the household sources
+            {status.ownSourceCount > 0
+              ? "Add the household sources to mine"
+              : "Copy the household sources"}
           </button>
           {cancel}
         </div>

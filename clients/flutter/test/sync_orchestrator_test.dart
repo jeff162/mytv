@@ -144,6 +144,99 @@ void main() {
     ]);
   });
 
+  group('a profile the server has only registered as private', () {
+    Future<void> holdFiona({required String originDeviceId}) async {
+      await database.setSetting(
+        key: 'session.serverProfilesJson',
+        value: jsonEncode([
+          {
+            'id': 'fiona',
+            'name': 'Fiona',
+            'originKind': 'device',
+            'originDeviceId': originDeviceId,
+          },
+        ]),
+      );
+      await database.setSetting(key: 'device.id', value: 'device-1');
+      await database.setSetting(key: 'session.activeProfileId', value: 'fiona');
+      await database.upsertShow(
+        LocalShow(
+          id: 'show-1',
+          profileId: 'fiona',
+          title: 'Severance',
+          status: 'watching',
+          updatedAt: 1782864000000,
+        ),
+      );
+      await database.enqueueOperation(
+        LocalSyncQueueItem(
+          operationId: 'unsent',
+          profileId: 'fiona',
+          entityType: 'show',
+          entityId: 'show-1',
+          action: 'update',
+          payloadJson: jsonEncode({'id': 'show-1', 'rating': 3}),
+          createdAt: 1782864000000,
+        ),
+      );
+    }
+
+    ({SyncOrchestrator orchestrator, List<String> events}) refusing() {
+      final events = <String>[];
+      return (
+        events: events,
+        orchestrator: SyncOrchestrator(
+          database: database,
+          deviceIdProvider: () async => 'device-1',
+          profileIdProvider: () async => 'fiona',
+          onProfileRemovedFromServer: (profile) => events.add('kept'),
+          onProfileTakenLocalElsewhere: (profile) => events.add('dropped'),
+          httpClient: MockClient(
+            (request) async => http.Response(
+              jsonEncode({
+                'error': "This profile isn't on this server.",
+                'profileNotFound': true,
+                'takenLocal': true,
+              }),
+              404,
+            ),
+          ),
+        ),
+      );
+    }
+
+    test('is dropped from another device, unsent changes and all', () async {
+      await holdFiona(originDeviceId: 'device-2');
+      final (:orchestrator, :events) = refusing();
+
+      await orchestrator.synchronizeNow();
+
+      expect(events, ['dropped']);
+      expect(
+        await SessionBootstrapService.storedProfile(database, 'fiona'),
+        isNull,
+      );
+      expect(await database.getShows(profileId: 'fiona'), isEmpty);
+      expect(await database.countQueuedOperations(profileId: 'fiona'), 0);
+      expect(await database.getSetting('session.activeProfileId'), isNull);
+    });
+
+    test('is kept as private on the device that made it', () async {
+      // Taking it local was cut short after the server's part.
+      await holdFiona(originDeviceId: 'device-1');
+      final (:orchestrator, :events) = refusing();
+
+      await orchestrator.synchronizeNow();
+
+      expect(events, ['kept']);
+      expect(
+        await SessionBootstrapService.isDeviceOnlyProfile(database, 'fiona'),
+        isTrue,
+      );
+      expect(await database.getShows(profileId: 'fiona'), hasLength(1));
+    });
+  });
+
   test('a different server at the address gets nothing before the user agrees '
       'to switch', () async {
     // The address now reaches a server restored from another system's

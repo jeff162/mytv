@@ -72,10 +72,11 @@ each Flutter device.
 Each profile uses either its own source list or the household's, and the
 choice is the profile's, the same in the web app and on every device. A new
 profile starts on the household list when some profile uses it. Joining
-merges the profile's list into the household's, or starts the household list
-from it when nobody uses one. Leaving restores the profile's own list, which
-is kept while it shares, or replaces it with a copy of the household's. The
-last profile to leave deletes the household list.
+switches the profile to the household list, or starts the household list from
+the profile's when nobody uses one. Leaving restores the profile's own list,
+which is kept while it shares, or adds the household's sources to it, the
+household's version winning for a name both have. The last profile to leave
+deletes the household list.
 
 The household list is kept as an internal profile, `__household__`, with its
 own sync log, cursor, devices and generation. A device using it syncs it after
@@ -92,8 +93,14 @@ that every sync made.
 
 The choice is not a device's: a profile's sources should be the same wherever
 it is open. Joining or leaving offline works on a Flutter device that holds the
-household list, and the server repeats nothing the device has already merged
-or copied.
+household list, and the server repeats nothing the device has already merged.
+
+Joining once merged the profile's sources into the household list. That let
+one profile change the list for everyone using it just by joining, with
+services only it had. The household list says what the household has, and a
+source that is missing can be added to it. Leaving is where a merge helps: the
+profile's own list went unedited while it shared, so adding the household's
+sources brings it up to date while keeping the ones only it had.
 
 ## ADR-008: Discovery names are not durable server identity
 

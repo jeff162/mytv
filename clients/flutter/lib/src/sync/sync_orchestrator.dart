@@ -11,6 +11,7 @@ import '../local/title_freshness.dart';
 import '../server/server_connection_service.dart';
 import '../session/session_bootstrap.dart';
 import '../session/session_models.dart';
+import '../sources/household_sources_service.dart';
 import 'local_sync_service.dart';
 import 'sync_client.dart';
 import 'sync_collisions.dart';
@@ -24,6 +25,7 @@ class SyncOrchestrator {
     required this.deviceIdProvider,
     required this.profileIdProvider,
     this.onProfileRemovedFromServer,
+    this.onProfileTakenLocalElsewhere,
     this.onResetPending,
     this.onChangesRefused,
     this.onProfileJoinedServer,
@@ -51,6 +53,10 @@ class SyncOrchestrator {
   /// Called when the server turns out not to have the active profile, after
   /// it has been made device-only again (see [_keepOnDeviceOnly]).
   final void Function(AppProfile profile)? onProfileRemovedFromServer;
+
+  /// The active profile was taken off this device because the device that
+  /// made it took it local (see [SessionBootstrapService.dropProfileTakenLocal]).
+  final void Function(AppProfile profile)? onProfileTakenLocalElsewhere;
 
   /// Called when a sync stopped because the server's data was reset, or
   /// because this device was away too long, and the user has to choose
@@ -170,12 +176,62 @@ class SyncOrchestrator {
       return await _synchronize(activeProfileId);
     } on SyncClientException catch (error) {
       if (!error.profileNotFound) rethrow;
+      final profile = await SessionBootstrapService.storedProfile(
+        database,
+        activeProfileId,
+      );
+      if (profile != null &&
+          await SessionBootstrapService.takenLocalElsewhere(
+            database,
+            profile,
+            registered: error.takenLocal,
+          )) {
+        await SessionBootstrapService.dropProfileTakenLocal(
+          database,
+          activeProfileId,
+        );
+        onProfileTakenLocalElsewhere?.call(profile);
+        return _nothingSeeded;
+      }
       await _keepOnDeviceOnly(activeProfileId);
       return _nothingSeeded;
     } on SyncResetPending catch (reset) {
       await _reportReset(activeProfileId, reset.kind);
       return _nothingSeeded;
     }
+  }
+
+  /// Takes [profileId], a server profile this device made, local to this
+  /// device: a sync first, so this device holds the other devices' latest
+  /// changes, then the server keeps only its registration for household
+  /// sends (`server/services/profileTakeLocal.ts`), and then it becomes
+  /// private here. A profile using the household source list takes the
+  /// household's sources into its own on the way, since a profile on this
+  /// device alone cannot use that list. Its queue is replaced by a create
+  /// of everything it has, as for any profile the server no longer has
+  /// ([SessionBootstrapService.keepOnDeviceOnly]), so Sync with server later
+  /// puts it all back. Any failure before the server's answer, such as a
+  /// server that cannot be reached, leaves the profile as it was and goes
+  /// to the caller.
+  Future<void> takeProfileLocal(String profileId) async {
+    await _synchronize(profileId);
+    await (await _buildSyncClient(profileId: profileId)).takeProfileLocal();
+    await database.transaction(() async {
+      if (await _usesHouseholdSources(profileId)) {
+        await addHouseholdSourcesToOwn(
+          database,
+          profileId,
+          at: DateTime.now().millisecondsSinceEpoch,
+        );
+      }
+      await database.deleteQueuedOperations(profileId: profileId);
+      await SessionBootstrapService.keepOnDeviceOnly(
+        database,
+        profileId,
+        leftHousehold: true,
+      );
+    });
+    await _dropUnusedHouseholdList(profileId);
   }
 
   /// Sends [profileId]'s unsent changes before the profile is removed from

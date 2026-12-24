@@ -79,6 +79,29 @@ recommendations and friends. Its name may duplicate another profile name; the
 chooser disambiguates the device-created profile by client name without
 treating the name as identity.
 
+### 3a. A device takes a profile it made local
+
+**Setup:** A profile made on a Flutter device and synced with the household
+server, using the household source list, with a second device that has added
+it and holds an unsent change to it. A household send waits for it.
+
+**Action:** On the device that made it, edit the profile, choose **Local to
+device**, save and confirm. Then open the editor on the second device, and
+sync it.
+
+**Expected:** On the second device, and for a profile made in the web app,
+the choice is locked and the note says who the profile belongs to. The device
+that made it syncs first, then the server removes the profile's data and keeps
+only its name, picture and device name, so the waiting send stays and
+household sends keep working. The device keeps everything, with the household
+sources added to its own list, and the profile is now Device only. The web
+app no longer lists the profile, but lists it under the profile picker as a
+device's profile. The second device drops the profile on its next load or
+sync, with its unsent change and without a message, and asks who is watching
+if it was the active profile. Choosing **Sync with server** on the first device
+later puts the profile back with all of its data. Offline, the choice cannot
+be changed.
+
 ### 4. Ordinary watched update on reachable Wi-Fi
 
 **Setup:** Flutter and server use the same profile and a show has an available
@@ -249,18 +272,22 @@ a household one and one the household list lacks.
 
 **Action:** Sync, then turn on Household Sources for the second profile on
 the device. Add a source to the household list from the first profile, and
-pause one on the device. Then turn Household Sources off with Restore my old
-sources.
+pause the household's same-name source on the device. Then turn Household
+Sources off with Restore my old sources. Turn it on again, and off with Add the
+household sources to mine, once online and once offline.
 
 **Expected:** Before joining, the device's sources sync with its profile's
 own list on the server and the household list is unchanged. On joining, the
-same-name source becomes the household's (same id on both), the other is
-added to the household list, and both profiles see the same list. Changes to
-the household list reach each side on the next sync. After leaving, the
-device and the web app show the profile's own list as it was, and the first
-profile keeps the household list. A profile's setting is the same on every
-device and in the web app: turning it on in one reaches the others on their
-next sync.
+second profile shows the household list, which gains neither of its sources,
+and both profiles see the same list. Changes to the household list reach each
+side on the next sync. After leaving with Restore, the device and the web app
+show the profile's own list as it was, and the first profile keeps the
+household list. After leaving with Add, the own list has every household
+source, the same-name one paused as the household's is, and keeps the one the
+household lacked; offline, the device's merge reaches the server on the next
+sync and the web app shows the same list. A profile's setting is the same on
+every device and in the web app: turning it on in one reaches the others on
+their next sync.
 
 ### 13. Invalid or duplicate source changes do not spread
 

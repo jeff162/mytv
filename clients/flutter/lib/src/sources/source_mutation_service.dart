@@ -105,8 +105,12 @@ class SourceMutationService {
   ///   the screen redraws builds on the first, rather than repeating its
   ///   base version and being refused as stale.
   /// - A source deleted meanwhile stays deleted: the edit is dropped.
+  ///
+  /// [at] is the edit's time, for one of several changes queued together
+  /// that must be sent in the order they were made.
   Future<void> updateSource(
     LocalSource source, {
+    int? at,
     required String name,
     required String type,
     required String? networkName,
@@ -165,7 +169,7 @@ class SourceMutationService {
       if (!changesDetails && !changesAvailability && !changesRelationships) {
         return;
       }
-      final now = DateTime.now().millisecondsSinceEpoch;
+      final now = at ?? DateTime.now().millisecondsSinceEpoch;
       final nextDetailsVersion = changesDetails
           ? current.detailsVersion + 1
           : current.detailsVersion;

@@ -12,6 +12,7 @@ import 'package:mytv_flutter/src/server/server_connection_service.dart';
 import 'package:mytv_flutter/src/session/session_bootstrap.dart';
 import 'package:mytv_flutter/src/session/session_models.dart';
 import 'package:mytv_flutter/src/sources/household_sources_service.dart';
+import 'package:mytv_flutter/src/sync/sync_client.dart';
 import 'package:mytv_flutter/src/sync/sync_orchestrator.dart';
 import 'package:mytv_flutter/src/sync/sync_reset_store.dart';
 
@@ -37,7 +38,15 @@ class _FakeServer {
   /// Each push, in order: `household` or `profile`, and its changes.
   final pushes = <(String, List<Map<String, Object?>>)>[];
 
+  /// Each request's method and path, in order.
+  final requests = <String>[];
+
+  /// Whether take-local is refused, as for a device that did not make the
+  /// profile.
+  bool refuseTakeLocal = false;
+
   late final client = MockClient((request) async {
+    requests.add('${request.method} ${request.url.path}');
     final household = request.url.queryParameters['scope'] == 'household';
     http.Response json(Object body) => http.Response(jsonEncode(body), 200);
     if (household && !joUsesHousehold) {
@@ -48,6 +57,8 @@ class _FakeServer {
     }
     const generations = {'profile': 0, 'householdSources': 0};
     switch (request.url.path) {
+      case '/api/sync/take-local' when refuseTakeLocal:
+        return http.Response(jsonEncode({'error': 'Only the device'}), 403);
       case '/api/config':
         return json({
           'instanceId': 'server-1',
@@ -172,6 +183,7 @@ void main() {
     String id,
     String name, {
     String? alias,
+    int updatedAt = 1000,
   }) => database.upsertSource(
     LocalSource(
       id: id,
@@ -180,7 +192,7 @@ void main() {
       type: 'streaming',
       isActive: true,
       aliasForSourceId: alias,
-      updatedAt: 1000,
+      updatedAt: updatedAt,
     ),
   );
 
@@ -221,54 +233,35 @@ void main() {
     expect(status.householdInUse, isTrue);
   });
 
-  test('joining a list in use merges here and sends the join first', () async {
+  test('joining a list in use only switches to it', () async {
     await storeProfiles(joShares: false);
     await holdHouseholdList({'h-netflix': 'Netflix'});
     await addSource(_jo, 'jo-netflix', 'Netflix');
     await addSource(_jo, 'jo-hulu', 'Hulu');
-    await addSource(_jo, 'jo-hulu-tv', 'Hulu TV', alias: 'jo-hulu');
 
-    final serverMerges = await service().join(await jo());
+    final needsSync = await service().join(await jo());
 
-    expect(serverMerges, isFalse);
+    expect(needsSync, isFalse);
     expect((await jo()).useHouseholdSources, isTrue);
-    // Netflix keeps the household's; the rest are copied with their link.
-    final household = await sourceNames(householdSourceScopeId);
-    expect(household.keys, unorderedEquals(['Netflix', 'Hulu', 'Hulu TV']));
-    final huluCopy = (await database.getSources(
-      profileId: householdSourceScopeId,
-    )).singleWhere((source) => source.name == 'Hulu');
-    expect(household['Hulu TV'], huluCopy.id);
+    expect(await sourceNames(householdSourceScopeId), {'Netflix': null});
     // Jo's own list is kept to go back to.
-    expect((await sourceNames(_jo)).keys, hasLength(3));
+    expect((await sourceNames(_jo)).keys, hasLength(2));
 
     await orchestrator().synchronizeNow();
 
-    expect(
-      [for (final (log, _) in server.pushes) log],
-      ['profile', 'household'],
-    );
-    final join = server.pushes.first.$2.single['payload'] as Map;
+    expect([for (final (log, _) in server.pushes) log], ['profile']);
+    final join = server.pushes.single.$2.single['payload'] as Map;
     expect(join['useHouseholdSources'], isTrue);
-    expect(join['householdListsSent'], isTrue);
-    expect(
-      [for (final op in server.pushes.last.$2) (op['payload'] as Map)['name']],
-      ['Hulu', 'Hulu TV'],
-    );
-    expect(
-      await database.countQueuedOperations(profileId: householdSourceScopeId),
-      0,
-    );
   });
 
-  test('joining a list nobody uses leaves the merge to the server', () async {
+  test('joining a list nobody uses leaves starting it to the server', () async {
     await storeProfiles(joShares: false, sidShares: false);
     await holdHouseholdList({'h-old': 'Old'});
     await addSource(_jo, 'jo-netflix', 'Netflix');
 
-    final serverMerges = await service().join(await jo());
+    final needsSync = await service().join(await jo());
 
-    expect(serverMerges, isTrue);
+    expect(needsSync, isTrue);
     expect(await sourceNames(householdSourceScopeId), {'Old': null});
     final queued = await database.getQueuedOperations(profileId: _jo);
     expect(jsonDecode(queued.single.payloadJson!)['householdListsSent'], false);
@@ -320,29 +313,133 @@ void main() {
     },
   );
 
-  test('leaving with a copy replaces the own list here', () async {
+  test('leaving with a copy adds the household sources to the own list '
+      'here', () async {
     await storeProfiles(joShares: true);
-    await holdHouseholdList({'h-max': 'Max'});
-    await addSource(householdSourceScopeId, 'h-hbo', 'HBO', alias: 'h-max');
+    await holdHouseholdList({'h-max': 'Max', 'h-a': 'A', 'h-b': 'B'});
+    // Newer, so read first: a source before the ones it links to.
+    await addSource(
+      householdSourceScopeId,
+      'h-hbo',
+      'HBO',
+      alias: 'h-max',
+      updatedAt: 2000,
+    );
+    await addSource(
+      householdSourceScopeId,
+      'h-a',
+      'A',
+      alias: 'h-b',
+      updatedAt: 2000,
+    );
     await addSource(_jo, 'jo-old', 'Old');
+    await addSource(_jo, 'jo-max', 'max');
+    // The other way round from the household's, so taking the household's
+    // A before clearing B's link would be a loop.
+    await addSource(_jo, 'jo-a', 'A');
+    await addSource(_jo, 'jo-b', 'B', alias: 'jo-a');
 
-    final serverCopies = await service().leave(await jo(), 'copy');
+    final serverMerges = await service().leave(await jo(), 'copy');
 
-    expect(serverCopies, isFalse);
+    expect(serverMerges, isFalse);
     final own = await database.getSources(profileId: _jo);
-    final maxCopy = own.singleWhere((source) => source.name == 'Max');
-    expect(await sourceNames(_jo), {'Max': null, 'HBO': maxCopy.id});
-    expect(maxCopy.id, isNot('h-max'));
+    final hbo = own.singleWhere((source) => source.name == 'HBO');
+    expect(hbo.id, isNot('h-hbo'));
+    // A source both had keeps its id and takes the household's version.
+    expect(await sourceNames(_jo), {
+      'Old': null,
+      'Max': null,
+      'A': 'jo-b',
+      'B': null,
+      'HBO': 'jo-max',
+    });
     final queued = await database.getQueuedOperations(profileId: _jo);
+    final sourceChanges = [
+      for (final item in queued)
+        if (item.entityType == 'source') '${item.action} ${item.entityId}',
+    ];
+    // Old is unchanged, so nothing is sent for it.
     expect(
-      [for (final item in queued) item.action],
-      ['delete', 'create', 'create', 'update'],
+      sourceChanges,
+      unorderedEquals([
+        'update jo-max',
+        'update jo-a',
+        'update jo-b',
+        'create ${hbo.id}',
+      ]),
+    );
+    // A source goes after the ones it links to.
+    expect(
+      sourceChanges.indexOf('update jo-b'),
+      lessThan(sourceChanges.indexOf('update jo-a')),
+    );
+    expect(
+      sourceChanges.indexOf('update jo-max'),
+      lessThan(sourceChanges.indexOf('create ${hbo.id}')),
     );
     final leave = jsonDecode(queued.last.payloadJson!) as Map;
     expect(leave['householdLeave'], 'copy');
     expect(leave['householdListsSent'], isTrue);
     // The household list stays for Sid.
-    expect(await sourceNames(householdSourceScopeId), hasLength(2));
+    expect(await sourceNames(householdSourceScopeId), hasLength(4));
+  });
+
+  test(
+    'taking a profile local syncs it first, then keeps the household '
+    'sources in its own list and queues everything for a later rejoin',
+    () async {
+      await storeProfiles(joShares: true);
+      server.joUsesHousehold = true;
+      await holdHouseholdList({'h-max': 'Max'});
+      await addSource(_jo, 'jo-old', 'Old');
+      await database.upsertShow(
+        LocalShow(
+          id: 'show-1',
+          profileId: _jo,
+          title: 'Andor',
+          status: 'watching',
+          updatedAt: 1000,
+        ),
+      );
+
+      await orchestrator().takeProfileLocal(_jo);
+
+      final paths = [
+        for (final request in server.requests)
+          if (request.startsWith('POST')) request,
+      ];
+      expect(paths.last, 'POST /api/sync/take-local');
+      final profile = await jo();
+      expect(profile.private, isTrue);
+      expect(profile.useHouseholdSources, isFalse);
+      expect(
+        await SessionBootstrapService.isDeviceOnlyProfile(database, _jo),
+        isTrue,
+      );
+      expect((await sourceNames(_jo)).keys, unorderedEquals(['Old', 'Max']));
+      // Only creates of what it has, sources first, so Sync with server puts
+      // it all back.
+      final queued = await database.getQueuedOperations(profileId: _jo);
+      expect({for (final item in queued) item.action}, {'create'});
+      expect(
+        [for (final item in queued) item.entityType],
+        ['source', 'source', 'show'],
+      );
+    },
+  );
+
+  test('a failed take-local leaves the profile on the server', () async {
+    await storeProfiles(joShares: false);
+    server.refuseTakeLocal = true;
+
+    await expectLater(
+      orchestrator().takeProfileLocal(_jo),
+      throwsA(isA<SyncClientException>()),
+    );
+    expect(
+      await SessionBootstrapService.isDeviceOnlyProfile(database, _jo),
+      isFalse,
+    );
   });
 
   test(

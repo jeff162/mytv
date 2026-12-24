@@ -1252,7 +1252,8 @@ class LocalDatabase {
 
   static const _titledEntityTypes = {'show', 'recommendation'};
 
-  /// The profile's queued changes, oldest first. [entityTypes] keeps only
+  /// The profile's queued changes, oldest first, and those made at the same
+  /// time in the order they were queued. [entityTypes] keeps only
   /// those types; [excludeEntityTypes] leaves those out.
   /// Filtering here rather than after the [limit] matters: a batch of
   /// changes that cannot be sent must not hold back the ones behind it.
@@ -1272,7 +1273,7 @@ class LocalDatabase {
       'sync_queue',
       where: where,
       whereArgs: whereArgs,
-      orderBy: 'createdAt ASC',
+      orderBy: 'createdAt ASC, id ASC',
       limit: limit,
     );
     return rows
@@ -1418,6 +1419,16 @@ class LocalDatabase {
     await db.delete(
       'sync_queue',
       where: 'profileId = ? AND appliedAt IS NOT NULL',
+      whereArgs: [profileId],
+    );
+  }
+
+  /// Every change queued for [profileId], sent or not and held or not.
+  Future<void> deleteQueuedOperations({required String profileId}) async {
+    final db = await _requireDb();
+    await db.delete(
+      'sync_queue',
+      where: 'profileId = ?',
       whereArgs: [profileId],
     );
   }
