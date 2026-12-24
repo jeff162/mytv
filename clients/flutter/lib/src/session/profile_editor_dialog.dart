@@ -38,8 +38,8 @@ class ChoosableSync extends ProfileSyncSetting {
 
 /// Who a profile on the server belongs to, which decides whether this
 /// device can take it local. A profile belongs to the device that made it,
-/// or to the household when made in the web app, until the web app gives it
-/// to another device or the household (`server/services/profileOwner.ts`).
+/// or is unowned when made in the web app, until the web app gives it
+/// to another device or leaves it unowned (`server/services/profileOwner.ts`).
 enum ProfileOwner {
   /// It belongs to this device, so this device can take it local.
   thisDevice,

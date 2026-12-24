@@ -284,7 +284,7 @@ Any computer on the network can use MyTV at `http://mytv.local:3000` with nothin
 3. MyTV's first page is an **Install MyTV** checklist. Under **Install the server's certificate**, click **Show the Steps**, then **Download the certificate**, and trust it:
    - **Windows**: open the Downloads folder and double-click `root-certificate.crt` (if Windows asks which app to use, choose **Crypto Shell Extensions**). Choose **Install Certificate**, then **Current User**, then **Place all certificates in the following store**, **Browse**, and **Trusted Root Certification Authorities**. Any other store appears to work and does not. Accept the security warning. You can also do this from the browser's Manage certificates setting. In newer Chromium-based browsers (Chrome, Edge, Vivaldi) you can add the certificate to the browser itself instead of to Windows, but then only that browser trusts it.
    - **Mac**: open the file, which adds it to Keychain Access. Open the certificate, expand **Trust**, and set **When using this certificate** to **Always Trust**.
-   - **Linux**: in the browser's settings, open the certificate manager and its **Authorities** list. Import the file and trust it for identifying websites. 
+   - **Linux**: in the browser's settings, open the certificate manager and its **Authorities** list. Import the file and trust it for identifying websites.
 
 4. Close the browser and open the address again. The warning is gone.
 
@@ -339,7 +339,7 @@ Most of the configuration settings are available from desktop app's **Settings**
 
 All of the setting are listed in [`.env.example`](https://github.com/jeff162/mytv/blob/main/.env.example), and can be set by putting a `.env` file in the data folder. For the server `.deb`, the file is `/etc/mytv/mytv.env`. Changes require restarting MyTV. A portable version also reads a `.env` sitting next to the program, but it also reads the one in `mytv-data` and any conflicts use the version from `mytv-data`.
 
-If a setting is also set as an environment variable at the operating system level before running MyTV, MyTV uses that value instead of the value from the file. The desktop app's Settings panel will the value read-only as it needs to be changed elsewhere. 
+If a setting is also set as an environment variable at the operating system level before running MyTV, MyTV uses that value instead of the value from the file. The desktop app's Settings panel will the value read-only as it needs to be changed elsewhere.
 
 Common settings:
 
