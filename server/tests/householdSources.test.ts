@@ -6,8 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-// Household Sources is each profile's choice (server/services/householdSources.ts,
-// ADR-007).
+// Household Sources is each profile's choice (server/services/householdSources.ts).
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "mytv-household-sources-"));
 process.env.DB_NAME = path.join(tempDir, "test.db");

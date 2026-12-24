@@ -5,7 +5,7 @@
 
 // What MyTV knows about a show or movie from TMDB is kept once, in `titles`,
 // and shared by every profile's shows and recommendations with that media
-// type and TMDB id (ADR-027).
+// type and TMDB id.
 //
 // - Read a show or recommendation with SHOW_SELECT or RECOMMENDATION_SELECT,
 //   which join the two and give the row clients, sync and backups know.

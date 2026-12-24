@@ -19,8 +19,8 @@ import 'package:mytv_flutter/src/sync/sync_reset_store.dart';
 
 import 'support/test_database.dart';
 
-// A private profile, kept on this device, using the household source list
-// (ADR-007): its registration carries the choice, it syncs that list and
+// A private profile, kept on this device, using the household source list:
+// its registration carries the choice, it syncs that list and
 // nothing else, and its user is asked about the copy here when the list is
 // gone.
 

@@ -4,7 +4,7 @@
  */
 
 // Titles between the server and a device, apart from the operation log: they
-// are TMDB's data, not edits (ADR-027). Flutter's side is
+// are TMDB's data, not edits. Flutter's side is
 // `sync/title_sync.dart`.
 //
 // - `GET /api/sync/titles` lists the profile's titles with the age of each

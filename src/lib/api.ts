@@ -458,9 +458,9 @@ let isProcessingQueue = false;
 
 // Why the server refused a queued change, which the user is told.
 //   stale: a progress or Want to Watch change, made from a position another
-//     device has moved since (ADR-006).
+//     device has moved since.
 //   staleSource: a source change, made from a version of the source another
-//     device has changed since (ADR-022).
+//     device has changed since.
 //   deleted: an edit of a row deleted elsewhere since.
 //   restored: made before the profile's data, or the household source list,
 //     was restored or wiped on the server.

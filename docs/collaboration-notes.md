@@ -132,8 +132,8 @@ looks right goes to the user, with what to click and what correct looks like.
 - **Fix a stale doc when it is found**, because a stale doc misleads more than a missing one. If the
   mismatch reveals a design question rather than a stale fact, raise it with the user first.
 - **Pick the right home:**
-  - `architecture.md`: detailed rules and cross-subsystem contracts.
-  - `decisions.md`: a new or reversed architectural decision.
+  - `architecture.md`: detailed rules, cross-subsystem contracts, and architectural decisions with their
+    reasons.
   - `sync-scenarios.md`: end-to-end sync behavior.
   - `client-differences.md`: a deliberate difference between the clients.
   - `ui-patterns.md`: UI conventions.

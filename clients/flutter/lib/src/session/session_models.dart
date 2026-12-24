@@ -50,7 +50,7 @@ class AppProfile {
   final bool private;
 
   /// Whether the profile uses the household source list rather than its
-  /// own, which it keeps to go back to (ADR-007). A private profile syncs
+  /// own, which it keeps to go back to. A private profile syncs
   /// that list too, and nothing else.
   final bool useHouseholdSources;
 

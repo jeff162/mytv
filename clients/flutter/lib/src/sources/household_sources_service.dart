@@ -39,8 +39,8 @@ class HouseholdSourcesStatus {
   final bool householdInUse;
 }
 
-/// Joining and leaving the household source list on this device
-/// (ADR-007). The profile's setting change is queued like any profile
+/// Joining and leaving the household source list on this device.
+/// The profile's setting change is queued like any profile
 /// edit. Joining only switches lists, so it works offline while this
 /// device holds the household list. Leaving can add the household's
 /// sources to the profile's own: when this device holds the household list

@@ -55,10 +55,10 @@ async function startServer() {
   const app = express();
   const PORT = Number(process.env.PORT) || DEFAULT_PORT;
 
-  // The Firebase-authenticated mode was removed (docs/decisions.md,
-  // ADR-013). Refuse to start rather than ignore the old setting: an
-  // operator who set it believes each user's data is protected, and the
-  // server would silently serve every account to anyone on the network.
+  // The Firebase-authenticated mode was removed. Refuse to start rather than
+  // ignore the old setting: an operator who set it believes each user's data
+  // is protected, and the server would silently serve every account to anyone
+  // on the network.
   if (process.env.AUTHORIZATION_REQUIRED === "true") {
     throw new Error(
       "AUTHORIZATION_REQUIRED=true is no longer supported: the Firebase-authenticated " +
@@ -66,7 +66,7 @@ async function startServer() {
         "Remove AUTHORIZATION_REQUIRED from your environment to start.",
     );
   }
-  // The device join password was removed (ADR-011) for the same reason: an
+  // The device join password was removed for the same reason: an
   // operator who set it believes new devices are kept out.
   if (process.env.MYTV_DEVICE_JOIN_PASSWORD?.trim()) {
     throw new Error(

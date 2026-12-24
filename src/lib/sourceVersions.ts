@@ -9,7 +9,7 @@ import type { Source } from "./types";
 // edits of different groups made in different places both stand. An edit
 // carries the version of each group it changes as its client last saw it
 // (`baseVersions`), and one whose base is no longer the server's is refused:
-// the group changed elsewhere since, and the user decides (ADR-022). Sync push
+// the group changed elsewhere since, and the user decides. Sync push
 // and PATCH /api/sources/:id share this, so a stale edit gets the same answer
 // from either. An edit without a base for a group it changes is
 // from an older client and is not judged here.

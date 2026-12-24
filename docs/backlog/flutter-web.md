@@ -1,6 +1,6 @@
 # Flutter web build
 
-The Flutter app's web build is the installed client on phones ([ADR-020, ADR-023](../decisions.md)). How it
+The Flutter app's web build is the installed client on phones. How it
 differs from the native builds is in [architecture.md](../architecture.md#flutter-web-build). What is
 left:
 

@@ -4,7 +4,7 @@
  */
 
 // The confirmation for turning Household Sources on or off for the active
-// profile (ADR-007). Joining switches the profile to the household list, or
+// profile. Joining switches the profile to the household list, or
 // starts that list from its sources when no other profile uses it. Leaving
 // either restores the profile's own list from before it joined or adds the
 // household's sources to it.

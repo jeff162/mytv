@@ -250,26 +250,26 @@ const QUEUED_REQUEST_UPGRADES: Record<
   number,
   (item: QueuedOfflineRequest) => QueuedOfflineRequest | null
 > = {
-  // Protocol 3 has no account (ADR-013): requests stop sending
+  // Protocol 3 has no account: requests stop sending
   // `x-account-id`, and the account settings are gone.
   2: (item) => {
     if (item.url.split("?")[0] === "/api/account-settings") return null;
     const { "x-account-id": _account, ...headers } = item.options.headers ?? {};
     return { ...item, options: { ...item.options, headers } };
   },
-  // Protocol 4 syncs titles on their own (ADR-027), which the web app's
+  // Protocol 4 syncs titles on their own, which the web app's
   // requests never did. A refresh is no longer queued: opening the app
   // makes its own.
   3: (item) => (item.url.split("?")[0] === "/api/shows/refresh" ? null : item),
-  // Protocol 5 answers a device's refused change with the server's row
-  // (ADR-022). The web app's requests are as they were.
+  // Protocol 5 answers a device's refused change with the server's row.
+  // The web app's requests are as they were.
   4: (item) => item,
   // Protocol 6 names a profile's device fields for who it belongs to
   // (`ownerKind` for `originKind`, and so on). The web app's requests never
   // send them.
   5: (item) => item,
   // Protocol 7 lets a device's private profiles use the household source
-  // list (ADR-007). The web app has none.
+  // list. The web app has none.
   6: (item) => item,
 };
 

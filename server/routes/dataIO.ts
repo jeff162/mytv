@@ -1207,7 +1207,7 @@ function importFullBackup(
 // A Merge's update of a show from the backup's newer copy. A position it
 // moves raises progressVersion, as every other position write does, so a
 // progress edit queued offline before the restore is judged against it
-// rather than winding the restored position back (ADR-006).
+// rather than winding the restored position back.
 function mergeBackupShow(id: string, profileId: string, show: any, editedAt: number): void {
   db.prepare(
     `

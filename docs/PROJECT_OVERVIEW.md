@@ -15,7 +15,6 @@ Companion documents serve different maintenance needs:
   discovery runbook.
 - [sync-scenarios.md](sync-scenarios.md) defines end-to-end sync behavior for
   manual validation and test planning.
-- [decisions.md](decisions.md) is a record of the architecture decisions and the reasoning behind them. References such as ADR-023 (architecture decision record) refer to entries in this document.
 - [RELEASE.md](RELEASE.md) says how to cut and check a release.
 
 ## Product Goal
@@ -26,13 +25,12 @@ track episode progress, identify new releases, and share recommendations.
 TMDB supplies show metadata, posters, air dates, and provider information.
 
 The original product is a React web application served by a Node/Express
-server. It now has three clients that follow one set of show rules
-(ADR-023):
+server. It now has three clients that follow one set of show rules:
 
 - **Phones** (iPhone and Android) install the Flutter app's web build from the
   server and add it to the Home Screen. Adding a web app from the
   browser is easier than sideloading, and on iPhone it is the only practical
-  way (ADR-020).
+  way.
 - **Desktops** use the React web app in a browser, served by the
   server.
 - **Native Flutter builds** stay an option where they can be installed
@@ -42,8 +40,8 @@ The Flutter app must be useful without a server: it owns a local SQLite
 database, continues to work offline, and queues changes until a
 server is available. A household still needs a server to install the phone app
 from, and it is optionally the devices' sync and backup partner. On Windows and
-Mac the server is the Electron desktop app; Linux servers and Raspberry Pis are
-meant to get a headless package. Because a home-screen app opens offline only
+Mac the server is the Electron desktop app; Linux servers and Raspberry Pis
+have a headless package. Because a home-screen app opens offline only
 from an HTTPS address, Caddy is part of a household's setup.
 
 The React web app is not being discarded: it is the desktop client and the
@@ -113,7 +111,7 @@ current connection but should not replace a stable hostname in saved
 configuration.
 
 Any device on the household network can join: there is no login or
-enrollment step, and the network is the trust boundary (ADR-011, ADR-013).
+enrollment step, and the network is the trust boundary.
 
 ### TMDB configuration
 
@@ -132,7 +130,7 @@ per-request use of the server key.
 - **Server:** Node.js, Express, TypeScript, SQLite through `better-sqlite3`.
 - **Web client:** React 19, Vite, Tailwind CSS, Motion, and Lucide icons.
 - **Desktop app:** Electron packages the server, the web app and the Flutter
-  web build as the server for Windows and Mac (ADR-023).
+  web build as the server for Windows and Mac.
 - **Data:** `mytv.db` is the server's SQLite database; posters are cached
   locally.
 - **Network discovery:** `server/mdns.ts` publishes the household service and
@@ -227,8 +225,7 @@ Collisions no rule settles (a source changed on two devices, an edit on one
 against a delete on the other) are refused with the server's row, and held on
 the device with that other version.
 A banner counts them and opens a dialog for each, where the user keeps this
-device's version or uses the other; everything else keeps syncing meanwhile
-(ADR-022).
+device's version or uses the other; everything else keeps syncing meanwhile.
 
 ### Cursors, retention, and inactive devices
 
@@ -241,7 +238,7 @@ floor.
 A device sends its cursor with every pull and push. If the cursor is older
 than the point the server purged to, the device missed changes the server no
 longer holds, so it must refresh from the canonical server snapshot rather
-than trust incomplete history (the gap rule, ADR-021), and the server refuses
+than trust incomplete history (the gap rule), and the server refuses
 its push. Without queued changes it refreshes; with some, it asks its user to
 reload from the server or keep this device's copy. How long the device was
 away does not decide this: one away a long time whose cursor the log still
@@ -253,8 +250,8 @@ covers syncs normally.
 
 - The React/server product: profiles, show tracking, Watch Now, Library,
   recommendations, sources, settings, TMDB integration, and backup/export.
-- Server-side native-client support: profile/device registration, device join
-  password, server config/bootstrap, DNS-SD/mDNS advertisement, sync push and
+- Server-side native-client support: profile/device registration,
+  server config/bootstrap, DNS-SD/mDNS advertisement, sync push and
   pull, cursor acknowledgment, operation retention, gap-rule recovery,
   canonical snapshot endpoints, and TMDB key provisioning.
 - Flutter local-first foundation: SQLite storage, device identity, optional
@@ -349,7 +346,7 @@ Sharing a source list is a choice about the person, not the device or the
 whole household: one person's switch should not change everyone's sources,
 and a profile's sources should be the same wherever it is open. The household
 list is kept as an internal profile that the server and devices sync like any
-other, so other profiles' changes to it arrive by pulling (ADR-007).
+other, so other profiles' changes to it arrive by pulling.
 
 ### Discovery must be convenient without being ambiguous
 

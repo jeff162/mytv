@@ -96,7 +96,7 @@ export interface ApplySyncOperationResult {
   lostFields?: string[];
 }
 
-// The server's rules for a pushed change, by kind of data (ADR-006):
+// The server's rules for a pushed change, by kind of data:
 // - A delete leaves a tombstone. A create made no later than it is refused, and
 //   so are any update of a row that is gone and a delete of a row edited since
 //   the delete was made. A create after the delete starts the row afresh.

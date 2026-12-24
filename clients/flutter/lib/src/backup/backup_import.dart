@@ -155,7 +155,7 @@ Map<String, Object?> upgradeBackupFormat(
 /// only on the server, so these cover profile backups.
 final Map<int, Map<String, Object?> Function(Map<String, Object?>)>
 _backupFormatUpgrades = {
-  // Format 12 has no account (ADR-013): no `accountId` or `userId` on the
+  // Format 12 has no account: no `accountId` or `userId` on the
   // backup or its rows, and no `settings`. A backup from before profiles
   // chose their source list and Search for Matches has those only as
   // account settings, so they move onto its profile here.

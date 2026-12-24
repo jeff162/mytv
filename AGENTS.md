@@ -32,7 +32,7 @@ review time and can land on files they are editing. Check it before acting, not 
 
 ## Start Here
 
-MyTV has three clients that follow one set of show rules (ADR-023): the React web app, which desktops
+MyTV has three clients that follow one set of show rules: the React web app, which desktops
 use in a browser; the Flutter web build, which phones (iPhone and Android) install from the
 server as a home-screen app; and native Flutter builds, an option where they can be installed. The
 code lives in `src/` (React) and `clients/flutter/`. The server (Node/Express) serves both
@@ -56,7 +56,7 @@ For orientation, read `docs/PROJECT_OVERVIEW.md` and follow its "Suggested Readi
 | Changing Watch Now, Library, Recs, show dialogs or show-state rules (either client) | The matching web implementation, then `docs/client-differences.md` |
 | Building or changing UI | `docs/ui-patterns.md` |
 | Running, testing or verifying anything | `docs/DEVELOPMENT.md` |
-| Reversing or adding an architectural decision | `docs/decisions.md` |
+| Reversing or adding an architectural decision | `docs/architecture.md` |
 | Deferring work, or starting something that may already be planned | `docs/backlog/README.md` |
 | Preparing a release | `docs/RELEASE.md` |
 

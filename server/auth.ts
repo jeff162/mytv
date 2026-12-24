@@ -9,7 +9,7 @@
 // profile id the client sends in `x-profile-id`. "Login" is just the
 // client picking a profile. The trusted household network is what makes
 // this acceptable; it is not a scheme for untrusted or internet-facing
-// hosting (docs/decisions.md, ADR-011 and ADR-013).
+// hosting (docs/architecture.md, Trust Model).
 //
 // What is checked is that the request names a profile and that the profile
 // exists, because a request for a missing or deleted profile would otherwise

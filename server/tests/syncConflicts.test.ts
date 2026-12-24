@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-// Pushed changes that collide with one made elsewhere (ADR-022): which ones
+// Pushed changes that collide with one made elsewhere: which ones
 // the server refuses, the row it answers with, and what becomes of the
 // row's other changes in the push. Flutter's side is sync_collisions_test.dart.
 

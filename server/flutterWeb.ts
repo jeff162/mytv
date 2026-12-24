@@ -3,7 +3,7 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-// Serves the Flutter web build, the installed client on iPhone (ADR-020),
+// Serves the Flutter web build, the installed client on phones,
 // on a second port beside the React app.
 //
 // - Its own port, because the React app's service worker controls every page

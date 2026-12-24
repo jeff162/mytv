@@ -41,7 +41,7 @@ export const LATEST_SCHEMA_VERSION = 55;
 
 /**
  * Instants are stored as INTEGER UTC epoch milliseconds (see
- * docs/decisions.md). Calendar dates such as `lastAiredDate` stay
+ * server/timestamps.ts). Calendar dates such as `lastAiredDate` stay
  * `YYYY-MM-DD` text because they name a day, not a moment.
  *
  * Timestamp columns default to this expression so an insert that
@@ -422,7 +422,7 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
 
   const migrations: Record<number, (db: Database.Database) => void> = {
     // Household Sources and Search for Matches become each profile's
-    // setting instead of the account's (ADR-007).
+    // setting instead of the account's.
     // The account's values become every profile's, and the household list
     // joined that way is dated to now. The profiles' own lists were kept
     // while the account shared one, so leaving brings each back.
@@ -455,7 +455,7 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
         )
       `);
     },
-    // The `local` account goes (ADR-013): every row's `accountId` and
+    // The `local` account goes: every row's `accountId` and
     // `userId`, the indexes they led, and the account settings, whose one
     // setting nothing could change. The sync log's payloads lose the fields
     // too, so old shapes never travel. Tables whose primary key held the
@@ -547,7 +547,7 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
       `);
     },
     // TMDB's details move out of each profile's shows and recommendations
-    // into one `titles` row (ADR-027). Nothing says when a copy was fetched,
+    // into one `titles` row. Nothing says when a copy was fetched,
     // so the one that knows the latest episode is kept, with the episodes of
     // seasons only other copies have, and `fetchedAt` is left empty: its age
     // is unknown. A poster on a row without a TMDB id has nowhere to go, and
@@ -645,7 +645,7 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
       createTitleTriggers(db);
     },
 
-    // Titles sync on their own (ADR-027), so the sync log stops carrying
+    // Titles sync on their own, so the sync log stops carrying
     // their details. They were most of its size.
     51: (db) => {
       db.exec(`

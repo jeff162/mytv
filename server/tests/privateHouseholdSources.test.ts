@@ -7,7 +7,7 @@ import test from "node:test";
 
 // A private profile, kept on a device, can use the household source list:
 // its registration carries the choice per device, and it syncs that list and
-// nothing else (server/services/privateProfiles.ts, ADR-007).
+// nothing else (server/services/privateProfiles.ts).
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "mytv-private-household-"));
 process.env.DB_NAME = path.join(tempDir, "test.db");

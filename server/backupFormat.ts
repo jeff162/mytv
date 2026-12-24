@@ -33,7 +33,7 @@ type Backup = Record<string, unknown>;
 
 // Step N turns a format N-1 backup into format N.
 const BACKUP_FORMAT_UPGRADES: Record<number, (backup: Backup) => Backup> = {
-  // Format 12 has no account (ADR-013): no `accountId` or `userId` on the
+  // Format 12 has no account: no `accountId` or `userId` on the
   // backup or its rows, and no account settings (a profile backup's
   // `settings`, a full backup's `accountSettings`). A backup from before
   // profiles chose their source list and Search for Matches has those only

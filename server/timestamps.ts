@@ -4,7 +4,8 @@
  */
 
 // Every stored or transmitted instant is an integer of UTC epoch
-// milliseconds (see docs/decisions.md). Calendar dates such as
+// milliseconds, so comparing and sorting need no care about time zones or text
+// format. Calendar dates such as
 // `lastAiredDate` stay `YYYY-MM-DD` text and are not covered here.
 
 // Payload fields that carry instants. Sync push rejects an operation

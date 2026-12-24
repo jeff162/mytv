@@ -30,7 +30,7 @@ export function showSyncPayload(row: ShowRow): Record<string, unknown> {
   };
 }
 
-// The rows of each kind a device can hold a refused change to (ADR-022), by
+// The rows of each kind a device can hold a refused change to, by
 // the log they belong to, as a snapshot carries them.
 const SNAPSHOT_ROWS = {
   show: (logId: string) => listShows(logId).map(withoutTitleFields),

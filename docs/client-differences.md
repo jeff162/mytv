@@ -1,7 +1,7 @@
 # Client Differences
 
-The React web app is the behavioral reference, and the Flutter app follows its show-management rules
-([ADR-023](decisions.md)). A client may differ where its platform calls for it. Every such difference is
+The React web app is the behavioral reference, and the Flutter app follows its show-management rules.
+A client may differ where its platform calls for it. Every such difference is
 listed here with its reason, so it is a choice rather than drift: a difference that is not listed is a
 bug in one client. Add an entry when you make one, and remove it when the clients converge.
 

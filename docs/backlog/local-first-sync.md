@@ -3,7 +3,7 @@
 HTTPS/PWA caching first looked like a brittle way to get reliable phone/tablet offline behavior, especially
 on iOS where local CA trust, exact hostnames, Home Screen install state, and service-worker caching all
 have to line up. Served over HTTPS with one hostname, it works, and on iPhone the installed client is
-the Flutter app's web build ([ADR-020](../decisions.md), [flutter-web.md](flutter-web.md)). The strategic direction is to make each installed device own a local database. A
+the Flutter app's web build ([flutter-web.md](flutter-web.md)). The strategic direction is to make each installed device own a local database. A
 server can exist as a sync coordinator, backup target, profile directory, and optional browser
 frontend, but it should not be required for the installed app to open or manage local state.
 
@@ -87,11 +87,11 @@ frontend, but it should not be required for the installed app to open or manage 
    4a. Add sync-log retention and stale-cursor recovery. **Implemented:** cursor ACK purges operations at
    or below the minimum acknowledged cursor across the profile's devices, after forgetting devices
    absent beyond `MYTV_SYNC_DEVICE_ACTIVE_DAYS`, and records the purge point; tombstones go with the log.
-   A pull or push whose cursor is older than the purge point gets `snapshotRequired` (the gap rule,
-   ADR-021), and Flutter refreshes from the canonical snapshot, asking first when it has queued changes.
+   A pull or push whose cursor is older than the purge point gets `snapshotRequired` (the gap
+   rule), and Flutter refreshes from the canonical snapshot, asking first when it has queued changes.
    Apply-level rejected operations are rejected server-side instead of applied, and Flutter records a
    small local rejected-operation report before refreshing from pull/snapshot data. Collisions no rule settles are held for the user
-   instead (ADR-022; `architecture.md`, "Pull, then push").
+   instead (`architecture.md`, "Pull, then push").
 
 5. Client work.
 
@@ -120,8 +120,8 @@ frontend, but it should not be required for the installed app to open or manage 
    needed.
 
    5c. Household sources for native clients. **Complete:** Household Sources is each profile's choice,
-   and the household list syncs as its own log (ADR-007,
-   [architecture](../architecture.md#source-scoping-per-profile-vs-household)). Duplicate-name, stale,
+   and the household list syncs as its own log
+   ([architecture](../architecture.md#source-scoping-per-profile-vs-household)). Duplicate-name, stale,
    and invalid relationship source sync operations are rejected on the server and reconciled on the
    client so rejected local duplicates do not linger.
 
@@ -157,6 +157,6 @@ To settle first:
 
 - **Changes that are not logged.** Every sync reads the whole snapshot, which also carries changes the
   sync log does not, such as a movie becoming available. Those would need logging before a sync could
-  skip the snapshot. It would stay for joining and recovery (ADR-005).
+  skip the snapshot. It would stay for joining and recovery.
 - **Stopping before anything is applied.** A changed generation, or a cursor past the gap rule, has to
   refuse the whole request, because the user chooses what happens before anything is sent or applied.

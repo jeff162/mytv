@@ -18,7 +18,7 @@ import 'package:mytv_flutter/src/sync/sync_reset_store.dart';
 
 import 'support/test_database.dart';
 
-// Household Sources as a profile's choice (ADR-007):
+// Household Sources as a profile's choice:
 // the household list is kept here under its own id and synced as its own log,
 // and joining or leaving works on this device's copies when it holds the
 // list.

@@ -10,7 +10,7 @@ import 'package:mytv_flutter/src/server/server_connection_service.dart';
 
 import 'support/test_database.dart';
 
-// The API protocol is an exact match (docs/decisions.md, ADR-026): every
+// The API protocol is an exact match (docs/architecture.md, API protocol): every
 // request names this copy's version, and the server refuses one that names
 // another or none. These cover the Flutter side; server/tests/protocol.test.ts
 // covers the server's.

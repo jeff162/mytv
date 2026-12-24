@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Jeffrey Orlin
 
 // A profile's titles between this device and the server, apart from its
-// changes: they are TMDB's data, not edits (ADR-027). The server's side is
+// changes: they are TMDB's data, not edits. The server's side is
 // `server/services/titleSync.ts`.
 //
 // - One sync reads which titles the server has for the profile and how old

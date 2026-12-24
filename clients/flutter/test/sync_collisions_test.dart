@@ -17,7 +17,7 @@ import 'package:mytv_flutter/src/sync/sync_orchestrator.dart';
 import 'support/test_database.dart';
 
 // The server refuses a change that collides with one made elsewhere, with its
-// row, and this device holds it for the user (ADR-022 in docs/decisions.md).
+// row, and this device holds it for the user.
 // What collides is the server's to say (server/tests/syncConflicts.test.ts);
 // the fake one here refuses as it does.
 

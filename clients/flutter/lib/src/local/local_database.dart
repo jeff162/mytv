@@ -17,7 +17,7 @@ import 'title_freshness.dart';
 
 // Titles: what TMDB says about a show or movie is kept once, in `titles`, and
 // shared by every profile's shows and recommendations with that media type
-// and TMDB id (ADR-027), as `server/titles.ts` does on the server.
+// and TMDB id, as `server/titles.ts` does on the server.
 //
 // - Callers see whole rows. Storing a show or recommendation takes the
 //   title's fields (`titleFields`) out of its payload, and reading one puts
