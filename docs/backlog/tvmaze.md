@@ -20,7 +20,7 @@ rate limit, and asks not to be abused. For each show being watched and caught up
 
 ## Renumbering
 
-When TMDB lists an episode TVmaze surfaced, the daily refresh matches the two:
+When TMDB lists an episode TVmaze surfaced, the next refresh of that show matches the two:
 
 1. By IMDb id, which TMDB has for each episode in its `external_ids`. New episodes often have none yet.
 2. Without one on both sides, by air date (within two days) and similar title.

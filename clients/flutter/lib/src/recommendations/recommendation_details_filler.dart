@@ -6,8 +6,8 @@ import 'dart:async';
 import '../local/local_models.dart';
 
 /// Fetches TMDB details for recommendation cards that have none stored yet,
-/// such as a recommendation just added or imported. The daily TMDB refresh
-/// keeps them current after that.
+/// such as a recommendation just added or imported. Title refreshes
+/// (`shows/title_refresh.dart`) keep them current after that.
 ///
 /// Each recommendation is fetched once at a time. One that fails (offline,
 /// or no TMDB key) is not tried again for [retryAfter], so redrawing the

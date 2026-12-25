@@ -45,7 +45,7 @@ profileRoute.get("/api/recommendations", (req, res) => {
 });
 
 // Fills in a recommendation's stored TMDB details, for a card that has
-// none yet. The scheduled refresh keeps them current after that.
+// none yet. Title refreshes (services/titleRefresh.ts) keep them current after that.
 profileRoute.post("/api/recommendations/:id/details", async (req, res) => {
   const activeProfileId = req.profileId;
   const id = keptCopyOf(activeProfileId, "recommendation", req.params.id) ?? req.params.id;

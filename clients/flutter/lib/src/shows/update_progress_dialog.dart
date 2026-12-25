@@ -50,8 +50,8 @@ class UpdateProgressRequest {
 ///   an episode set back to Not watched; with nothing up next, at the
 ///   position. A show with no seasons known has no episode list, so its
 ///   position is typed.
-/// - Seasons come from the show's stored TMDB data, which the daily refresh
-///   keeps current, so the dialog works offline; the web asks TMDB each time.
+/// - Seasons come from the show's stored TMDB data, which title
+///   refreshes keep current, so the dialog works offline.
 ///   A season stored with only a count loads its episodes from TMDB, as the
 ///   web does, and keeps the count-only list if that fails.
 /// - The unwatched specials that have aired are counted from the stored data,

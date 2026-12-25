@@ -247,24 +247,64 @@ The Flutter app keeps the household list once per server under `__household__` i
 
 ### TMDB data is stored, not looked up
 
-What MyTV gets from TMDB is stored, and refreshed once it is out of date, instead of being fetched each time a screen shows it. Screens read the stored copy, so they work offline and don't wait on TMDB. Only search asks TMDB live, because its answers can't be known ahead of time.
+What MyTV gets from TMDB is stored, and refreshed once it is out of date, instead of being fetched each time
+a screen shows it. Screens read the stored copy, so they work offline and don't wait on TMDB. Outside a
+refresh, TMDB is asked only for what is not stored: search, a title being added, the episodes of a season
+stored as just a count, and the episode dates of a recommendation being accepted, which goes ahead with the
+stored details when TMDB can't be reached or is slow.
 
-- **The server keeps each title once**, in `titles`, keyed by media type and TMDB id and shared by every profile's shows and recommendations. A refresh for one profile therefore brings every profile's copy up to date. Readers join it (`SHOW_SELECT` and `RECOMMENDATION_SELECT` in [server/titles.ts](../server/titles.ts)), so the API and backups carry a show with its details inside, as if they were its own. A row's own `title` is used when TMDB has given no name, as for a title entered by hand, which has no `titles` row.
-- **What replaces stored details.** An answer from TMDB does (`storeFetchedDetails`), but keeps the stored episodes of any season it lacks, because episode dates are fetched for the seasons around one viewer's position and other profiles may be on others. Details that come inside a show or recommendation (one the web adds, a backup) do not say when they were fetched, so they fill in a title that has none, or the episodes of a season that has none, and otherwise the stored ones stay (`offerTitleDetails`). `fetchedAt` is when TMDB gave the stored details, and empty when that is not known.
-- **A title goes with the last row that uses it**, by database triggers (`createTitleTriggers`), so deleting a show, a profile or a whole library needs no step of its own.
-- **Flutter keeps the same table on each device**, with the same rules and triggers. `LocalDatabase` takes the details out of a show or recommendation as it is stored and puts them back as it is read, so the screens and backups see whole rows.
-- **Titles sync on their own, apart from the operation log** (`server/services/titleSync.ts`, `clients/flutter/lib/src/sync/title_sync.dart`). The rows in operations and snapshots carry no details, only the title's name. In each sync the device reads which titles the profile has on the server and how old each copy is (`GET /api/sync/titles`), sends those it holds newer and takes those the server does (`POST /api/sync/titles`). So a sync transfers only what changed, and what one device fetched reaches the rest of the household. Titles that only a Local to device profile has are never sent, because they would reveal what it watches.
-- **The newest copy wins, by `fetchedAt`** (`isNewerCopy` in [server/titleFreshness.ts](../server/titleFreshness.ts) and Flutter's `title_freshness.dart`, both held to `test/fixtures/title-freshness.json`). Details of unknown age only fill in a title that has none. Where a title streams depends on the watch region, which the server and each device set separately, so one with a TMDB key keeps copies for its own region and one without takes the newest from any.
-- **What a device sends is checked**, because it changes the title for every profile: its id and shape, and that the profile has it. A fetch dated ahead of the server's clock is stored as fetched now, or no later one could replace it.
-- **A show takes one request.** TMDB's details give a season only an episode count, so the seasons whose episode dates are needed are appended to the details request. They are picked from the stored details, plus the season after the last known one in case it was announced since, and the answer is checked with the same rule: seasons it calls for that were not asked for take one more request, as a show being added always does (`requestShowDetails` in `server/services/tmdb.ts`, `fetchShowBundle` in Flutter's `tmdb_service.dart`). TMDB refuses a whole request that appends too much, so longer lists are split (`MAX_APPENDED`).
-- **Update Progress and Add Title read the stored seasons**, and ask TMDB only for the episodes of a season stored as just a count.
-- A show's details are TMDB's `/tv/:id` or `/movie/:id` answer with the watch region's providers. The providers ride on the details request (`append_to_response`), so they cost no extra call; a recommendation's fetch leaves out a show's per-season episode dates, because a card does not show them.
-- A recommendation with a TMDB id and no details yet (just added or imported) gets them the first time its card is shown: the web calls `POST /api/recommendations/:id/details`, and Flutter fetches them on the device (`RecommendationDetailsFiller`).
-- **Refreshing goes by each title's age.** Opening the app fetches the profile's titles older than `MAX_TITLE_AGE_MS` (or the weekly limit below), for another watch region, or lacking the episode dates of a season one of its viewers is on. It is 20 hours rather than a day, so opening the app a little earlier than the day before does not skip a day. Settings' Refresh fetches all but those fetched within `JUST_FETCHED_MS`. The web asks the server (`POST /api/shows/refresh`, `server/services/titleRefresh.ts`) when Watch Now opens or the page is pulled. Flutter checks at startup, on resume, on a profile switch and on a pull (`title_refresh.dart`): it syncs first, so it uses what others have fetched, then fetches the rest with its own key and syncs again to share it. The server does not refresh on a schedule, because it would fetch for profiles nobody opens.
-- **Titles that rarely change are refreshed weekly** (`isRefreshedWeekly`, `MAX_WEEKLY_TITLE_AGE_MS`): shows TMDB says have ended or been canceled, with no next episode listed, shows archived early, and watched movies. Going by the uses of the profile that opened the app is enough, with no comparing of profiles: the details are shared, so anyone still following a show keeps it fresh for one who stopped. A show taken out of the archive goes by its new place at the next opening.
-- **One refresh runs at a time**, and looks at each title again just before fetching it, so a title is fetched once however many profiles or pages ask. Each title is stored as it is fetched, so a refresh that stops partway goes on from there. It skips a title TMDB does not know; a rate limit, a refused key, TMDB failing or no connection stops it, the user of Settings' Refresh is told, and opening the app waits before asking TMDB again, for longer if TMDB's `Retry-After` says so. A short rate limit is waited out instead, once for each title. Every TMDB request has a time limit.
-- TMDB details are cache data, not user edits. Writing them leaves `updatedAt` alone and logs no sync operation, so a refresh never beats a user's edit.
-- Accept prefers fresh details from TMDB, which include episode dates, and falls back to the stored ones when TMDB can't be reached or is slow to answer.
+#### Storing titles
+
+- **The server keeps each title once**, in `titles`, keyed by media type and TMDB id and shared by every
+  profile's shows and recommendations, so a refresh for one profile brings every profile's copy up to date.
+  Reads join it, so the API and backups carry a show with its details inside
+  ([server/titles.ts](../server/titles.ts)). A title entered by hand has no TMDB id and no `titles` row.
+- **Flutter keeps the same table on each device**, with the same rules (`LocalDatabase`).
+- **Only a fetch from TMDB replaces stored details.** Details that arrive inside a show or recommendation (one
+  the web adds, a backup) do not say when they were fetched, so they only fill in what is missing.
+- **Episode dates are stored for some seasons only**: those around each viewer's position, those airing around
+  now, and specials. A fetch keeps the stored episodes of any season it lacks, because another profile may be
+  on that season.
+- **A title goes with the last row that uses it**, by database triggers, so deleting a show, a profile or a
+  whole library needs no extra step.
+- **TMDB details are cache data, not user edits.** Writing them leaves `updatedAt` alone and logs no sync
+  operation, so a refresh never beats a user's edit.
+
+#### Syncing titles
+
+Titles sync apart from the operation log, whose rows carry only a title's name. In each sync the device
+compares the age of its copies with the server's, sends those it holds newer and takes those the server does.
+So a sync transfers only what changed, and what one device fetched reaches the rest of the household
+(`server/services/titleSync.ts`, Flutter's `title_sync.dart`).
+
+- **The newest copy wins, by `fetchedAt`**, when TMDB gave the details. Details of unknown age only fill in a
+  title that has none. Both sides' rules are held to `test/fixtures/title-freshness.json`.
+- **The watch region matters too**, because where a title streams depends on it, and the server and each device
+  set it separately. One with a TMDB key keeps copies for its region; one without takes the newest from any.
+- **Only titles the profile has on the server are exchanged.** One that only a Local to device profile has is
+  never sent, because it would reveal what that profile watches.
+- **The server checks what a device sends**, because it changes the title for every profile.
+
+#### Refreshing titles
+
+Opening the app fetches those of the profile's titles that are out of date, and Settings' Refresh fetches all
+but those just fetched. The web app asks the server to (`server/services/titleRefresh.ts`) when Watch Now opens
+or the page is pulled. Flutter does it with the device's TMDB key (`title_refresh.dart`) at startup, on resume,
+on a profile switch and on a pull, syncing first to use what others have fetched and again after to share the
+result. The server does not refresh on a schedule, because it would fetch for profiles nobody opens.
+
+- **Most titles are refreshed daily** (`MAX_TITLE_AGE_MS`). The limit is a few hours under a day, so opening
+  the app a little earlier than the day before does not skip a day. A title is also out of date when its copy
+  is for another watch region, or lacks the episode dates of a season a viewer is on.
+- **Titles that rarely change are refreshed weekly** (`isRefreshedWeekly`): shows that have ended or been
+  canceled with no episode left to air, shows archived early, and watched movies. Only the uses of the profile
+  that opened the app count: the details are shared, so anyone still following a show keeps it fresh for one
+  who stopped.
+- **One refresh runs at a time**, and stores each title as it is fetched. So a title is fetched once however
+  many profiles or pages ask, and a refresh that stops partway goes on from there.
+- **When TMDB is failing, the refresh stops** and opening the app waits before asking again. Settings' Refresh
+  tells the user.
+- **A recommendation with no details yet**, just added or imported, gets them the first time its card is shown.
 
 ### Show rules
 

@@ -216,7 +216,7 @@ class RecommendationMutationService {
   /// - The show keeps the recommendation's title, media type, TMDB id and
   ///   poster, and takes the rest of its TMDB data from [tmdbBundle].
   ///   Without a bundle (offline, or no TMDB key) it starts from the
-  ///   recommendation's stored details, and the scheduled TMDB refresh adds
+  ///   recommendation's stored details, and the next title refresh adds
   ///   episode dates and providers later.
   /// - Its notes become the show's notes, and its recommender rows are
   ///   copied to the show.
