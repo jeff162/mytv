@@ -4,6 +4,8 @@ Notable changes in each MyTV release, newest first. Changes waiting for the next
 
 ## Unreleased
 
+- Renamed the downloads so that each name gives the platform and then the processor type, such as `MyTV-<version>-Windows-x64-Setup.exe` and `mytv-<version>-server-linux-arm64.deb`. Files for the same platform are now listed together.
+
 ## 0.6.1 - 2026-12-25
 
 - Fixed MyTV sometimes refusing to start because another program was using a port it needed, or because it mistook itself for another running copy.

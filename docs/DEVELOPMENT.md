@@ -159,8 +159,8 @@ To try the tarball without touching your own data, unpack it and point it at a t
 whose `.env` sets ports nothing else is using (and a short path, for Caddy's socket):
 
 ```bash
-tar -xzf release/mytv-server-<version>-linux-x64.tar.gz -C /tmp
-MYTV_DATA_DIR=/tmp/mytv-test /tmp/mytv-server-<version>-linux-x64/bin/mytv --server
+tar -xzf release/mytv-<version>-server-linux-x64.tar.gz -C /tmp
+MYTV_DATA_DIR=/tmp/mytv-test /tmp/mytv-<version>-server-linux-x64/bin/mytv --server
 ```
 
 ## Testing Production Build

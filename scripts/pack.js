@@ -147,7 +147,7 @@ function packPortableZip() {
     throw new Error(`${unpacked} has no MyTV.exe, so there is nothing to put in the portable zip.`);
   }
   const { version } = JSON.parse(fs.readFileSync(path.join(repoRoot, "package.json"), "utf8"));
-  const zipFile = path.join(release, `MyTV-${version}-Windows-Portable.zip`);
+  const zipFile = path.join(release, `MyTV-${version}-Windows-x64-Portable.zip`);
   const stage = path.join(release, "portable-zip");
   fs.rmSync(stage, { recursive: true, force: true });
   fs.rmSync(zipFile, { force: true });

@@ -25,7 +25,7 @@ Then:
 
 The installed version acts like a standard application and keeps its data in `%APPDATA%\mytv`.
 
-1. Download `MyTV-Setup-<version>.exe` from the [Releases](https://github.com/jeff162/mytv/releases/latest) page.
+1. Download `MyTV-<version>-Windows-x64-Setup.exe` from the [Releases](https://github.com/jeff162/mytv/releases/latest) page.
 
 2. Run the installer:
    - The first time, Windows says it protected your PC from an unrecognized app.
@@ -57,7 +57,7 @@ There is no installation process. The zip holds a `mytv-bin` folder with the pro
 
 1. Make a folder for MyTV in your user folder, for example `C:\Users\<you>\MyTV`.
 
-2. Download `MyTV-<version>-Windows-Portable.zip` from the [Releases](https://github.com/jeff162/mytv/releases/latest) page.
+2. Download `MyTV-<version>-Windows-x64-Portable.zip` from the [Releases](https://github.com/jeff162/mytv/releases/latest) page.
 
 3. Right-click the zip and click **Extract All**. Change the folder it suggests to the MyTV folder from step 1, then click **Extract**. MyTV can't run from inside the zip.
 
@@ -127,9 +127,9 @@ MyTV runs on Macs with Apple silicon.
 
 The desktop app needs a desktop (virtual or physical) for its display. To run MyTV on a system without one, or from an ssh connection, use the [Linux server](#linux-server-deb) version. The desktop app and the server cannot both be installed. Installing one offers to remove the other. Data is stored in `~/.config/mytv`.
 
-1. Download `mytv_<version>_amd64.deb` from the [Releases](https://github.com/jeff162/mytv/releases/latest) page.
+1. Download `MyTV-<version>-Linux-x64.deb` from the [Releases](https://github.com/jeff162/mytv/releases/latest) page.
 
-2. Install it: `sudo apt install ./mytv_<version>_amd64.deb`.
+2. Install it: `sudo apt install ./MyTV-<version>-Linux-x64.deb`.
 
 3. Launch **MyTV** from your applications menu. The first time, it opens the **Settings** panel:
    - Enter your TMDB key.
@@ -141,7 +141,7 @@ The desktop app needs a desktop (virtual or physical) for its display. To run My
 
 **Location of database and settings:** `~/.config/mytv`. The **Data folder** link in MyTV's window displays it in the file manager.
 
-**Upgrading:** `sudo apt install ./mytv_<version>_amd64.deb` with the new file.
+**Upgrading:** `sudo apt install ./MyTV-<version>-Linux-x64.deb` with the new file.
 
 **Uninstalling:** `sudo apt remove mytv`. To remove the data, delete `~/.config/mytv`.
 
@@ -177,9 +177,9 @@ The AppImage is a portable version and keeps everything in a `mytv-data` folder 
 
 For a Linux machine or Raspberry Pi (arm64) without a desktop. MyTV runs in the background as the `mytv` service and starts at system boot. The server and the desktop app cannot both be installed. Installing one offers to remove the other.
 
-1. Download `mytv-server_<version>_<arch>.deb` from the [Releases](https://github.com/jeff162/mytv/releases/latest) page: `arm64` for a Raspberry Pi, `amd64` for most other machines.
+1. Download `mytv-<version>-server-linux-<arch>.deb` from the [Releases](https://github.com/jeff162/mytv/releases/latest) page: `arm64` for a Raspberry Pi, `x64` for most other machines.
 
-2. Install it: `sudo apt install ./mytv-server_<version>_<arch>.deb`. MyTV starts right away.
+2. Install it: `sudo apt install ./mytv-<version>-server-linux-<arch>.deb`. MyTV starts right away.
 
 3. Edit the settings: `sudo nano /etc/mytv/mytv.env`.
    - Set `TMDB_API_KEY=<your key>`.
@@ -196,7 +196,7 @@ For a Linux machine or Raspberry Pi (arm64) without a desktop. MyTV runs in the 
 
 **Location of database and settings:** the data is in `/var/lib/mytv` and the settings are in `/etc/mytv/mytv.env`. `journalctl -u mytv` displays the log file.
 
-**Upgrading:** `sudo apt install ./mytv-server_<version>_<arch>.deb` with the new file.
+**Upgrading:** `sudo apt install ./mytv-<version>-server-linux-<arch>.deb` with the new file.
 
 **Uninstalling:** `sudo apt remove mytv-server`, or `sudo apt purge mytv-server` to remove the settings as well. The data in `/var/lib/mytv` needs to be removed by hand if it is not wanted.
 
@@ -204,27 +204,27 @@ For a Linux machine or Raspberry Pi (arm64) without a desktop. MyTV runs in the 
 
 For a Linux machine or Raspberry Pi (arm64) without a desktop, on a distribution that doesn't use `.deb` packages. Data is stored in `~/.local/share/mytv`.
 
-1. Download `mytv-server-<version>-linux-<arch>.tar.gz` from the [Releases](https://github.com/jeff162/mytv/releases/latest) page: `arm64` for a Raspberry Pi, `x64` for most other machines.
+1. Download `mytv-<version>-server-linux-<arch>.tar.gz` from the [Releases](https://github.com/jeff162/mytv/releases/latest) page: `arm64` for a Raspberry Pi, `x64` for most other machines.
 
-2. Unpack it into a dedicated directory: `tar -xzf mytv-server-<version>-linux-<arch>.tar.gz`.
+2. Unpack it into a dedicated directory: `tar -xzf mytv-<version>-server-linux-<arch>.tar.gz`.
 
-3. Create the data folder and the settings file: `mkdir -p ~/.local/share/mytv && cp mytv-server-<version>-linux-<arch>/.env.example ~/.local/share/mytv/.env`.
+3. Create the data folder and the settings file: `mkdir -p ~/.local/share/mytv && cp mytv-<version>-server-linux-<arch>/.env.example ~/.local/share/mytv/.env`.
 
 4. Edit `~/.local/share/mytv/.env`.
    - Set `TMDB_API_KEY=<your key>`.
    - Remove the `#` in front of `PROVIDE_TMDB_KEY_TO_CLIENTS=true`, so devices can copy the key.
    - Configure other settings where you want to override the defaults.
 
-5. Start MyTV: `mytv-server-<version>-linux-<arch>/bin/mytv --server`. `mytv-server-<version>-linux-<arch>/bin/mytv --help` lists the available options and shows the data folder, which holds the `.env` file.
+5. Start MyTV: `mytv-<version>-server-linux-<arch>/bin/mytv --server`. `mytv-<version>-server-linux-<arch>/bin/mytv --help` lists the available options and shows the data folder, which holds the `.env` file.
 
-6. To configure MyTV to be started at boot, display its systemd unit with `mytv-server-<version>-linux-<arch>/bin/mytv --systemd-unit` and follow the instructions at the top.
+6. To configure MyTV to be started at boot, display its systemd unit with `mytv-<version>-server-linux-<arch>/bin/mytv --systemd-unit` and follow the instructions at the top.
 
 7. On another computer, open `http://mytv.local:3000` in a browser:
    - Go to **Settings**.
    - Press **Set Up Another Device** to display the QR code.
    - Continue with [Set Up Phones and Tablets](#set-up-phones-and-tablets).
 
-   Without another computer, `mytv-server-<version>-linux-<arch>/bin/mytv --qr-code` prints the QR code and the HTTPS address in the terminal.
+   Without another computer, `mytv-<version>-server-linux-<arch>/bin/mytv --qr-code` prints the QR code and the HTTPS address in the terminal.
 
 **Location of database and settings:** `~/.local/share/mytv`.
 
@@ -397,6 +397,6 @@ Keep the same network name (`MDNS_NAME`) and ports, and the phones keep their da
      - Start the service: `sudo systemctl start mytv`.
    - For the tarball:
      - Copy both into `~/.local/share/mytv`.
-     - Start it: `mytv-server-<version>-linux-<arch>/bin/mytv --server`, or `sudo systemctl start mytv` if it starts at boot.
+     - Start it: `mytv-<version>-server-linux-<arch>/bin/mytv --server`, or `sudo systemctl start mytv` if it starts at boot.
 
 5. If phones already use a Caddy you set up yourself, either keep it, by adding `RUN_BUNDLED_CADDY=false` to the settings, or stop it and let MyTV run the one it comes with. That one has a new certificate, so each phone then needs to trust it again.

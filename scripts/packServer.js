@@ -52,6 +52,9 @@ const DEB_ARCHES = { x64: "amd64", arm64: "arm64" };
 const FLUTTER_WEB_DIR = path.join(repoRoot, "clients", "flutter", "build", "web");
 const INSTALL_DIR = "/usr/lib/mytv";
 
+/** What both packages' files are called. The `.deb` says x64, not Debian's amd64, to sort beside the tarball. */
+const packageName = (arch) => `mytv-${pkg.version}-server-linux-${arch}`;
+
 function run(command, args) {
   const result = spawnSync(command, args, { cwd: repoRoot, stdio: "inherit" });
   if (result.status !== 0) throw new Error(`${command} ${args.join(" ")} failed.`);
@@ -219,7 +222,7 @@ function buildDeb(stageDir, outDir, arch, glibc) {
     ].join("\n"),
   );
 
-  const out = path.join(outDir, `mytv-server_${pkg.version}_${debArch}.deb`);
+  const out = path.join(outDir, `${packageName(arch)}.deb`);
   execFileSync("dpkg-deb", ["--root-owner-group", "--build", debRoot, out], { stdio: "inherit" });
   fs.rmSync(debRoot, { recursive: true, force: true });
   return out;
@@ -247,7 +250,7 @@ async function packArch(arch) {
   const caddyDir = await fetchCaddy("linux", arch);
 
   const outDir = path.join(repoRoot, "release");
-  const name = `mytv-server-${pkg.version}-linux-${arch}`;
+  const name = packageName(arch);
   const stageDir = path.join(outDir, name);
   fs.rmSync(stageDir, { recursive: true, force: true });
   fs.mkdirSync(stageDir, { recursive: true });

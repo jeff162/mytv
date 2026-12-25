@@ -88,13 +88,11 @@
     "mac": {
       "identity": "-",
       "hardenedRuntime": false,
+      "artifactName": "${productName}-${version}-Mac-${arch}.${ext}",
       "target": [
         "dmg",
         "zip"
       ]
-    },
-    "dmg": {
-      "artifactName": "${productName}-${version}-Mac-${arch}.${ext}"
     },
     "win": {
       "target": [
@@ -102,7 +100,7 @@
       ]
     },
     "nsis": {
-      "artifactName": "${productName}-Setup-${version}.${ext}",
+      "artifactName": "${productName}-${version}-Windows-x64-Setup.${ext}",
       "oneClick": false,
       "perMachine": true,
       "allowToChangeInstallationDirectory": true,
@@ -120,6 +118,9 @@
       "maintainer": "Jeffrey Orlin <jeff162@duck.com>"
     },
     "appImage": {
+      "artifactName": "${productName}-${version}-Linux-x64.${ext}"
+    },
+    "deb": {
       "artifactName": "${productName}-${version}-Linux-x64.${ext}"
     },
     "asarUnpack": [

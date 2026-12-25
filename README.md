@@ -70,11 +70,11 @@ The following are the instructions for installing the various configurations:
 
 | Machine | Installed | Portable |
 | --- | --- | --- |
-| Windows | [`MyTV-Setup-<version>.exe`](./docs/SETUP.md#windows-installer) | [`MyTV-<version>-Windows-Portable.zip`](./docs/SETUP.md#windows-portable) |
+| Windows | [`MyTV-<version>-Windows-x64-Setup.exe`](./docs/SETUP.md#windows-installer) | [`MyTV-<version>-Windows-x64-Portable.zip`](./docs/SETUP.md#windows-portable) |
 | Mac (Apple silicon) | [`MyTV-<version>-Mac-arm64.dmg`](./docs/SETUP.md#macos) | |
-| Linux desktop | [`mytv_<version>_amd64.deb`](./docs/SETUP.md#linux-desktop-deb) | [`MyTV-<version>-Linux-x64.AppImage`](./docs/SETUP.md#linux-desktop-appimage) |
-| Linux server | [`mytv-server_<version>_amd64.deb`](./docs/SETUP.md#linux-server-deb) | [`mytv-server-<version>-linux-x64.tar.gz`](./docs/SETUP.md#linux-server-tarball) |
-| Raspberry Pi (64-bit OS) | [`mytv-server_<version>_arm64.deb`](./docs/SETUP.md#linux-server-deb) | [`mytv-server-<version>-linux-arm64.tar.gz`](./docs/SETUP.md#linux-server-tarball) |
+| Linux desktop | [`MyTV-<version>-Linux-x64.deb`](./docs/SETUP.md#linux-desktop-deb) | [`MyTV-<version>-Linux-x64.AppImage`](./docs/SETUP.md#linux-desktop-appimage) |
+| Linux server | [`mytv-<version>-server-linux-x64.deb`](./docs/SETUP.md#linux-server-deb) | [`mytv-<version>-server-linux-x64.tar.gz`](./docs/SETUP.md#linux-server-tarball) |
+| Raspberry Pi (64-bit OS) | [`mytv-<version>-server-linux-arm64.deb`](./docs/SETUP.md#linux-server-deb) | [`mytv-<version>-server-linux-arm64.tar.gz`](./docs/SETUP.md#linux-server-tarball) |
 
 The Windows and macOS desktop versions can start MyTV automatically when you log in. The Linux desktop versions run only when you start them. The Linux server versions can be configured to start when the machine boots.
 

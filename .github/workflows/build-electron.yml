@@ -108,8 +108,8 @@ jobs:
         with:
           name: mytv-server
           path: |
-            release/mytv-server-*.tar.gz
-            release/mytv-server_*.deb
+            release/mytv-*-server-linux-*.tar.gz
+            release/mytv-*-server-linux-*.deb
           retention-days: 7
 
       - name: Attach Server Packages to Release
@@ -118,8 +118,8 @@ jobs:
         with:
           draft: true
           files: |
-            release/mytv-server-*.tar.gz
-            release/mytv-server_*.deb
+            release/mytv-*-server-linux-*.tar.gz
+            release/mytv-*-server-linux-*.deb
 
   build:
     needs: [test, flutter-web]
@@ -207,16 +207,16 @@ jobs:
             --jq ".[] | select(.tag_name == \"$GITHUB_REF_NAME\") | .assets[].name" > assets.txt
           missing=0
           for name in \
-            "mytv-server-$version-linux-x64.tar.gz" \
-            "mytv-server-$version-linux-arm64.tar.gz" \
-            "mytv-server_${version}_amd64.deb" \
-            "mytv-server_${version}_arm64.deb" \
-            "MyTV-Setup-$version.exe" \
-            "MyTV-$version-Windows-Portable.zip" \
+            "mytv-$version-server-linux-x64.tar.gz" \
+            "mytv-$version-server-linux-arm64.tar.gz" \
+            "mytv-$version-server-linux-x64.deb" \
+            "mytv-$version-server-linux-arm64.deb" \
+            "MyTV-$version-Windows-x64-Setup.exe" \
+            "MyTV-$version-Windows-x64-Portable.zip" \
             "MyTV-$version-Mac-arm64.dmg" \
-            "MyTV-$version-arm64-mac.zip" \
+            "MyTV-$version-Mac-arm64.zip" \
             "MyTV-$version-Linux-x64.AppImage" \
-            "mytv_${version}_amd64.deb"; do
+            "MyTV-$version-Linux-x64.deb"; do
             if ! grep -qxF "$name" assets.txt; then
               echo "::error::The release is missing $name"
               missing=1
