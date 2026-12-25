@@ -75,7 +75,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('MyTV Tracker'), findsOneWidget);
-    expect(find.text('V0.6.0'), findsOneWidget);
+    expect(find.text('V$myTvProductVersion'), findsOneWidget);
     expect(find.textContaining('PolyForm Noncommercial 1.0.0'), findsOneWidget);
     expect(find.text('View licenses'), findsOneWidget);
     // Not connected, so there is no server line.
