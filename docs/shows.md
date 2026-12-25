@@ -11,112 +11,109 @@ clients, see [client-differences.md](client-differences.md); for UI conventions,
 ## Titles: TV and movies
 
 A show or recommendation is TV or a movie (`mediaType`, `tv` or `movie`), and so is each title in the
-received and sent records and in a share code or household send. TMDB numbers movies and TV separately,
-so TV 1234 and movie 1234 are unrelated: a TMDB id names a title only together with its media type.
-`src/lib/titleIdentity.ts` and Flutter's `title_identity.dart` hold the rules, and
-`test/fixtures/sent-summary.json` holds both to them.
+received and sent records and in a share code or household send.
 
-- **What is the same title.** Every match compares the media type first: a TMDB match is the same media
-  type and TMDB id (`isSameTmdbTitle`), and a match that also allows the title is the same media type and
-  either the TMDB id or the title ignoring case and surrounding spaces (`isSameTitle`). A series and a film of one name are two
-  titles. This covers search's library check, a recommendation's Already in Library badge, share-code and
-  household imports, household send marks, the sent record and backup merges.
-- **A profile holds a TMDB title once**, among its shows and again among its recommendations. Add Title,
-  Accept and Find on TMDB check for it, but only against the copy of the profile that client holds, so two
-  devices can each add one. The server takes the second copy and combines the two at once, whichever path
-  brought it (`server/services/titleCopies.ts`), and at startup for copies already stored
-  (`duplicateRepair.ts`).
-  - The show furthest along is kept whole, since its progress, status and episode marks belong together.
-    It gains the notes and recommenders of the others, and a rating, service or "suggest to others" it
-    lacks. The oldest recommendation is kept, with
-    the notes and recommenders of all.
-  - Combining is not refusing: a refused copy would leave its device to move its own progress, notes and
-    marks to a row it may not have yet.
-  - Both rows as they were just before, with their episode marks and recommenders, are kept in
-    `combined_copies`, because the sync log is purged and the progress of the copy removed would leave no
-    trace. It is for explaining or putting right a combine by hand: no screen reads it, and it is neither
-    synced nor in backups. It goes with the profile or Delete All My Data.
-  - The user isn't told, because the one show left is plain to see and easy to put right.
-  - Titles entered by hand without a TMDB id are left alone, since two titles can share a name (a remake, a
-    foreign original). Adding one whose name is already in the library is pointed out, not blocked.
-- **Missing reads as TV.** A row, sync payload, share code, household send or backup without a media type
-  is TV, because one made before MyTV handled movies has none. A value that is not a media type is refused
-  rather than guessed: the database checks the column, sync skips the operation, and a share code or
-  backup holding one is refused whole with a message.
-- **Fixed at creation.** Nothing edits a title's media type, so updates never carry it; Accept copies the
+### What is the same title
+
+TMDB numbers movies and TV separately, so TV 1234 and movie 1234 are unrelated: a TMDB id names a title only
+together with its media type. `src/lib/titleIdentity.ts` and Flutter's `title_identity.dart` hold the rules,
+and `test/fixtures/sent-summary.json` holds both to them.
+
+- **Every match compares the media type first**, so a series and a film of one name are two titles. A TMDB
+  match (`isSameTmdbTitle`) then needs the same TMDB id. A match that also allows the name (`isSameTitle`)
+  needs the same id or the same name, ignoring case and surrounding spaces.
+- **Missing reads as TV**, because a row, share code or backup made before MyTV handled movies has no media
+  type. Any other value is refused rather than guessed: the database checks the column, sync skips the
+  operation, and a share code, household send or backup holding one is refused whole.
+- **Fixed at creation.** Nothing edits a title's media type, so updates never carry it. Accept copies the
   recommendation's to the show.
-- **Search finds both kinds.** Add Title and Add Recommendation search with TMDB's `/search/multi`, which
-  ranks TV and movies in one list (two searches could not) and also returns people, who are dropped.
-  Each result carries a TV or Movie badge and its year, so a series and its film can be told apart. A
-  picked result is opened by its media type and TMDB id, never by searching its name again, which could
-  open the other title of that name (the web's `GET /api/search/:mediaType/:tmdbId`). Enter takes
-  TMDB's first result of either kind, and the confirm step's badge shows which it found.
-- **A title typed in by hand says which it is.** Manual entry, and a recommendation saved without a
-  picked suggestion, offer a TV / Movie choice starting at TV, because nothing else can tell and a
-  silent default would misfile movies.
-- **A title typed in by hand can be found later**, with Find on TMDB ([below](#find-on-tmdb)).
-- **Movie details** come from `/movie/:id` with `release_dates` and `watch/providers` appended, one
-  request. A movie stores the watch region's release dates and providers only, the providers under the
-  `watch_region` and `watch_providers` keys TV details use, and no `service`, because its availability
-  is worked out from all its providers rather than one picked service. `movieDetailsAsStored` in
-  `server/services/tmdb.ts` and Flutter's `TmdbService` shape them, held together by
-  `test/fixtures/tmdb-movie-details.json` (search results by `tmdb-search.json`). Both refreshes,
-  Accept's fresh details and a recommendation card's details ask by media type.
-- **A movie has no position.** Add Title offers it no service, season, episode or Caught Up, and its
-  `currentSeason` and `currentEpisode` keep their defaults, which nothing reads for a movie.
-- **Where a movie lives.** A movie is one item, so it has one home at each stage. Not yet watched, it is
-  on Watch Now's Movies tab (the open tab is remembered per browser or device) and under Library's Want to
-  Watch. Library Watching and Suspended hold shows only. Watched opens the archive dialog, which records it
-  `completed` (a movie has no episodes, so `isFullyWatched` is true for one), and it is listed in the
-  Library Archive with the shows; Unarchive returns it to both. Shows' Available, Caught Up
-  and New Releases leave movies out.
-- **A watched movie records where it was watched.** The archive dialog's Watched on field saves it as
-  the movie's `service`, and the Archive card shows it, because once watched the place is a fact about
-  the movie rather than a question of availability. The field starts from the one source the movie is
-  included on (subscription, free or with ads) and on, when there is exactly one, and otherwise starts
-  empty with the profile's sources it is on listed first (`watchedOnSuggestions`, held by the
-  `watchedOn` cases of `test/fixtures/movie-availability.json`). It is also offered in the Notes dialog
-  of a watched movie, starting from what was saved, but not before the movie is watched, when its
-  availability is worked out instead (below), and nothing reads its `service`: an unarchived movie keeps
-  the one it was watched on, so Library neither sorts it by that service nor calls it paused. Saving it
-  adds no source.
-- **A movie's availability is worked out, not stored.** `src/lib/movieAvailability.ts` and Flutter's
-  `movie_availability.dart` read all of TMDB's providers each time (JustWatch data, the watch region's
-  only), because a movie's value is answering "can I watch this now" as providers change, and
-  `test/fixtures/movie-availability.json` holds both to the same results. Providers match sources as a
-  show's service suggestions do (by name, or an OTA source by network). The Movies view's sections:
-  - **Available**: an included, free or ad-supported provider is one of the profile's sources that is
-    on. Most recently added first.
-  - **Elsewhere**: released but not on a source that is on. The card's line gives the easiest way to
-    watch, in order: a source of yours that is paused, free (or with ads) on any service, rent, a
-    subscription service you do not have, buy, or not streaming. Free comes first because adding a free
-    service costs nothing, and rent comes before a subscription because renting one movie is more likely
-    than signing up for a service. Rent and buy name a store that is one of your sources first, else
-    TMDB's first: a store becomes one by making it an alias of the service it belongs to ("Apple TV
-    Store" as Same as "Apple TV"), and since stores only ever appear under rent and buy, that alias
-    never makes a movie Available. Most recently added first.
-  - **Coming**: not released. Any provider at all means released. Without one, the digital release date
-    (TMDB release type 4) decides, because a movie only in cinemas cannot be watched from a source; with
-    no digital date, a movie is coming while its theatrical release is ahead or within
-    `COMING_AFTER_THEATRICAL_DAYS`, since it is still in cinemas, and otherwise not streaming. Soonest
-    date first, undated last.
 
-  The provider list offers **Add as source** on a service to watch on (subscription, free or with
-  ads) that is not a source, which adds it as a streaming source that is on, so a movie found free on
-  Pluto TV can move to Available in one tap. Stores to rent or buy from do not offer it, because they
-  are not somewhere a show or movie is watched.
+### Combining copies
 
-  TMDB's data cannot say what the user's plan covers (a paid channel on Prime, say), which the movie's
-  notes are for, and it can lag reality by a few days.
-- **The NEW strip on a movie** marks one that became available in the last week. Providers are
-  refreshed, not logged, so each refresh records it in `shows.availableSince` (`availableSinceAfterRefresh`):
-  the refresh time when the stored and new TMDB data, judged against the same current sources, go from
-  not available to available; kept while it stays available; cleared when it is not. Turning a source
-  on therefore marks nothing new: NEW means newly streaming. It is metadata the refresh owns, like
-  `lastAiredDate`, so no edit or sync operation carries it; devices take the server's from the profile
-  snapshot and work out their own when they refresh, and backups carry it.
-- **JustWatch is credited wherever its data shows**, as TMDB's terms require: the movie provider list,
-  the Movies view, Library while it lists an unwatched movie, the service picker's suggestions and the About text.
+A profile holds a TMDB title once among its shows and once among its recommendations. Add Title, Accept and
+Find on TMDB check for it, but only against the copy of the profile that client holds, so two devices can
+each add one. The server takes the second copy and combines the two at once
+(`server/services/titleCopies.ts`), and at startup combines any already stored (`duplicateRepair.ts`).
+
+- **Combined, not refused.** A device whose copy was refused would have to move its progress, notes and marks
+  to a row it may not have yet.
+- **The show furthest along is kept whole**, since its progress, status and episode marks belong together. It
+  gains the others' notes and recommenders, and a rating, service or "suggest to others" it lacks. Of
+  recommendations, the oldest is kept, and gains the others' notes and recommenders and a service it lacks.
+- **The user isn't told**, because the one title left is plain to see and easy to put right.
+- **Both rows are recorded as they were**, with their episode marks and recommenders, in `combined_copies`,
+  for explaining or putting right a combine by hand, because the sync log is purged. No screen reads it, and
+  it is neither synced nor in backups. It goes with the profile or Delete All My Data.
+- **Titles without a TMDB id are left alone**, since two can share a name (a remake, a foreign original).
+  Adding one whose name is already in the library is pointed out, not blocked.
+
+Edits a device still holds of the copy removed go to the one kept
+([Edits of a combined copy](sync.md#edits-of-a-combined-copy)).
+
+### Finding and adding a title
+
+- **Search finds both kinds.** Add Title and Add Recommendation use TMDB's `/search/multi`, because two
+  searches could not be ranked as one list. Each result shows its year and a TV or Movie badge, to tell a
+  series from its film.
+- **A picked result is opened by its media type and TMDB id**, because searching its name again could open the
+  other title of that name.
+- **A title typed in by hand says which it is.** Manual entry, and a recommendation saved without a picked
+  suggestion, offer TV or Movie, starting at TV, because a silent default would misfile movies. It can be
+  matched later with [Find on TMDB](#find-on-tmdb).
+
+### Movies
+
+- **A movie has no position.** Add Title offers it no service, season, episode or Caught Up. Its
+  `currentSeason` and `currentEpisode` keep their defaults, which nothing reads.
+- **A movie has one home at each stage.** Until watched, it is on Watch Now's Movies tab and under Library's
+  Want to Watch, never in Watching, Suspended, or Watch Now's other lists. Watched opens the archive dialog,
+  which records it `completed` and moves it to the Library Archive. Unarchive returns it to both.
+- **Its details are stored for the watch region only**, providers and release dates both, with no `service`
+  (`movieDetailsAsStored` in `server/services/tmdb.ts` and Flutter's `TmdbService`, held together by
+  `test/fixtures/tmdb-movie-details.json`).
+
+#### Where a movie can be watched
+
+A movie's value is in answering "can I watch this now", so its availability is worked out from all of TMDB's
+providers each time, not stored. `src/lib/movieAvailability.ts` explains the rules, and
+`test/fixtures/movie-availability.json` holds Flutter's `movie_availability.dart` to the same results. The
+Movies tab has three sections:
+
+| Section | Holds | Order |
+| --- | --- | --- |
+| **Available** | Included, free or with ads on one of the profile's sources that is on | Most recently added first |
+| **Elsewhere** | Released, but not on a source that is on; the card's line gives the easiest way to watch | Most recently added first |
+| **Coming** | Not released: no provider at all, and a digital date ahead or, without one, a theatrical date ahead or within `COMING_AFTER_THEATRICAL_DAYS`, or no date known | Soonest first, undated last |
+
+- **The easiest way to watch**, in order: a paused source, free on any service, rent, a subscription the user
+  doesn't have, buy, not streaming. Rent and buy name a store that is one of the sources first. A store
+  becomes one as an alias of its service ("Apple TV Store" as Same as "Apple TV"), which never makes a movie
+  Available, since stores appear only under rent and buy.
+- **Add as source**, in the provider list, adds a service as a streaming source that is on, so a movie free on
+  Pluto TV can move to Available in one tap. Stores don't offer it, because they are not somewhere a title is
+  watched.
+- **NEW means newly streaming.** The strip marks a movie that became available in the last week
+  (`NEW_AVAILABLE_MS`). Each refresh compares the old and new TMDB data against the same current sources and
+  records the time in `shows.availableSince`, so turning a source on marks nothing new. The refresh owns the
+  field, like `lastAiredDate`: no edit or sync operation carries it. Devices take the server's from the
+  profile snapshot and work out their own when they refresh, and backups carry it.
+- **What TMDB can't say.** It doesn't know what the user's plan covers (a paid channel on Prime, say), which
+  the movie's notes are for, and it can lag by a few days.
+- **JustWatch is credited wherever its data shows**, as TMDB's terms require: the provider list, the Movies
+  tab, Library while it lists an unwatched movie, Recs, the service picker's suggestions and the About text.
+
+#### Where a movie was watched
+
+Once a movie is watched, the place is a fact about it, so the archive dialog's Watched on field saves it as
+the movie's `service`, and the Archive card shows it.
+
+- **It starts filled in when the choice is clear**: exactly one source that is on includes the movie
+  (subscription, free or with ads). Otherwise it starts empty, with the profile's sources that have the movie
+  listed first (`watchedOnSuggestions`).
+- **The Notes dialog of a watched movie offers it too**, starting from what was saved.
+- **An unarchived movie keeps it, but nothing reads it**: Library neither sorts the movie by that service nor
+  calls it paused.
+- **Saving it adds no source.**
 
 ## Find on TMDB
 
@@ -131,8 +128,8 @@ Library or Recs card and in a show's Update Progress, makes it the TMDB title th
   `title_match.dart` have the rule, held together by `test/fixtures/title-match.json`.
 - **The media type is part of the match**, so only titles of the same type are listed.
 - **A title the profile has already can't be picked**, so a copy the user can see is theirs to sort out.
-  One added elsewhere that this client hasn't seen is combined with it (_Titles: TV and movies_ above). A
-  recommendation is checked against the other recommendations only.
+  One added elsewhere that this client hasn't seen is combined with it
+  ([Combining copies](#combining-copies)). A recommendation is checked against the other recommendations only.
 - **The position may not be one TMDB lists**, since numbers kept by hand may count the seasons another
   way. It is kept, and the dialog says to set it in Update Progress.
 - **It is an ordinary edit**: it syncs, the newest edit wins, and its Undo takes back only what it
@@ -152,7 +149,7 @@ the title's providers and this profile's sources, as Add Title does
   TMDB matched none and it is one of this profile's sources, which is how a title typed in by hand, with
   no TMDB data, can still name one.
 - **A movie** has no service. Its card shows the availability line Watch Now's Movies view would
-  (_Titles: TV and movies_ above).
+  ([Where a movie can be watched](#where-a-movie-can-be-watched)).
 - **The card** says which sources a show is on (a paused one is marked), or the movie's line, in place
   of the recommender's service. A show on none of them says where else it is: "Not on your sources ·
   streaming on" the first two services, "+N" for the rest; "rent or buy" when it can only be rented or

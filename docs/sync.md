@@ -409,8 +409,8 @@ to the row.
 
 ### Edits of a combined copy
 
-When the server combines two copies of a title ([Titles: TV and
-movies](shows.md#titles-tv-and-movies)), a device or the web's offline queue may still hold edits
+When the server combines two copies of a title ([Combining
+copies](shows.md#combining-copies)), a device or the web's offline queue may still hold edits
 of the one removed. Its tombstone names the copy kept (`mergedInto`), and the server applies such edits
 there:
 

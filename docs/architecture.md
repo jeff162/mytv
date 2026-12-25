@@ -646,7 +646,7 @@ it sent again.
 The server (`server/services/shareImport.ts`) and Flutter's `ShareImportService` follow the same rules,
 held together by `test/fixtures/share-import.json`. The preview uses them too, so the counts the user
 confirms are what happens. Every match is within one media type
-([Titles: TV and movies](shows.md#titles-tv-and-movies)).
+([What is the same title](shows.md#what-is-the-same-title)).
 
 | Kind of show | When | Import |
 | --- | --- | --- |
