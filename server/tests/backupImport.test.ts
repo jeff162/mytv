@@ -794,6 +794,27 @@ const recommendationsFixture = JSON.parse(
   expected: Record<"recommendations" | "recommenders", Array<Record<string, unknown>>>;
 };
 
+test("a merge keeps the profile's name and picture; a Replace restores the backup's", async () => {
+  await withApp(async (baseUrl) => {
+    const profileId = await createProfileWithShow(baseUrl);
+    const identity = () =>
+      db.prepare("SELECT name, initials, color FROM profiles WHERE id = ?").get(profileId);
+    db.prepare("UPDATE profiles SET name = 'Before', initials = 'BE' WHERE id = ?").run(profileId);
+    const before = identity();
+    const backup = await exportBackup(baseUrl, profileId);
+    db.prepare("UPDATE profiles SET name = 'After', initials = 'AF' WHERE id = ?").run(profileId);
+    const after = identity();
+
+    const merged = await importBackup(baseUrl, profileId, { backup, strategy: "additive" });
+    assert.equal(merged.status, 200, await merged.clone().text());
+    assert.deepEqual(identity(), after);
+
+    const replaced = await importBackup(baseUrl, profileId, { backup, strategy: "replace" });
+    assert.equal(replaced.status, 200, await replaced.clone().text());
+    assert.deepEqual(identity(), before);
+  });
+});
+
 test("importing as recommendations follows the shared fixture", async () => {
   await withApp(async (baseUrl) => {
     const profileId = await createProfile(baseUrl, "Recommendations Fixture");

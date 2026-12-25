@@ -19,11 +19,10 @@ The decision log and the overview were cleaned up this way in December 2026.
 
 ## Pass 3: tighten each section
 
-`sync.md` is done. Next is _Sharing & Import Bundles_ in `architecture.md` (about 4,700 words), and then
-`hosting.md`.
+`sync.md`, and _Sharing & Import Bundles_ and _Cross-system backup warnings_ in `architecture.md`, are
+done. Next is `hosting.md`.
 
-Break up the long paragraphs (9 are over 250 words, 7 of them in `hosting.md`, where the longest, on HTTPS
-through Caddy, is 672) and cut detail the code or its comments already explain, such as
+Break up the long paragraphs (7 are over 250 words, and the longest, on HTTPS through Caddy, is 672) and cut detail the code or its comments already explain, such as
 function-by-function walkthroughs.
 
 This is the riskiest pass. Many sentences record a bug that was fixed, so check each claim against the

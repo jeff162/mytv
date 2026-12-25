@@ -19,8 +19,8 @@
 // - Nothing is signed or encrypted. Anyone who has seen a profile id can make
 //   a code naming it as the sender, which allows nothing worse than unwanted
 //   recommendations. A secret shared with every friend would not prevent it,
-//   since any friend could forge one too (docs/architecture.md, "Importing a
-//   share code").
+//   since any friend could forge one too (docs/architecture.md, "Share
+//   codes").
 
 import { computeIntegrityHash } from "../integrityHash";
 import { findArmoredBlock } from "../../src/lib/bundleUtils";

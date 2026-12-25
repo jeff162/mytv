@@ -36,7 +36,7 @@ Each of these has its own file because it carries a plan, a design or open quest
 | [flutter-web.md](flutter-web.md) | The Flutter app's web build, the installed client on phones: the smaller gap left (first open of each screen). |
 | [laptop-provisioning.md](laptop-provisioning.md) | A household with no always-on server sets up its devices from a laptop running the desktop package, which bundles Caddy for HTTPS. Open questions: what replacing the laptop means, and a device's first save. |
 | [web-freshness.md](web-freshness.md) | Keep an open web page current with edits from other devices: conditional list loads (ETag), and fetch a show when its dialog opens. |
-| [architecture-review.md](architecture-review.md) | Make `architecture.md` easier to use: outdated statements and history are gone, and sync and hosting are in `sync.md` and `hosting.md`; `sync.md` is tightened; what remains is the same for `architecture.md` and `hosting.md`. |
+| [architecture-review.md](architecture-review.md) | Make `architecture.md` easier to use: outdated statements and history are gone, and sync and hosting are in `sync.md` and `hosting.md`; `sync.md` and the sharing and backup sections of `architecture.md` are tightened; what remains is the same for `hosting.md`. |
 
 ## Smaller items
 

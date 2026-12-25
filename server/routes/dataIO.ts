@@ -48,7 +48,8 @@
 //     source to the id it has after the import; a link to a source
 //     the backup lacks is dropped.
 //   - Search for Matches comes from the backup on Replace, and stays the
-//     target's on a merge.
+//     target's on a merge. So do the name and picture, which Replace takes
+//     only from a backup of the same profile.
 //
 // `/api/export/recommendations` is a share code (server/services/share.ts)
 // of the user's whole library rather than a hand-picked selection.
@@ -697,7 +698,8 @@ profileRoute.post("/api/import", (req, res) => {
       restoreRecommenders(recommenders, idsHere, () => req.profileId);
       restoreEpisodeMarks(episodeMarks, idsHere, () => req.profileId);
 
-      if (profile && profile.id === req.profileId) {
+      // A merge leaves the profile's name and picture alone, as its settings.
+      if (strategy === "replace" && profile && profile.id === req.profileId) {
         const picture = backupPicture(profile);
         db.prepare(
           "UPDATE profiles SET name = ?, initials = ?, color = COALESCE(?, color) WHERE id = ?",

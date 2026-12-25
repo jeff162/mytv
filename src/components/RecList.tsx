@@ -679,7 +679,8 @@ export default function RecList() {
         return;
       } else if (
         parsedData?.type === "mytv-backup-shows" ||
-        parsedData?.type === "mytv-backup-all"
+        parsedData?.type === "mytv-backup-all" ||
+        parsedData?.type === "mytv-backup-full"
       ) {
         setImportError(
           "This is a backup file. To import backups, please go to Settings > Manage Data.",

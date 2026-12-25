@@ -25,8 +25,8 @@ is under _Sharing & Import Bundles_ in [architecture.md](../architecture.md#shar
   through the server, so both clients accept or decline there, only while connected. Accept imports
   with the share-code rules (see _Importing a share code_ in [architecture.md](../architecture.md)), so
   its recommendations and receipts are logged for device sync. A receipt from a sender who is not a
-  friend has an empty `contactId`. Rows store show ids and read the sender's current shows, so a show
-  the sender deleted before the accept is left out. Accept and decline delete the row, and so does
+  friend has an empty `contactId`. Rows store the shows as they were when sent, so a show
+  the sender deletes before the accept still arrives. Accept and decline delete the row, and so does
   deleting either profile, so every row is a waiting send; the repeat-send check
   (_Avoiding repeat sends_ in [architecture.md](../architecture.md)) relies on that. A sender's history of household sends ("did
   Alice take it") was given up for this; keeping the rows again would restore it if a use appears.
