@@ -216,34 +216,83 @@ reads old shapes, kept for as long as an old copy might still be running.
 
 ### Source scoping (per-profile vs household)
 
-Each source row's `profileId` column is either an actual profile id (the profile's own list) or the literal sentinel `'__household__'` (the household list, shared by every profile that uses it). The shape of every `WHERE profileId = ?` source query is unchanged — only the value differs. The household list is an internal profile: it has no row in `profiles` and appears on no screen. No profile may have that id: profile creation refuses it (`server/services/profileCreation.ts`), and so does a full-backup restore.
+Each profile uses either its own source list or the household list, which is shared by every profile that
+uses it (`profiles.useHouseholdSources`). A source row's `profileId` says which list it is in: a profile's
+id, or `__household__` for the household list. That id has no row in `profiles`, and profile creation and
+full-backup restore refuse a profile with it, because it would own the household's sources.
 
-`server/sourceScope.ts` is the single place that resolves which value to use: `getSourceScopeId(profileId)` returns the sentinel when the profile uses the household list (`profiles.useHouseholdSources`), otherwise the request's `profileId`. Routes call this instead of reading `req.profileId` directly. A private profile, which has no row in `profiles`, can use the list too (_Private profiles on the household list_ below).
+- **Server routes get the list from `getSourceScopeId(profileId)`** (`server/sourceScope.ts`), never from
+  `req.profileId`, so the choice is read in one place.
+- **The household list exists only while a profile uses it**, private ones included. The last to leave
+  deletes it.
+- **A change to it is for everyone using it**, suspending a source included.
+- **Switching lists never breaks a show**, because a show names its service by source name
+  (`shows.service`), not by id.
 
-A new profile starts on the household list when some profile, private ones included, uses it, and on its own empty list otherwise. Joining and leaving are in `server/services/householdSources.ts`, run in one transaction whether they come from the web app (`PUT /api/profiles/:id/household-sources`) or from a Flutter device's queued profile change:
+#### Joining and leaving
 
-- _Join_: when no other profile uses the household list, it is replaced by a copy of the profile's own list (new ids, alias and provider links remapped) and its generation is raised. Otherwise the profile only switches to it: its own sources are not added, because the household list says what the household has, and joining should not change it for everyone using it. A source that is missing can be added to it.
-- _Leave_: `householdLeave` is `restore`, which switches back to the profile's own list unchanged, or `copy`, which adds the household's sources to the own list: a source with the same name, ignoring case, takes the household's version, keeping its id and raising the version of each group that changes, and the others are copied in under new ids. Links follow each source to its place in the own list. The changes are logged under the profile as ordinary source changes, each after the sources it links to, because a device's own merge is checked change by change when pushed and an edit made out of order could form a loop the finished list does not have. The last profile to leave deletes the household list and raises its generation.
-- The setting change itself is logged under the profile, so the profile's other devices switch lists when they pull it.
-- A Flutter device that already made the merge on leaving sends those rows as ordinary changes, and its leave says so (`householdListsSent`), so the server does not do it again.
-- `GET /api/profiles/:id/household-sources` gives the joined date and how the profile's own list compares with the household's, for the leave dialog, and whether another profile uses the household list.
+A new profile starts on the household list when some profile uses it, and on its own empty list otherwise.
+One added to the server from a device keeps the list it was using there. After that the profile switches in
+Settings, and the server applies the switch the same way whether it comes from the web app or from a
+device's queued change (`server/services/householdSources.ts`).
 
-The profile's own list is kept while it shares, so Restore brings it back. Nobody edits it meanwhile, so it can go stale; Copy is for a profile that has shared long enough not to want it.
+- **Joining a list in use only switches to it.** The profile's own sources are not added, because the
+  household list says what the household has, and joining should not change that for everyone. When no other
+  profile uses the list, it starts as a copy of the joining profile's.
+- **The profile's own list is kept while it shares**, and nobody edits it meanwhile, so it can go stale.
+  Leaving therefore offers a choice:
+  - **Restore** goes back to that list as it was.
+  - **Copy** adds the household's sources to it, for a profile that has shared long enough not to want the
+    old list as it was. The household's version wins where both have a source of the same name.
 
-On the household list, suspending a source suspends it for every profile using the list — that's the whole point of the shared list.
+#### Switching lists on a device
 
-Switching lists never breaks a show, because a show names its service by source name (`shows.service`), not by id. The web app keeps no copy of either list, so the server answers each request from the profile's current list; a queued offline edit to a source in a list the profile has since left is refused, because the id is not in its current list.
+The web app keeps no copy of either list, so each request gets the profile's current one. An edit queued
+offline to a source in a list the profile has since left is refused.
 
-The Flutter app keeps the household list once per server under `__household__` in its `sources` table, however many of its profiles use it, and each profile's own list under the profile's id. A change made to the household list is queued under `__household__` and goes there even if the profile leaves before it is sent. Switching lists is local: the device shows the other list it already holds, and drops its copy of the household list once none of its profiles use it (`HouseholdSourcesService`, `_dropUnusedHouseholdList` in `sync_orchestrator.dart`). It can join or leave offline when it holds the household list: a leave that adds the household's sources makes the merge on the device and queues the rows before the setting change. Otherwise the switch needs the server.
+The Flutter app keeps each profile's own list, and one copy of the household list however many of its
+profiles use it (`HouseholdSourcesService`).
 
-**Private profiles on the household list.** The list is shared by definition, so a profile kept off the server can use it without any of its own data leaving the device. What the server keeps is a row per profile and device in `private_household_users`, sent with the registration the device makes on every sync (`server/services/privateProfiles.ts`). It is per device because several devices can hold a private copy under one id, and a copy that doesn't use the list must not end it for one that does.
+- **Joining and leaving work offline while the device holds the household list.** Otherwise they need the
+  server. On a Copy the device merges the lists itself and tells the server, which then does not repeat it.
+- **A change to the household list is queued under `__household__`**, so it still goes there if the profile
+  leaves before it is sent.
+- **The device drops its copy** once none of its profiles use the list and nothing is waiting to be sent
+  (`_dropUnusedHouseholdList` in `sync_orchestrator.dart`).
 
-- These rows count as users of the list (`householdSourcesInUse`), so it lasts while a private profile uses it, and removing the registration of a lost device can be what deletes it.
-- A private profile can only join a list in use. Starting one copies the joiner's own list, which for a private profile is not on the server. The server has the last word: it grants the use only while the list has a user and says in its answer whether it did, because a list that is gone would otherwise look like an empty one and the device would replace its copy with nothing.
-- Registrations are sent for every private profile on each sync and before a household send, so a device holds a leave back until its queued household changes are sent (`_sendHeldHouseholdLeaves` in `sync_orchestrator.dart`). Sent earlier, the server would refuse those changes.
-- Delete All My Data and Replace on such a profile leave the household list alone, apart from the sources a Replace adds to it: a profile kept on one device should not clear the list for everyone.
+#### Private profiles on the household list
 
-**When a private profile's household list is gone,** or the device switches to a different server, the user chooses whether to keep the household's sources, added to the profile's own list, or go back to that list as it was. The list can go because the profile was its last user and was deleted from the server or had its registration removed on the web, or because the server was restored. Until the user answers, the copy is moved to a list id of its own (`setHouseholdSourcesAside`, `AppProfile.householdSourcesAside`), its unsent changes already in its rows and their queue dropped, because another profile here may start using the new server's list and the two would mix. The profile goes on showing the copy meanwhile, which is deleted once every profile using it has answered. Profiles on the server need none of this, since the server records which list each uses.
+A private profile can use the household list without any of its data leaving the device, because the list
+is already shared. Its device tells the server that it uses the list in the registration it sends on every
+sync (`server/services/privateProfiles.ts`).
+
+- **The server records this per device** (`private_household_users`), because several devices can hold a
+  private copy under one id, and a copy that doesn't use the list must not end it for one that does.
+- **It counts as a user of the list**, so removing the registration of a lost device can delete the list.
+- **It can only join a list in use.** Starting one copies the joiner's list, which the server does not have.
+- **The server says whether the list is still there.** Without that answer, a list that is gone would look
+  like an empty one, and the device would replace its copy with nothing.
+- **A device reports a leave only after sending its queued household changes**
+  (`_sendHeldHouseholdLeaves`), because the server refuses them from a profile that has left.
+- **Delete All My Data and Replace leave the household's sources in place**, unlike for a profile on the
+  server, because a profile kept on one device should not clear the list for everyone. A Replace still adds the
+  backup's household sources to it.
+
+#### When a private profile's household list is gone
+
+This happens when the profile was the list's last user and was deleted from the server (which makes it
+private on the device) or had its registration removed on the web, when the server was restored, or when the
+device switches to a different server. The user then chooses between
+adding the household's sources to the profile's own list and going back to that list as it was. Profiles on
+the server need none of this, because the server records which list each uses.
+
+- **Until the user answers, the profile goes on using the device's copy**, moved to a separate list id
+  (`setHouseholdSourcesAside`, `AppProfile.householdSourcesAside`). Another profile on the device may start
+  using the new server's list, and the two would mix.
+- **Unsent changes are already in the copy**, so their queue is dropped.
+- **The copy is deleted** once every profile using it has an answer.
+- **With no copy on the device, or an empty one, there is nothing to ask**, and the profile goes back to its
+  own list.
 
 ### TMDB data is stored, not looked up
 
