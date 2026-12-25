@@ -142,6 +142,7 @@ looks right goes to the user, with what to click and what correct looks like.
   - `client-differences.md`: a deliberate difference between the clients.
   - `ui-patterns.md`: UI conventions.
   - `PROJECT_OVERVIEW.md`: only when direction or status changes at a high level.
+  - `transient-failures.md`: a test failure that comes and goes and isn't settled yet.
   - `backlog/`: deferred work. Its README says where an item goes.
   - `agent-profile.md` or this file: a working habit or principle that applies across tasks.
 

@@ -119,7 +119,9 @@ entries apply once a test has earned its place (`collaboration-notes.md` → *Te
 - Scope the run to what the change can reach: the affected tests plus typecheck for a confined change,
   the full suite for something shared (a migration, sync, show rules). A docs-only edit needs no suite.
 - Investigate a failed run before re-running it, because a green re-run destroys the state that
-  explained the failure.
+  explained the failure. When the failure is intermittent or looks unrelated to the change, follow
+  [transient-failures.md](transient-failures.md), because it may be a product bug that only shows now
+  and then.
 - Redirect a long test or build run to a file in the session scratchpad and read the file, rather than
   piping into `tail` or `grep`, because the pipe discards the evidence an unexpected failure produces.
 - To verify a change, run the tests that cover it. Where no test can judge the result, hand it to the

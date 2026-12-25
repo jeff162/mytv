@@ -59,6 +59,7 @@ For orientation, read `docs/PROJECT_OVERVIEW.md` and follow its "Suggested Readi
 | Changing Watch Now, Library, Recs, show dialogs or show-state rules (either client) | `docs/shows.md` and the matching web implementation, then `docs/client-differences.md` |
 | Building or changing UI | `docs/ui-patterns.md` |
 | Running, testing or verifying anything | `docs/DEVELOPMENT.md` |
+| Re-running a failed test, or dismissing a failure as random or unrelated | `docs/transient-failures.md` |
 | Reversing or adding an architectural decision | `docs/architecture.md`, or `docs/shows.md`, `docs/sync.md` or `docs/hosting.md` for one in their areas |
 | Deferring work, or starting something that may already be planned | `docs/backlog/README.md` |
 | Preparing a release | `docs/RELEASE.md` |
