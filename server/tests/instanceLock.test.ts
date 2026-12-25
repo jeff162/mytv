@@ -5,7 +5,13 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { claimInstance, databaseClaim, lockPort, mdnsClaim } from "../../shared/instanceLock";
+import {
+  claimInstance,
+  databaseClaim,
+  lockPort,
+  mdnsClaim,
+  portClaim,
+} from "../../shared/instanceLock";
 
 test("a lock another MyTV holds is refused as MyTV's, and the holder hears the knock", async () => {
   const claim = mdnsClaim(`lock-test-${process.pid}`);
@@ -52,4 +58,23 @@ test("two paths to one database are one lock", () => {
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// Linux hands out ports from 32768 for outgoing connections, Windows and macOS from 49152. A lock
+// port among them is sometimes taken already, and MyTV then refuses to start.
+test("lock ports stay below the system's temporary ports, each kind in its own block", () => {
+  const blocks = [
+    (n: number) => databaseClaim(`/lock-test/${n}.db`),
+    (n: number) => portClaim(n),
+    (n: number) => mdnsClaim(`lock-test-${n}`),
+  ].map((claim) => {
+    const ports = Array.from({ length: 20_000 }, (_, n) => lockPort(claim(n)));
+    return { lowest: Math.min(...ports), highest: Math.max(...ports) };
+  });
+  blocks.sort((a, b) => a.lowest - b.lowest);
+
+  assert.ok(blocks[0].lowest >= 1024);
+  assert.ok(blocks[0].highest < blocks[1].lowest, "two kinds of lock share ports");
+  assert.ok(blocks[1].highest < blocks[2].lowest, "two kinds of lock share ports");
+  assert.ok(blocks[2].highest < 32768);
 });

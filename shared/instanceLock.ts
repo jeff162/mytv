@@ -12,13 +12,18 @@
 // - Each lock is a listener on 127.0.0.1, on a port worked out from what it guards. Only one process
 //   can listen on a port, and the system frees it the moment the process ends, crash included, so a
 //   lock is never left behind the way a pidfile is.
+// - Lock ports are below the ones systems hand out for outgoing connections and "any free port"
+//   (from 32768 on Linux, 49152 on Windows and macOS). Inside that range, whatever had been given a
+//   lock's port at that moment kept MyTV from starting.
+// - Each kind of lock has its own block of ports. In a shared one, an installation's own locks could
+//   land on the same port, and it would always report another MyTV as running.
 // - The holder greets whoever connects ("mytv"), so a start that finds the port taken can tell
 //   another MyTV from some unrelated program that happens to hold it. Then it says "focus", which
 //   brings a desktop app's window to the front.
 // - A database is known by its real path, links resolved, so two paths to one file are one
 //   database. Case is ignored only where the file system ignores it (Windows, macOS).
-// - Windows reserves blocks of high ports for Hyper-V, WSL and Docker, and a lock's port can land in
-//   one (EACCES). That lock is then skipped with a warning: the server's own port still keeps two
+// - Windows reserves blocks of ports for Hyper-V, WSL and Docker, and a lock's port can land in one
+//   (EACCES). That lock is then skipped with a warning: the server's own port still keeps two
 //   copies apart, and only the "already running" message is lost.
 
 import crypto from "crypto";
@@ -26,11 +31,12 @@ import fs from "fs";
 import net from "net";
 import path from "path";
 
-export type InstanceClaim = { kind: string; key: string; label: string };
+export type InstanceClaim = { kind: keyof typeof FIRST_LOCK_PORT; key: string; label: string };
 
 const GREETING = "mytv\n";
 const KNOCK_TIMEOUT_MS = 1000;
-const LOCK_PORTS = { first: 42000, count: 20000 };
+const FIRST_LOCK_PORT = { db: 20000, port: 24000, mdns: 28000 };
+const LOCK_PORTS_PER_KIND = 4000;
 
 const caseInsensitive = process.platform === "win32" || process.platform === "darwin";
 
@@ -67,7 +73,7 @@ export function mdnsClaim(name: string): InstanceClaim {
 
 export function lockPort(claim: InstanceClaim): number {
   const hash = crypto.createHash("sha256").update(`${claim.kind}:${claim.key}`).digest();
-  return LOCK_PORTS.first + (hash.readUInt16BE(0) % LOCK_PORTS.count);
+  return FIRST_LOCK_PORT[claim.kind] + (hash.readUInt32BE(0) % LOCK_PORTS_PER_KIND);
 }
 
 // Whether a MyTV holds `port`, asking it to bring its window to the front if it has one.
