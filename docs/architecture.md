@@ -450,7 +450,7 @@ platform pieces swapped at compile time (`*_io.dart` / `*_web.dart` pairs behind
   reachable server always delivers the current build. Flutter's own service worker is deprecated and
   only unregisters itself, so `web/flutter_bootstrap.js` does not request it. A service worker runs
   only on a secure page, so the build opens offline only when served over HTTPS
-  ([HTTPS through Caddy](hosting.md#local-app-hosting-household-instance)).
+  ([HTTPS through Caddy](hosting.md#https-through-caddy)).
 - **New builds.** Each web build gets its own id (`MYTV_WEB_BUILD_ID`), compiled in and written to
   `build.json` beside it by `scripts/flutter-stamped.js`. The build stamp can't do this job, because
   rebuilding uncommitted work gives the same stamp every time. At launch and on each resume the app

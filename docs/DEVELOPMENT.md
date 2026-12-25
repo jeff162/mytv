@@ -115,7 +115,7 @@ development database.
 ## Bundled Caddy
 
 The packages carry Caddy, and the server runs it to give phones their HTTPS address
-([hosting](hosting.md#local-app-hosting-household-instance)). A checkout runs it only when
+([hosting](hosting.md#the-bundled-caddy)). A checkout runs it only when
 told where it is:
 
 ```bash

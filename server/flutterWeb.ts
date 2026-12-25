@@ -6,9 +6,9 @@
 // Serves the Flutter web build, the installed client on phones,
 // on a second port beside the React app.
 //
-// - Its own port, because the React app's service worker controls every page
-//   of its address. A separate address lets the web build install as its own
-//   app, with its own service worker and storage.
+// - Its own port, because its service worker controls every page of its
+//   address, which would include the React app's on a shared one. Both apps
+//   also need the address's root for their start page and manifest.
 // - The same API on that port, because the build uses the page's own address
 //   as its server and the server sends no cross-origin headers.
 // - Bound to localhost only. A phone that opened it over plain HTTP would

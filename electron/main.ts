@@ -115,7 +115,7 @@ let tray: Tray | null = null;
 let quitting = false;
 let hideNoticeShown = false;
 const TRAVEL_MODE_KEY = "MYTV_TRAVEL_MODE";
-// The address the window links to, which the tray's Open MyTV opens too. Null until the server runs.
+// The address the window links to, which the tray's Open in Browser opens too. Null until the server runs.
 let accessUrl: string | null = null;
 
 function focusMainWindow() {

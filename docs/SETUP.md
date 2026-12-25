@@ -43,7 +43,7 @@ The installed version acts like a standard application and keeps its data in `%A
 
 The installer configures the Windows Firewall for MyTV and for Caddy. Both are allowed on private networks and blocked on public ones. You can verify in **Settings → Network & internet** that your Wi-Fi or Ethernet connection is configured as a **Private network**.
 
-**Closing the window:** MyTV keeps running, so devices can still connect. Its icon in the notification area next to the clock opens the window again (click it) or quits MyTV (right-click, then **Quit MyTV**). Windows may put a new icon in the hidden icons behind **^**; drag it onto the taskbar to keep it in view.
+**Closing the window:** MyTV keeps running, so devices can still connect. Its icon in the notification area next to the clock opens the window again (click it) or quits MyTV (right-click, then **Exit and shutdown**). Windows may put a new icon in the hidden icons behind **^**; drag it onto the taskbar to keep it in view.
 
 **Location of database and settings:** `%APPDATA%\mytv` (for example `C:\Users\<user>\AppData\Roaming\mytv`). The **Data folder** link in MyTV's window opens it.
 
@@ -80,7 +80,7 @@ There is no installation process. The zip holds a `mytv-bin` folder with the pro
 7. Click **Hide Settings** to close the panel and the window now displays a QR code.
 8. Continue with [Set Up Phones and Tablets](#set-up-phones-and-tablets).
 
-**Closing the window:** MyTV keeps running, so devices can still connect. Its icon in the notification area next to the clock opens the window again (click it) or quits MyTV (right-click, then **Quit MyTV**). Windows may put a new icon in the hidden icons behind **^**; drag it onto the taskbar to keep it in view.
+**Closing the window:** MyTV keeps running, so devices can still connect. Its icon in the notification area next to the clock opens the window again (click it) or quits MyTV (right-click, then **Exit and shutdown**). Windows may put a new icon in the hidden icons behind **^**; drag it onto the taskbar to keep it in view.
 
 **Location of database and settings:** the `mytv-data` folder next to `mytv-bin`.
 
