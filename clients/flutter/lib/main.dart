@@ -458,6 +458,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     _announceProfilesKeptOnDevice(data);
     _announceProfilesGivenAway(data);
     _offerServerSwitch(data.session.serverIdentityChange);
+    unawaited(_copyTmdbKeyIfMissing(data));
     unawaited(_refreshHouseholdInbox(data));
     return data;
   }
@@ -1079,6 +1080,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       _announceProfilesKeptOnDevice(data);
       _announceProfilesGivenAway(data);
       _offerServerSwitch(data.session.serverIdentityChange);
+      unawaited(_copyTmdbKeyIfMissing(data));
       if (_activeProfile(data) case final profile?
           when data.householdSourcesAside &&
               !_askedAboutHouseholdCopy.contains(profile.id)) {
@@ -2300,9 +2302,6 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         transientBaseUrl: transientBaseUrl,
         allowServerIdentityChange: allowServerIdentityChange,
       );
-      if (session.canProvideTmdbKey) {
-        await _provisionTmdbKeyIfEmpty(showStoredMessage: true);
-      }
       setState(() {
         if (switchToHome) {
           _selectedTabIndex = 0;
@@ -2391,18 +2390,34 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  Future<TmdbKeyProvisioningResult> _provisionTmdbKeyIfEmpty({
-    bool showStoredMessage = false,
-  }) async {
-    final result = await _tmdbKeyProvisioningService().provisionIfEmpty();
-    if (result == TmdbKeyProvisioningResult.stored) {
-      final key = await _secureSettingsService.readTmdbApiKey();
-      _tmdbApiKeyController.text = key ?? '';
-      if (showStoredMessage) {
-        _showMessage('TMDB API key copied from server.');
-      }
+  bool _copyingTmdbKey = false;
+
+  /// Copies the server's TMDB key when a load reached a server that shares
+  /// one and the device has none. Every load looks, not only connecting to a
+  /// server, because the web build is connected from the start. It waits for
+  /// a profile, so a browser tab used only to install the app takes no key.
+  Future<void> _copyTmdbKeyIfMissing(HomeSnapshot data) async {
+    if (_copyingTmdbKey ||
+        !data.session.canProvideTmdbKey ||
+        data.tmdbApiKey.isNotEmpty ||
+        _needsProfileSetup(data)) {
+      return;
     }
-    return result;
+    _copyingTmdbKey = true;
+    try {
+      final result = await _tmdbKeyProvisioningService().provisionIfEmpty();
+      if (result != TmdbKeyProvisioningResult.stored) return;
+      final key = await _secureSettingsService.readTmdbApiKey();
+      if (!mounted) return;
+      // A key being typed in Local Configuration stays.
+      if (_tmdbApiKeyController.text.trim().isEmpty) {
+        _tmdbApiKeyController.text = key ?? '';
+      }
+      _refreshSnapshot();
+      _showMessage('TMDB API key copied from server.');
+    } finally {
+      _copyingTmdbKey = false;
+    }
   }
 
   Future<void> _fetchTmdbKeyFromServer() async {

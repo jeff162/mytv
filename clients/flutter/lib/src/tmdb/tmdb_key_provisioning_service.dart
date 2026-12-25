@@ -9,6 +9,7 @@ import '../server/server_connection_service.dart';
 enum TmdbKeyProvisioningResult {
   stored,
   alreadyConfigured,
+  removedByUser,
   unavailable,
   failed,
 }
@@ -22,9 +23,14 @@ class TmdbKeyProvisioningService {
   final SecureSettingsService secureSettings;
   final ServerConnectionService serverConnectionService;
 
+  /// Copies the server's key when the device has none, unless its user
+  /// removed it. [fetchAndStore] is the user asking for it.
   Future<TmdbKeyProvisioningResult> provisionIfEmpty() async {
     if (await secureSettings.readTmdbApiKey() != null) {
       return TmdbKeyProvisioningResult.alreadyConfigured;
+    }
+    if (await secureSettings.tmdbApiKeyWasRemoved()) {
+      return TmdbKeyProvisioningResult.removedByUser;
     }
     return fetchAndStore();
   }

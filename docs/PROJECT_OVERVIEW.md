@@ -22,7 +22,7 @@ library of shows across streaming services, see what is available to watch,
 track episode progress, identify new releases, and share recommendations.
 TMDB supplies show metadata, posters, air dates, and provider information.
 
-It has a Node/Express server and three clients:
+It has a Node/Express server and two clients:
 
 - **Phones** (iPhone and Android) install the Flutter app's web build from the
   server and add it to the Home Screen. Adding a web app from the
@@ -30,10 +30,11 @@ It has a Node/Express server and three clients:
   way.
 - **Desktops** use the React web app in a browser, served by the
   server.
-- **Native Flutter builds** are an option where they can be installed
-  (Android, Windows, Linux).
 
-All three follow one set of show rules. The React web app is the reference for
+The Flutter app also compiles as a native app, which is used in development. No
+native build is released.
+
+Both clients follow one set of show rules. The React web app is the reference for
 them: watch progress, what counts as caught up, archiving, sorting and the
 dialogs work the same way in Flutter unless the platform calls for a
 difference, and each difference is listed in
@@ -85,9 +86,9 @@ on a device can join a list another profile uses.
 
 A server advertises itself on the home network with mDNS, under a hostname such
 as `mytv.local`, and with Bonjour, along with a friendly name and a stable
-instance ID. Native Flutter builds list the servers they find and also accept a
-typed address, for networks where discovery does not work. The Flutter web build
-uses the server it was installed from.
+instance ID. The Flutter app on a phone uses the server it was installed from.
+Listing the servers found on the network needs a native build, which can also
+take a typed address.
 
 The instance ID is what identifies a server. An IP address can change and a
 friendly name can be reused, so a device that finds a different server at its
@@ -99,9 +100,10 @@ enrollment step, and the network is the trust boundary.
 ### TMDB configuration
 
 The Flutter app needs a TMDB key on the device so it can search and refresh
-metadata without the server. A server can share its key with newly connected
-devices (`PROVIDE_TMDB_KEY_TO_CLIENTS=true`). A key already on the device is
-never overwritten automatically.
+metadata without the server. When a server shares its key
+(`PROVIDE_TMDB_KEY_TO_CLIENTS=true`), a device with none copies it. A key
+already on the device is never overwritten automatically, and one its user
+removed is not copied again.
 
 ## Architecture
 

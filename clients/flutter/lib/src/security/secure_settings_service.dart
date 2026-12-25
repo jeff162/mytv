@@ -19,6 +19,11 @@ class SecureSettingsService {
   final LocalDatabase _database;
   static const String _tmdbApiKeyStorageKey = 'mytv.tmdb.apiKey';
 
+  /// Set while the device has no key because its user removed it, so the
+  /// server's is not copied again (`TmdbKeyProvisioningService`). Clear
+  /// Device Data empties the settings after the key, and this with them.
+  static const String _tmdbApiKeyRemovedKey = 'tmdb.apiKeyRemoved';
+
   bool get _useSecureStorage {
     if (kIsWeb) {
       return false;
@@ -62,6 +67,7 @@ class SecureSettingsService {
       return;
     }
 
+    await _database.setSetting(key: _tmdbApiKeyRemovedKey, value: '');
     if (!_useSecureStorage) {
       await _database.setSetting(key: 'tmdb.apiKey', value: trimmed);
       return;
@@ -70,7 +76,14 @@ class SecureSettingsService {
     await _storage.write(key: _tmdbApiKeyStorageKey, value: trimmed);
   }
 
+  Future<bool> tmdbApiKeyWasRemoved() async =>
+      await _database.getSetting(_tmdbApiKeyRemovedKey) == '1';
+
   Future<void> clearTmdbApiKey() async {
+    // Saving the device settings with no key set clears it too, which
+    // removes nothing.
+    if (await readTmdbApiKey() == null) return;
+    await _database.setSetting(key: _tmdbApiKeyRemovedKey, value: '1');
     if (!_useSecureStorage) {
       await _database.setSetting(key: 'tmdb.apiKey', value: '');
       return;

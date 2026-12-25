@@ -32,10 +32,10 @@ review time and can land on files they are editing. Check it before acting, not 
 
 ## Start Here
 
-MyTV has three clients that follow one set of show rules: the React web app, which desktops
-use in a browser; the Flutter web build, which phones (iPhone and Android) install from the
-server as a home-screen app; and native Flutter builds, an option where they can be installed. The
-code lives in `src/` (React) and `clients/flutter/`. The server (Node/Express) serves both
+MyTV has two clients that follow one set of show rules: the React web app, which desktops
+use in a browser, and the Flutter app, whose web build phones (iPhone and Android) install from the
+server as a home-screen app. The Flutter code also compiles as a native app, which is used in
+development; no native build is released. The code lives in `src/` (React) and `clients/flutter/`. The server (Node/Express) serves both
 web apps; on Windows and Mac it is packaged as the Electron desktop app, with Caddy providing the HTTPS
 a home-screen app needs. The Flutter app keeps its own local SQLite database, works without a server,
 and syncs a profile with the server when one is connected. The React app is the behavioral

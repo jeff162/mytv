@@ -77,6 +77,36 @@ void main() {
       },
     );
 
+    test(
+      'copies no key again after the user removed it, until one is set',
+      () async {
+        final service = TmdbKeyProvisioningService(
+          secureSettings: secureSettings,
+          serverConnectionService: connectionWith(
+            (_) async => http.Response('{"tmdbApiKey":"server-key"}', 200),
+          ),
+        );
+
+        // Saving the device settings with the key field empty removes nothing.
+        await secureSettings.writeTmdbApiKey('');
+        await service.provisionIfEmpty();
+        expect(await secureSettings.readTmdbApiKey(), 'server-key');
+
+        await secureSettings.clearTmdbApiKey();
+        await service.provisionIfEmpty();
+        expect(await secureSettings.readTmdbApiKey(), isNull);
+
+        // The download button in Local Configuration.
+        await service.fetchAndStore();
+        expect(await secureSettings.readTmdbApiKey(), 'server-key');
+
+        await secureSettings.clearTmdbApiKey();
+        await database.resetAllData();
+        await service.provisionIfEmpty();
+        expect(await secureSettings.readTmdbApiKey(), 'server-key');
+      },
+    );
+
     test('reports unavailable when server provisioning is disabled', () async {
       final service = TmdbKeyProvisioningService(
         secureSettings: secureSettings,
