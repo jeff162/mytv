@@ -1,7 +1,7 @@
 {
   "name": "mytv",
   "private": true,
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "A self-hosted TV show tracker",
   "license": "PolyForm-Noncommercial-1.0.0",
   "author": "Jeffrey Orlin (https://github.com/jeff162)",
