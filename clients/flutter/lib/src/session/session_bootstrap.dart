@@ -914,7 +914,7 @@ class SessionBootstrapService {
     required String profileId,
     required String name,
     required String? initials,
-    required String color,
+    required String? color,
     required bool private,
   }) async {
     final profiles = await _loadLocalProfilesForEditing();

@@ -78,9 +78,8 @@ Backup, and Replace and Delete All My Data for a profile on the server.
 - **Clear Device Data** follows Delete All My Data, because a device can hold profiles on no server and
   nothing else removes them.
 - **Import.** A Full Server Backup is pointed at the web app. There is no other-install warning, since
-  a profile import never changes the server's install id. A Replace on the device leaves the profile's
-  name and picture alone, where the server's restores them. The message afterwards counts what was added
-  and updated.
+  a profile import never changes the server's install id. The message afterwards counts
+  what was added and updated.
 - **Export.** Linux, which has no share sheet, saves to Downloads.
 
 ## Show dialogs

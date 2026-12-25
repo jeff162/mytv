@@ -6,6 +6,7 @@ import 'package:mytv_flutter/src/backup/backup_export.dart';
 import 'package:mytv_flutter/src/backup/backup_import.dart';
 import 'package:mytv_flutter/src/local/local_database.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
+import 'package:mytv_flutter/src/session/session_bootstrap.dart';
 import 'package:mytv_flutter/src/session/session_models.dart';
 import 'package:mytv_flutter/src/recommendations/recommender_rows.dart';
 import 'package:mytv_flutter/src/recommendations/share_bundle.dart';
@@ -313,6 +314,69 @@ void main() {
       }
     },
   );
+
+  test('a device Replace restores the name and picture from a backup of the '
+      'same profile only', () async {
+    final sessions = SessionBootstrapService(database: database);
+    Future<(String, String?, String?, bool, bool)> restore(
+      Map<String, Object?> from, {
+      String type = 'mytv-backup-all',
+    }) async {
+      final id = (await sessions.createLocalProfile(name: 'Now')).id;
+      await sessions.updateLocalProfile(
+        profileId: id,
+        name: 'Now',
+        initials: 'NW',
+        color: '2e7d32',
+        private: true,
+      );
+      await restoreBackupProfile(
+        sessions: sessions,
+        profileId: id,
+        backup: {
+          'type': type,
+          'profile': {'id': id, 'searchForMatches': 0, ...from},
+        },
+      );
+      final saved = (await SessionBootstrapService.storedProfile(
+        database,
+        id,
+      ))!;
+      return (
+        saved.name,
+        saved.initials,
+        saved.color,
+        saved.searchForMatches,
+        saved.private,
+      );
+    }
+
+    final then = {'name': 'Then', 'initials': 'TH', 'color': 'ad1457'};
+    expect(await restore(then), ('Then', 'TH', 'ad1457', false, true));
+    // Another profile's backup brings its setting, not who it is.
+    expect(await restore({...then, 'id': 'another'}), (
+      'Now',
+      'NW',
+      '2e7d32',
+      false,
+      true,
+    ));
+    // Initials left out come from the name; a color left out stays.
+    expect(await restore({'name': 'Then'}), (
+      'Then',
+      null,
+      '2e7d32',
+      false,
+      true,
+    ));
+    expect(await restore(then, type: 'mytv-backup-shows'), (
+      'Now',
+      'NW',
+      '2e7d32',
+      true,
+      true,
+    ));
+  });
 
   test('Delete All My Data on the device empties only this profile', () async {
     final profileId = await seedTarget();

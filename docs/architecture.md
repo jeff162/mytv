@@ -952,8 +952,8 @@ replaces the profile's shows. A complete one also replaces its recommendations, 
 Matches and each source list it restores, which can be the household list other profiles share. Devices
 learn of it through sync generations (_Restores and wipes reach devices_ in [sync.md](sync.md)).
 
-When the server replaces a profile from its own backup, it also restores the profile's name and picture. A
-Replace on the device leaves them alone.
+A Replace also restores the profile's name and picture, but only from a backup of that same profile, so
+another profile's backup does not rename it.
 
 **Import as Recommendations** (`recommendations`) touches only recommendations. Each backup show with a
 TMDB title that is not in the library becomes a recommendation from the name the user gives. When that

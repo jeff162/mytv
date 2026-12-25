@@ -10,6 +10,7 @@ import '../local/local_database.dart';
 import '../local/local_models.dart';
 import '../recommendations/recommender_rows.dart';
 import '../recommendations/share_bundle.dart';
+import '../session/profile_avatar.dart';
 import '../session/session_bootstrap.dart';
 import '../shows/episode_marks.dart';
 import '../shows/show_payload_helper.dart';
@@ -417,9 +418,8 @@ Future<RecommendationImportResult> importBackupAsRecommendations({
 /// Replace rules (the `replace` branch of `POST /api/import`), held to the
 /// same result by `expectedReplace` in `test/fixtures/backup-merge.json`:
 /// a shows-only backup replaces the shows, a complete one also the
-/// sources, recommendations and friends. Received records and the
-/// profile's name and picture are left alone. The caller sets Search for
-/// Matches from [backupSearchForMatches], as the server's Replace does.
+/// sources, recommendations and friends. Received records are left alone.
+/// The caller restores the profile itself with [restoreBackupProfile].
 ///
 /// The profile has never synced, or has stopped, so nothing needs
 /// deleting elsewhere: the removed rows' queued changes are dropped, and
@@ -448,6 +448,46 @@ Future<BackupMergeResult> replaceProfileOnDevice({
     now: now,
   );
 });
+
+/// The part of a device-only profile's Replace that restores the profile
+/// itself, as the server's does: Search for Matches from any complete
+/// backup, and the name and picture from a backup of this same profile, so
+/// another profile's backup does not rename this one. A picture field that
+/// breaks the rules (an edited file) is dropped rather than refusing the
+/// restore, and a backup with no color keeps the profile's.
+Future<void> restoreBackupProfile({
+  required SessionBootstrapService sessions,
+  required String profileId,
+  required Map<String, Object?> backup,
+}) async {
+  if (backup['type'] == DeviceBackupKind.showsOnly.type) return;
+  final searchForMatches = backupSearchForMatches(backup);
+  if (searchForMatches != null) {
+    await sessions.saveLocalSearchForMatches(profileId, searchForMatches);
+  }
+
+  final restored = backup['profile'];
+  if (restored is! Map || restored['id'] != profileId) return;
+  final current = await SessionBootstrapService.storedProfile(
+    sessions.database,
+    profileId,
+  );
+  final name = restored['name'];
+  if (current == null || name is! String || name.trim().isEmpty) return;
+  final initials = restored['initials'];
+  final color = restored['color'];
+  await sessions.updateLocalProfile(
+    profileId: profileId,
+    name: name,
+    initials: initials is String && profileInitialsFit(initials)
+        ? normalizeProfileInitials(initials)
+        : null,
+    color:
+        (color is String ? normalizeProfileColor(color) : null) ??
+        current.color,
+    private: current.private,
+  );
+}
 
 /// Delete All My Data for a device-only profile, as the server's
 /// `DELETE /api/data`: the profile's shows, sources, recommendations and

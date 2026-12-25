@@ -4382,26 +4382,24 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     return true;
   }
 
-  /// A device-only profile's Replace, taking Search for Matches from the
-  /// backup as the server's Replace does.
+  /// A device-only profile's Replace: its data, then the profile itself, in
+  /// one transaction so a failure leaves both as they were.
   Future<BackupMergeResult> _replaceProfileOnDevice(
     String profileId,
     Map<String, Object?> backup,
-  ) async {
+  ) => LocalDatabase.instance.transaction(() async {
     final result = await replaceProfileOnDevice(
       database: LocalDatabase.instance,
       profileId: profileId,
       backup: backup,
     );
-    final searchForMatches = backupSearchForMatches(backup);
-    if (searchForMatches != null && backup['type'] != 'mytv-backup-shows') {
-      await _bootstrapService!.saveLocalSearchForMatches(
-        profileId,
-        searchForMatches,
-      );
-    }
+    await restoreBackupProfile(
+      sessions: _bootstrapService!,
+      profileId: profileId,
+      backup: backup,
+    );
     return result;
-  }
+  });
 
   /// Saves the active profile's Search for Matches: synced like its name
   /// for a profile on the server, kept here for one on this device alone.
