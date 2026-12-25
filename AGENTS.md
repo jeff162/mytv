@@ -55,6 +55,7 @@ For orientation, read `docs/PROJECT_OVERVIEW.md` and follow its "Suggested Readi
 | Working on or answering questions about sync | `docs/sync.md`, and `docs/sync-scenarios.md` for end-to-end behavior |
 | Working on or answering questions about hosting: HTTPS and Caddy, device setup, the desktop app, the Linux packages | `docs/hosting.md` |
 | Working on or answering questions about persistence or shared systems | `docs/architecture.md` |
+| Adding or changing a table, or working out what one holds | `docs/data-model.md`, and `docs/architecture.md` → *Schema evolution* |
 | Changing Watch Now, Library, Recs, show dialogs or show-state rules (either client) | `docs/shows.md` and the matching web implementation, then `docs/client-differences.md` |
 | Building or changing UI | `docs/ui-patterns.md` |
 | Running, testing or verifying anything | `docs/DEVELOPMENT.md` |

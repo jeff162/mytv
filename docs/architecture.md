@@ -1,8 +1,9 @@
 # Architecture
 
 This document holds MyTV's detailed rules and the reasons for them. For an orientation, see
-[PROJECT_OVERVIEW.md](PROJECT_OVERVIEW.md); for the rules for shows, see [shows.md](shows.md); for
-sync, see [sync.md](sync.md); for running and packaging the server, see [hosting.md](hosting.md); for UI
+[PROJECT_OVERVIEW.md](PROJECT_OVERVIEW.md); for what the database holds, see
+[data-model.md](data-model.md); for the rules for shows, see [shows.md](shows.md); for sync, see
+[sync.md](sync.md); for running and packaging the server, see [hosting.md](hosting.md); for UI
 interaction patterns, see [ui-patterns.md](ui-patterns.md).
 
 ## High-level shape
@@ -79,46 +80,8 @@ profile would write rows under an id no profile list shows.
 
 ### Database Schema
 
-Core entities:
-
-- **Profiles**: Represents an end user. Includes `name`, and its picture as `initials` and `color`, which
-  each client draws itself (`src/lib/profileAvatar.ts` and Flutter's `profile_avatar.dart`, held together
-  by `test/fixtures/profile-avatar.json`). Null `initials` means the name's own, so a rename updates them.
-- **Titles**: What TMDB says about a show or movie, one row per media type and TMDB id, shared by every
-  profile that has it, on the server and on each Flutter device: its name, poster, air dates, season and
-  episode totals, and stored details (`tmdbData`). See _TMDB data is stored, not looked up_ below.
-- **Shows**: The primary object, one row per profile and title. Contains the TMDB id, user watch state
-  (`currentSeason`, `currentEpisode`, `status`), rating, and comments. The title's stored details carry
-  the show's current watch providers for `TMDB_WATCH_REGION` and its original networks. A show's `service`
-  is the user's choice: when a show is added, both clients suggest it by matching those providers and
-  networks against the profile's sources (`suggestServices` in `src/lib/sourceGraph.ts`, Flutter's
-  `SourceHelper`). It is filled in only when exactly one source matches. With several, the user chooses;
-  with none, TMDB's top provider is shown as a hint and not filled in, because it may be a service the
-  user does not have. A TMDB refresh never changes a show's service.
-- **Sources**: Represents the streaming services (e.g., Netflix, Hulu) the user has access to. Sources can
-  point at one another in two ways: `aliasForSourceId` for true synonyms like `HBO Max` and `Max`, and
-  `providedBySourceId` for channels that ride on top of a base provider like DirecTV, Fubo, or YouTube TV.
-  Availability flows through that chain, so suspending a base provider also suspends the channels mapped
-  to it, while deleting the base provider clears the relationship and leaves the child source standing on
-  its own again. Sources can be scoped per-profile or shared across the household — see _Source scoping
-  (per-profile vs household)_ below.
-- **Recommendations**: Hand-curated or received recommendations for new shows, storing title, notes and
-  the TMDB id. Its poster and stored details (`tmdbData`) are its title's, like a show's; its card shows
-  them as year, seasons, rating and where the profile can watch it. A recommendation's `service` is where
-  the recommender watches it, which says nothing about where this profile can, so neither the card nor
-  Accept reads it as the profile's service; see
-  [Where a recommendation can be watched](shows.md#where-a-recommendation-can-be-watched).
-- **Recommenders**: Who recommended a show or a recommendation, one row per parent and person, linked to a
-  friend when the person is one. See _Recommenders_ below.
-- **Contacts**: Stores links to other user profiles to enable sharing or recommending. Profile-scoped:
-  each profile keeps its own friends list, each friend a name and, when they use MyTV, their profile id.
-  No profile is its own friend: the contact routes refuse that link, and sync and restores keep such a
-  friend by name alone (`server/friendLink.ts`). Bob's friends aren't visible from Alice's profile, even
-  on the same server.
-- **Instance**: A server-wide singleton row carrying a per-database GUID. Populated lazily by
-  `server/instance.ts:getInstanceId()` on first read. Embedded in every backup payload so the import flow
-  can warn when a backup looks like it came from a different MyTV install — see _Cross-system backup
-  warnings_ below.
+What each table holds, what identifies its rows and what happens to them on a delete is in
+[data-model.md](data-model.md), for the server's database and each device's.
 
 ### Schema evolution
 

@@ -29,7 +29,7 @@ Before your first commit, create `notes/personal-data-terms.txt` with your own n
 
 - **TypeScript everywhere**, including server code (executed via `tsx`). No JavaScript except in `.cjs` config files.
 - **`npm run lint`** runs `tsc --noEmit` — the typecheck *is* the lint. PRs must pass it.
-- **Tests**: `npm test` runs the server tests (Node's built-in runner); the Flutter client has its own suite. Known coverage gaps are listed in [docs/backlog/misc.md](./docs/backlog/misc.md#server-test-coverage-gaps), and PRs that fill one are welcome.
+- **Tests**: `npm test` runs the server tests (Node's built-in runner); the Flutter client has its own suite.
 - **Database schema changes** must go through the migration ladder in [database-migrations.ts](./database-migrations.ts). See [docs/architecture.md](./docs/architecture.md) ("Schema evolution") for the conventions — particularly the rule that migrations evolve a v_(N-1) DB and don't construct tables from empty (that's `buildBaseSchema`'s job).
 - **Comments**: explain *why*, not *what*. Identifiers should already convey what; comments should capture intent, constraints, and non-obvious tradeoffs that would otherwise be lost.
 

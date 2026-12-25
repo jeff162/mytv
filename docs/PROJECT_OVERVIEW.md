@@ -4,6 +4,7 @@ This document is an orientation to the MyTV project: what it is for, how its
 parts fit together, how sync works, and where to start in the code.
 
 - [architecture.md](architecture.md) contains implementation rules
+- [data-model.md](data-model.md) describes what the databases hold
 - [shows.md](shows.md) contains the rules for shows, movies and recommendations
 - [sync.md](sync.md) contains the sync rules
 - [hosting.md](hosting.md) covers running and packaging the server
@@ -184,14 +185,14 @@ syncing meanwhile.
 | --- | --- |
 | Web product behavior | `src/components/WatchNow.tsx`, `src/components/ShowList.tsx`, `src/components/UpdateProgressModal.tsx`, `src/components/ArchiveModal.tsx`, `src/components/ServicePicker.tsx`, `src/lib/utils.ts`, `src/lib/LibraryContext.tsx`; Recs: `src/components/RecList.tsx`, `src/components/ContactSheet.tsx`, `src/lib/RecsContext.tsx`; Sources: `src/components/SourceManager.tsx`, `src/lib/sourceGraph.ts` |
 | Server and API | `server.ts` (entry), `server/main.ts`, `server/routes/`, `server/services/syncApplier.ts`, `server/mdns.ts` |
-| Server schema | `database-migrations.ts` |
+| Server schema | `database-migrations.ts`, described in `docs/data-model.md` |
 | Flutter app shell | `clients/flutter/lib/main.dart` |
 | Flutter Home/Library | `clients/flutter/lib/src/home/`, `clients/flutter/lib/src/shows/` (`show_dialogs.dart`, `show_payload_helper.dart`, `show_mutation_service.dart`) |
 | Flutter Recs and Sources | `clients/flutter/lib/src/home/recs_tab_content.dart`, `clients/flutter/lib/src/recommendations/`, `clients/flutter/lib/src/sources/` |
 | Flutter local storage | `clients/flutter/lib/src/local/local_database.dart` |
 | Flutter session/discovery | `clients/flutter/lib/src/session/`, `clients/flutter/lib/src/discovery/`, `clients/flutter/lib/src/device/` |
 | Flutter sync | `clients/flutter/lib/src/sync/` |
-| Detailed architecture | `docs/architecture.md`, `docs/shows.md`, `docs/sync.md`, `docs/hosting.md` |
+| Detailed architecture | `docs/architecture.md`, `docs/data-model.md`, `docs/shows.md`, `docs/sync.md`, `docs/hosting.md` |
 | Deliberate client differences | `docs/client-differences.md` |
 | Deferred and future work | `docs/backlog/` |
 
