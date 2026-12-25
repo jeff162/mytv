@@ -12,8 +12,6 @@ Ready to build:
 
 1. **Split `lib/main.dart`** ([local-first-sync.md](local-first-sync.md)). No visible change, so it fits
    wherever it is convenient.
-2. **Tighten the rest of `shows.md`** ([architecture-review.md](architecture-review.md)). One section,
-   Episode marks, is left, best done when working in its area.
 
 Waiting on a decision: [sharing-design.md](sharing-design.md), [profiles.md](profiles.md)
 (removing a profile from the server), [tvmaze.md](tvmaze.md) and
@@ -37,7 +35,6 @@ Each of these has its own file because it carries a plan, a design or open quest
 | [flutter-web.md](flutter-web.md) | The Flutter app's web build, the installed client on phones: the smaller gap left (first open of each screen). |
 | [laptop-provisioning.md](laptop-provisioning.md) | A household with no always-on server sets up its devices from a laptop running the desktop package, which bundles Caddy for HTTPS. Open questions: what replacing the laptop means, and a device's first save. |
 | [web-freshness.md](web-freshness.md) | Keep an open web page current with edits from other devices: conditional list loads (ETag), and fetch a show when its dialog opens. |
-| [architecture-review.md](architecture-review.md) | Make `architecture.md` easier to find things in. Sync, hosting and the rules for shows have their own files. One long section of `shows.md`, Episode marks, is left to tighten. |
 
 ## Smaller items
 
