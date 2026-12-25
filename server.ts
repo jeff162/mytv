@@ -19,9 +19,6 @@
 // lives under `server/routes/` (one Express.Router per resource) with shared
 // business logic in `server/services/`.
 
-// These two first, in this order: `.env` is loaded before any module reads
-// a setting, and a print-and-exit option runs before anything opens the
-// database.
 // In this order, before anything else: `.env` is loaded before any module
 // reads a setting, and a print-and-exit option runs before anything opens the
 // database.

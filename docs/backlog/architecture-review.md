@@ -35,6 +35,8 @@ Fix outdated statements and remove history, without moving anything.
 - Move _Local-First Sync Model_ (about 8,100 words) to `docs/sync.md`.
 - Move _Local App Hosting_, _Desktop App_ and _Headless Linux server packages_ (about 6,600 words
   together) to `docs/hosting.md`.
+- Keep the `LibraryContext` and `RecsContext` text in `architecture.md`, under a heading for the web app. It
+  sits at the end of _Desktop App_ but is not about it.
 - Leave a short summary and a link for each in `architecture.md`.
 - Update what points at the moved sections: links and anchors in the other docs, code comments that name
   a section of `docs/architecture.md`, cross-references in italics within the file (_Who a profile belongs

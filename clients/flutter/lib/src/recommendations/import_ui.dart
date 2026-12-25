@@ -11,8 +11,8 @@ import '../generated/shared_messages.dart';
 import '../theme/mytv_theme.dart';
 import 'share_bundle.dart';
 
-/// What a backup pasted into an import box is told. Flutter cannot restore
-/// backups yet, so it points at the web app.
+/// What a backup pasted into an import box is told, since backups restore
+/// only from Manage Data.
 const backupImportMessage =
     'This is a backup file. Restore it from Settings > Manage Data.';
 
