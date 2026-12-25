@@ -93,6 +93,9 @@
         "zip"
       ]
     },
+    "dmg": {
+      "artifactName": "${productName}-${version}-Mac-${arch}.${ext}"
+    },
     "win": {
       "target": [
         "nsis"
@@ -115,6 +118,9 @@
       ],
       "category": "Video",
       "maintainer": "Jeffrey Orlin <jeff162@duck.com>"
+    },
+    "appImage": {
+      "artifactName": "${productName}-${version}-Linux-x64.${ext}"
     },
     "asarUnpack": [
       "**/node_modules/better-sqlite3/**/*"

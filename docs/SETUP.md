@@ -149,13 +149,13 @@ The desktop app needs a desktop (virtual or physical) for its display. To run My
 
 The AppImage is a portable version and keeps everything in a `mytv-data` folder next to it. Like the `.deb`, it needs a desktop.
 
-1. Download `MyTV-<version>.AppImage` from the [Releases](https://github.com/jeff162/mytv/releases/latest) page and place it in a dedicated folder.
+1. Download `MyTV-<version>-Linux-x64.AppImage` from the [Releases](https://github.com/jeff162/mytv/releases/latest) page and place it in a dedicated folder.
 
-2. Ensure it is executable: `chmod +x MyTV-<version>.AppImage`.
+2. Ensure it is executable: `chmod +x MyTV-<version>-Linux-x64.AppImage`.
 
-3. Run it: `./MyTV-<version>.AppImage`. A `mytv-data` folder is created to hold the database and cache.
+3. Run it: `./MyTV-<version>-Linux-x64.AppImage`. A `mytv-data` folder is created to hold the database and cache.
    - If it stops with a sandbox error, add the `--no-sandbox` option:
-     - `./MyTV-<version>.AppImage --no-sandbox`.
+     - `./MyTV-<version>-Linux-x64.AppImage --no-sandbox`.
    - If you see a "FUSE" error, install `libfuse2`:
      - `sudo apt update && sudo apt install libfuse2`.
 
