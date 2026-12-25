@@ -4,6 +4,11 @@ Notable changes in each MyTV release, newest first. Changes waiting for the next
 
 ## Unreleased
 
+## 0.6.1 - 2026-12-25
+
+- Fixed MyTV sometimes refusing to start because another program was using a port it needed, or because it mistook itself for another running copy.
+- The macOS and Linux AppImage downloads now have the platform in their names: `MyTV-<version>-Mac-arm64.dmg` and `MyTV-<version>-Linux-x64.AppImage`.
+
 ## 0.6.0 - 2026-12-24
 
 The first release of MyTV, a personal show tracker: follow the shows you are watching, get notified when new episodes and seasons arrive, and share recommendations with friends.
