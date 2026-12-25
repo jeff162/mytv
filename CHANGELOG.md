@@ -4,7 +4,7 @@ Notable changes in each MyTV release, newest first. Changes waiting for the next
 
 ## Unreleased
 
-## 0.6.0
+## 0.6.0 - 2026-12-24
 
 The first release of MyTV, a personal show tracker: follow the shows you are watching, get notified when new episodes and seasons arrive, and share recommendations with friends.
 
