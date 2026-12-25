@@ -1248,7 +1248,7 @@ async function startApp() {
       const travelMode = isTravelMode();
       accessUrl = travelMode ? `http://localhost:${PORT}` : `http://${getMdnsHost()}:${PORT}`;
       sendWindowState({
-        heading: "MyTV running",
+        heading: `MyTV v${__APP_VERSION__}`,
         dataFolder: userDataPath,
         detailLabel: travelMode ? "This computer only (travel mode):" : "Accessible from:",
         detailUrl: accessUrl,
