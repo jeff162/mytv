@@ -1,0 +1,13 @@
+version: 2
+
+updates:
+  # Actions from outside GitHub are pinned to a commit, because a tag can be moved to different code.
+  # A pin never moves by itself, so this opens a pull request when there is a newer release. Keep the
+  # version in the comment after each pin: Dependabot updates it along with the commit.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]

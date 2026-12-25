@@ -36,7 +36,7 @@ jobs:
           node-version: 24
 
       - name: Setup Flutter
-        uses: subosito/flutter-action@v2
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: stable
           cache: true
@@ -67,7 +67,7 @@ jobs:
       # action publishes a draft once its files are attached unless it is told otherwise.
       - name: Create Draft Release
         if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           draft: true
           body_path: release-notes.md
@@ -114,7 +114,7 @@ jobs:
 
       - name: Attach Server Packages to Release
         if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           draft: true
           files: |
@@ -180,7 +180,7 @@ jobs:
       - name: Attach Packages to Release
         # Only run this step if the workflow was triggered by a tag
         if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           draft: true
           files: |
