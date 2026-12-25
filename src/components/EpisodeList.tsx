@@ -50,11 +50,17 @@ export default function EpisodeList({
   const isSpecials = season === 0;
   const last = progress.currentSeason === season ? progress.currentEpisode : null;
 
-  // Starts with the last episode in view, or Up Next where the position is
-  // not in this season (the specials, a newly aired season), and stays put
-  // from then on.
+  // Starts with the last episode in view, and stays put from then on. Starts
+  // at Up Next instead where the position is not in this season (the
+  // specials, a newly aired season), or is past it: an episode set back to
+  // Not watched, unless a choice made since has watched or skipped it.
   const placed = useRef(false);
-  const start = last ?? upNext;
+  const upNextIsEarlier =
+    last !== null &&
+    upNext !== null &&
+    upNext < last &&
+    shownEpisodeState(progress, season, upNext) === "unwatched";
+  const start = upNextIsEarlier ? upNext : (last ?? upNext);
   useEffect(() => {
     const list = listRef.current;
     if (placed.current || !list || episodes.length === 0) return;

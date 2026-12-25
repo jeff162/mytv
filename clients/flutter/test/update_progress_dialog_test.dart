@@ -504,6 +504,43 @@ void main() {
     await opensAt({'currentSeason': 1, 'currentEpisode': 4}, 'Season 2 (2020)');
   });
 
+  testWidgets('an episode set back to Not watched is in view when it is Up '
+      'Next, until a choice watches it', (tester) async {
+    await _open(
+      tester,
+      _show(
+        status: 'watching',
+        payload: {
+          'currentSeason': 1,
+          'currentEpisode': 30,
+          'marks': [
+            {
+              'seasonNumber': 1,
+              'episodeNumber': 2,
+              'state': 'unwatched',
+              'updatedAt': 1,
+            },
+          ],
+          'tmdbData': {
+            'seasons': [_season(1, count: 30), _season(2, count: 0)],
+          },
+        },
+      ),
+    );
+    expect(find.text('Episode title 2'), findsOneWidget);
+    expect(find.text('Episode title 30'), findsNothing);
+
+    // The list is placed again when its season is listed again.
+    await _more(tester, 2, 'Just this one');
+    for (final season in ['Season 2 (2020)', 'Season 1 (2020)']) {
+      await _tap(tester, find.byType(DropdownButton<int>));
+      await tester.tap(find.text(season).last);
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('Episode title 30'), findsOneWidget);
+    expect(find.text('Episode title 2'), findsNothing);
+  });
+
   testWidgets('I\'m Caught Up sets the specials aside, and watching one goes '
       'on through them', (tester) async {
     LocalShow show() => _show(

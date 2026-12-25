@@ -34,11 +34,12 @@ import { FindShowOnTmdb } from "./FindOnTmdbModal";
 //   request with one undo; closing discards it.
 // - Save sends only what changed, so changing the service, or looking at
 //   another season, is not watching something.
-// - The season only says which episodes are listed. It opens at Up Next,
-//   which the list starts with in view (getProgressOpening): a special, a
-//   newly aired season or an episode set back to Not watched; with nothing up
-//   next, at the position. A show with no seasons known has no episode list,
-//   so its position is typed.
+// - The season only says which episodes are listed. It opens at Up Next's
+//   (getProgressOpening), which may be the specials, a newly aired season or
+//   that of an episode set back to Not watched; with nothing up next, at the
+//   position's. The list starts with the last episode watched in view, or Up
+//   Next when that is earlier or in another season (EpisodeList). A show with
+//   no seasons known has no episode list, so its position is typed.
 //   Find on TMDB, offered for a show with no TMDB id, takes this dialog's
 //   place and discards what was chosen here, as closing does.
 // - The seasons and episodes are the stored ones. A season stored as only a
@@ -97,8 +98,8 @@ export default function UpdateProgressModal({
     [data],
   );
 
-  // Opens at Up Next, in view (getProgressOpening), or at the specials from
-  // a card's line naming them.
+  // Opens at Up Next's season (getProgressOpening), or at the specials from a
+  // card's line naming them.
   const opening = useMemo(() => getProgressOpening(show), [show]);
   const [season, setSeason] = useState(() => {
     const listed = (n: number) => seasons.some((s) => s.seasonNumber === n);

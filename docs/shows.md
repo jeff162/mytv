@@ -398,7 +398,8 @@ in `episodeMarks.ts`).
   Skip and Not watched leave the status alone. A Watch Later made elsewhere without seeing the mark, and later
   than it, still wins the status, because marks leave `progressVersion` alone.
 - **It opens at Up Next's season**, whether that is the specials, a newly aired season or an episode set back
-  to Not watched; with nothing up next, at the position's. The card's specials line opens it at Specials.
+  to Not watched; with nothing up next, at the position's. The list starts with the last episode watched in
+  view, or Up Next when that is earlier or in another season. The card's specials line opens it at Specials.
 - **Save sends only what changed**, so a change of service is not a watch, and opening at a newly aired season
   is only a view.
 - **Skip is only here**, not on cards, so a skipped episode shows as Skipped only where it can be undone.

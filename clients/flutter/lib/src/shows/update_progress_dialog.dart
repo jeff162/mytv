@@ -45,11 +45,12 @@ class UpdateProgressRequest {
 ///   another season, is not watching something. The status follows as the
 ///   web's: watching something, or I'm Caught Up, decides it
 ///   ([ShowStatus.afterProgress]).
-/// - The season only says which episodes are listed. It opens at Up Next,
-///   which the list starts with in view: a special, a newly aired season or
-///   an episode set back to Not watched; with nothing up next, at the
-///   position. A show with no seasons known has no episode list, so its
-///   position is typed.
+/// - The season only says which episodes are listed. It opens at Up Next's,
+///   which may be the specials, a newly aired season or that of an episode
+///   set back to Not watched; with nothing up next, at the position's. The
+///   list starts with the last episode watched in view, or Up Next when that
+///   is earlier or in another season ([_EpisodeListState._controllerFor]). A
+///   show with no seasons known has no episode list, so its position is typed.
 /// - Seasons come from the show's stored TMDB data, which title
 ///   refreshes keep current, so the dialog works offline.
 ///   A season stored with only a count loads its episodes from TMDB, as the
@@ -161,12 +162,12 @@ class _UpdateProgressDialogState extends State<_UpdateProgressDialog> {
     super.dispose();
   }
 
-  /// Up Next, which the list opens at and starts with in view
+  /// Up Next, whose season the dialog opens at, or the position
   /// ([ShowPayloadHelper.progressOpening]).
   late final ({int season, int? episode}) _opening =
       ShowPayloadHelper.progressOpening(_payload);
 
-  /// Opens at Up Next, or at the specials from a card's line naming them.
+  /// Opens at Up Next's season, or at the specials from a card's line naming them.
   int _openingSeason() {
     final seasons = seasonOptions(_tmdbData);
     if (widget.atSpecials && containsSeason(seasons, 0)) return 0;
@@ -648,13 +649,21 @@ class _EpisodeListState extends State<_EpisodeList> {
     super.dispose();
   }
 
-  /// Starts with the last episode in view, or Up Next where the position is
-  /// not in this season, and stays put from then on.
+  /// Starts with the last episode in view, and stays put from then on. Starts
+  /// at Up Next instead where the position is not in this season (the
+  /// specials, a newly aired season), or is past it: an episode set back to
+  /// Not watched, unless a choice made since has watched or skipped it.
   ScrollController _controllerFor(double height) {
     return _scroll ??= () {
-      // Up Next where the position is not in this season (the specials, a
-      // newly aired season).
-      final start = _last ?? widget.upNext;
+      final last = _last;
+      final upNext = widget.upNext;
+      final upNextIsEarlier =
+          last != null &&
+          upNext != null &&
+          upNext < last &&
+          shownEpisodeState(widget.progress, widget.season, upNext) ==
+              EpisodeMarkState.unwatched;
+      final start = upNextIsEarlier ? upNext : last ?? upNext;
       final index = widget.episodes.indexWhere(
         (episode) => episode.number == start,
       );
