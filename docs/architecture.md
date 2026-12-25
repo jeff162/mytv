@@ -499,6 +499,8 @@ and the server can't be reached.
 - **Reads** answer from the last saved response for that path. Copies are kept per profile, because most
   lists differ by profile and a shared copy would show one profile's shows to another. A read that times out
   while the server still answers others, with nothing saved, fails rather than showing an empty list.
+  The profile list answers from its copy after any failure, because without it the page would leave the
+  active profile.
 - **Writes** are queued. While anything is queued, a new write goes behind it rather than to the server, so
   an older edit can never land after a newer one.
 - **Unreachable or only slow.** A failed connection, or two slow checks in a row, marks the server
@@ -521,7 +523,9 @@ can't be read are set aside rather than lost (`src/lib/offlineQueue.ts`).
   - A success removes the request.
   - No answer, a proxy's error page, or a failure that may pass, such as a full disk
     (`isTransientDatabaseError` in `server/db.ts`), leaves it queued. So does a protocol refusal that
-    updating either side would fix.
+    updating either side would fix. When a server that answers goes on failing the first request, the
+    offline bar says it can't save changes (`noteReplayStuck` in `src/lib/api.ts`), because everything
+    behind that request waits too.
   - Any other refusal drops it, since it would only fail again and hold up the requests behind it. The user
     is told how many changes were not saved, and why (`ReplayRefusal`).
 - **Sent twice is harmless.** A request that timed out may have been applied, and two tabs can both send one.

@@ -119,6 +119,31 @@ test("a write route whose log entry fails changes nothing", async () => {
   }
 });
 
+test("a share code import the database fails is not blamed on the code", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const { buildShareCode } = await import("../services/share");
+  await sent("POST", "/api/contacts", {
+    id: "contact-share",
+    name: "Sid",
+    friendProfileId: "friend-share",
+  });
+  const payload = buildShareCode("friend-share", {
+    senderName: "Sid",
+    shows: [{ title: "Fjord", service: null, mediaType: "tv", tmdbId: null, posterUrl: null }],
+    timestamp: 1,
+  });
+  db.exec(
+    "CREATE TEMP TRIGGER refuse_import BEFORE INSERT ON recommendations BEGIN SELECT RAISE(ABORT, 'insert refused'); END;",
+  );
+  try {
+    const response = await send("POST", "/api/share/import", { payload });
+    assert.equal(response.status, 500);
+    assert.doesNotMatch(await response.text(), /bundle|insert refused/);
+  } finally {
+    db.exec("DROP TRIGGER refuse_import");
+  }
+});
+
 // Only a failure that may pass keeps a change to send again: one that would
 // fail every time would hold up everything queued behind it for good.
 test("only a failure of the database's own is one to send again", async () => {

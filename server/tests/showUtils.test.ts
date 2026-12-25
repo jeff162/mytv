@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import {
@@ -9,6 +10,7 @@ import {
   getWatchedProgressUpdate,
   hasAiredByDate,
   hasNewContent,
+  parseTmdbData,
   firstRegularSeason,
   sortSeasonsByAirDate,
   storedSeasonEpisodes,
@@ -202,4 +204,15 @@ test('a season named "Season N" with a subtitle is a regular season, not an extr
     [13, 0, 1, 12],
   );
   assert.equal(firstRegularSeason(seasons), 1);
+});
+
+test("TMDB details read the same stored as text or already parsed, and junk is none", () => {
+  const details = JSON.parse(
+    readFileSync(new URL("../../test/fixtures/tmdb-movie-details.json", import.meta.url), "utf8"),
+  );
+  assert.deepEqual(parseTmdbData(JSON.stringify(details)), details);
+  assert.equal(parseTmdbData(details), details);
+  for (const none of [null, undefined, "", "null", '{"id": 1', "<html>"]) {
+    assert.equal(parseTmdbData(none), null, String(none));
+  }
 });

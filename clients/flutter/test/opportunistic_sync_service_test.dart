@@ -167,6 +167,26 @@ void main() {
       },
     );
 
+    test(
+      'a failure handed back is reported once, or whenever the user asked',
+      () {
+        final reported = <Object>[];
+        final service = OpportunisticSyncService(
+          onBackgroundFailure: reported.add,
+          synchronize: () async {},
+        );
+        final failure = StateError('server failed');
+        service.reportFailure(failure);
+        service.reportFailure(failure);
+        expect(reported, hasLength(1));
+        service.reportFailure(failure, userAsked: true);
+        expect(reported, hasLength(2));
+        service.reportFailure(failure);
+        expect(reported, hasLength(2));
+        service.dispose();
+      },
+    );
+
     test('offline failures hold requests for the retry gap', () async {
       var runs = 0;
       final service = OpportunisticSyncService(

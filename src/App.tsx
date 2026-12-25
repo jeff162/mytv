@@ -29,6 +29,7 @@ import { api, ServerSlowError, type ReplayRefusal, type ReplayRefusals } from ".
 import { SHARED_MESSAGES } from "./lib/sharedMessages";
 import type { HttpsInfo, ServerCertificate } from "./lib/types";
 import {
+  AlertCircle,
   Tv,
   Settings as SettingsIcon,
   Sparkles,
@@ -63,11 +64,13 @@ const subscribeToOnline = (callback: () => void) => {
   window.addEventListener("offline", enhancedCallback);
   window.addEventListener("server-reachable-status", callback);
   window.addEventListener("protocol-refusal", callback);
+  window.addEventListener("saves-waiting", callback);
   return () => {
     window.removeEventListener("online", enhancedCallback);
     window.removeEventListener("offline", enhancedCallback);
     window.removeEventListener("server-reachable-status", callback);
     window.removeEventListener("protocol-refusal", callback);
+    window.removeEventListener("saves-waiting", callback);
   };
 };
 
@@ -117,6 +120,13 @@ function OfflineIndicator() {
     () => null,
   );
 
+  // The server answers but can't take what is queued (a full disk, say).
+  const savesWaiting = React.useSyncExternalStore(
+    subscribeToOnline,
+    () => api.savesWaiting(),
+    () => false,
+  );
+
   const [showToast, setShowToast] = useState(false);
   const [showSyncToast, setShowSyncToast] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -128,6 +138,7 @@ function OfflineIndicator() {
     if (checking) return;
     setChecking(true);
     const reachable = await api.recheckServer();
+    if (reachable && savesWaiting) await api.processSyncQueue();
     setChecking(false);
     setStillOffline(!reachable);
   };
@@ -168,7 +179,7 @@ function OfflineIndicator() {
   return (
     <>
       <AnimatePresence>
-        {isOffline && (
+        {(isOffline || savesWaiting) && (
           <motion.button
             type="button"
             onClick={protocolRefusal === "client" ? () => window.location.reload() : retry}
@@ -178,16 +189,24 @@ function OfflineIndicator() {
             exit={{ height: 0, opacity: 0 }}
             className="w-full bg-zinc-800 text-white text-[10px] font-bold uppercase tracking-widest flex items-center justify-center gap-2 py-1.5 z-50 shrink-0 hover:bg-zinc-700 disabled:cursor-wait"
           >
-            {checking ? <Loader2 size={12} className="animate-spin" /> : <WifiOff size={12} />}
+            {checking ? (
+              <Loader2 size={12} className="animate-spin" />
+            ) : isOffline ? (
+              <WifiOff size={12} />
+            ) : (
+              <AlertCircle size={12} />
+            )}
             {checking
               ? "Checking…"
               : protocolRefusal === "client"
                 ? "MyTV was updated · Tap to reload"
                 : protocolRefusal === "server"
                   ? "The server needs updating · Tap to retry"
-                  : stillOffline
-                    ? "Still offline · Tap to retry"
-                    : "Offline Mode · Tap to retry"}
+                  : !isOffline
+                    ? "The server can't save changes · Tap to retry"
+                    : stillOffline
+                      ? "Still offline · Tap to retry"
+                      : "Offline Mode · Tap to retry"}
           </motion.button>
         )}
       </AnimatePresence>

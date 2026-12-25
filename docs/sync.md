@@ -221,7 +221,7 @@ nothing runs while the app is closed.
 
 Anything that finds the server unreachable reloads the screen in offline mode, so the connected dot and
 the household inbox switch together. A background sync that fails for another reason says "Sync failed"
-once, until a sync succeeds, and its changes stay queued.
+once, until a sync succeeds, and its changes stay queued. A pull to refresh that fails so says it each time.
 
 This keeps devices close to real time without a WebSocket or location and Wi-Fi permissions.
 

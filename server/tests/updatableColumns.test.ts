@@ -9,6 +9,8 @@ import {
   RECOMMENDATION_UPDATABLE_COLUMNS,
   SHOW_UPDATABLE_COLUMNS,
   SOURCE_UPDATABLE_COLUMNS,
+  buildUpdateClause,
+  sqlExpression,
 } from "../updateClause";
 
 // The columns no edit may write, per table. Every other column must be in
@@ -60,4 +62,29 @@ test("every column an edit can change is in its table's allow-list", () => {
       `${table}: its allow-list names a column the table does not have`,
     );
   }
+});
+
+test("an update sets only allowed columns, binds their values, and logs what it dropped", (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const allowed = new Set(["title", "rating", "progressVersion"]);
+  assert.deepEqual(
+    buildUpdateClause(allowed, {
+      title: "Fjord",
+      "id = 'x' --": 1,
+      progressVersion: sqlExpression("progressVersion + 1"),
+      rating: null,
+    }),
+    {
+      setClause: "title = ?, progressVersion = progressVersion + 1, rating = ?",
+      values: ["Fjord", null],
+    },
+  );
+  assert.equal(warn.mock.callCount(), 1);
+  assert.match(String(warn.mock.calls[0].arguments[0]), /id = 'x' --/);
+
+  // A value from a request can't pass for an expression.
+  assert.deepEqual(buildUpdateClause(allowed, { rating: { sql: "1; DROP TABLE shows" } })?.values, [
+    { sql: "1; DROP TABLE shows" },
+  ]);
+  assert.equal(buildUpdateClause(allowed, { profileId: "other" }), null);
 });

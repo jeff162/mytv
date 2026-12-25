@@ -67,34 +67,30 @@ profileRoute.get("/api/share/sent", (req, res) => {
  */
 profileRoute.post("/api/share/sent", (req, res) => {
   const { showIds, contactIds } = req.body;
-  try {
-    if (!Array.isArray(showIds) || showIds.length === 0) {
-      return res.status(400).json({ error: "No shows specified" });
-    }
-    if (!Array.isArray(contactIds) || contactIds.length === 0) {
-      return res.status(400).json({ error: "No friends specified" });
-    }
-    const shows = ownShows(req.profileId, showIds);
-    const friendProfileIds = (
-      db
-        .prepare(
-          `SELECT friendProfileId FROM contacts WHERE profileId = ? AND friendProfileId IS NOT NULL AND id IN (${contactIds.map(() => "?").join(",")})`,
-        )
-        .all(req.profileId, ...contactIds) as Pick<ContactRow, "friendProfileId">[]
-    ).map((row) => row.friendProfileId!);
-    const sent = db.transaction(() =>
-      recordSentShares({
-        profileId: req.profileId,
-        shows,
-        friendProfileIds,
-        requestMethod: req.method,
-        requestUrl: req.originalUrl,
-      }),
-    )();
-    res.json({ success: true, sent });
-  } catch (e) {
-    res.status(500).json({ error: e instanceof Error ? e.message : String(e) });
+  if (!Array.isArray(showIds) || showIds.length === 0) {
+    return res.status(400).json({ error: "No shows specified" });
   }
+  if (!Array.isArray(contactIds) || contactIds.length === 0) {
+    return res.status(400).json({ error: "No friends specified" });
+  }
+  const shows = ownShows(req.profileId, showIds);
+  const friendProfileIds = (
+    db
+      .prepare(
+        `SELECT friendProfileId FROM contacts WHERE profileId = ? AND friendProfileId IS NOT NULL AND id IN (${contactIds.map(() => "?").join(",")})`,
+      )
+      .all(req.profileId, ...contactIds) as Pick<ContactRow, "friendProfileId">[]
+  ).map((row) => row.friendProfileId!);
+  const sent = db.transaction(() =>
+    recordSentShares({
+      profileId: req.profileId,
+      shows,
+      friendProfileIds,
+      requestMethod: req.method,
+      requestUrl: req.originalUrl,
+    }),
+  )();
+  res.json({ success: true, sent });
 });
 
 type OwnShow = Pick<ShowRow, "id" | "title" | "service" | "mediaType" | "tmdbId" | "posterUrl">;
@@ -162,17 +158,13 @@ router.delete("/api/share/private-profiles/:id", (req: ParamsRequest, res) => {
 memberRoute.post("/api/share/household-check", (req, res) => {
   const { recipientProfileIds } = req.body;
   const shows = readOfferedShows(req.body.shows);
-  try {
-    if (!shows || !Array.isArray(recipientProfileIds)) {
-      return res.status(400).json({ error: "Shows and recipients are required" });
-    }
-    const plan = planHouseholdSend(shows, householdRecipients(req, recipientProfileIds));
-    res.json({
-      recipients: plan.recipients.map(({ profileId, has }) => ({ profileId, has })),
-    });
-  } catch (e) {
-    res.status(500).json({ error: e instanceof Error ? e.message : String(e) });
+  if (!shows || !Array.isArray(recipientProfileIds)) {
+    return res.status(400).json({ error: "Shows and recipients are required" });
   }
+  const plan = planHouseholdSend(shows, householdRecipients(req, recipientProfileIds));
+  res.json({
+    recipients: plan.recipients.map(({ profileId, has }) => ({ profileId, has })),
+  });
 });
 
 /**
@@ -186,61 +178,56 @@ memberRoute.post("/api/share/send-local", (req, res) => {
   const { recipientProfileIds } = req.body;
   const shows = readOfferedShows(req.body.shows);
 
-  try {
-    if (!shows || shows.length === 0) {
-      return res.status(400).json({ error: "No shows specified" });
-    }
-    if (
-      !recipientProfileIds ||
-      !Array.isArray(recipientProfileIds) ||
-      recipientProfileIds.length === 0
-    ) {
-      return res.status(400).json({ error: "No recipients specified" });
-    }
-
-    const recipients = householdRecipients(req, recipientProfileIds);
-    if (recipients.length !== recipientProfileIds.filter((id) => id !== req.profileId).length) {
-      return res.status(400).json({ error: "Some recipients not found" });
-    }
-
-    const insert = db.prepare(`
-      INSERT INTO pending_recommendations (id, senderProfileId, recipientProfileId, shows)
-      VALUES (?, ?, ?, ?)
-    `);
-    const outcome = db.transaction(() => {
-      const plan = planHouseholdSend(shows, recipients);
-      const sent: Array<{ profileId: string; showCount: number }> = [];
-      const skipped: string[] = [];
-      for (const recipient of plan.recipients) {
-        if (recipient.send.length === 0) {
-          skipped.push(recipient.profileId);
-          continue;
-        }
-        insert.run(
-          crypto.randomUUID(),
-          req.profileId,
-          recipient.profileId,
-          JSON.stringify(recipient.send),
-        );
-        sent.push({ profileId: recipient.profileId, showCount: recipient.send.length });
-      }
-      return { sent, skipped };
-    })();
-
-    res.json({ success: true, ...outcome });
-  } catch (e) {
-    res.status(500).json({ error: e instanceof Error ? e.message : String(e) });
+  if (!shows || shows.length === 0) {
+    return res.status(400).json({ error: "No shows specified" });
   }
+  if (
+    !recipientProfileIds ||
+    !Array.isArray(recipientProfileIds) ||
+    recipientProfileIds.length === 0
+  ) {
+    return res.status(400).json({ error: "No recipients specified" });
+  }
+
+  const recipients = householdRecipients(req, recipientProfileIds);
+  if (recipients.length !== recipientProfileIds.filter((id) => id !== req.profileId).length) {
+    return res.status(400).json({ error: "Some recipients not found" });
+  }
+
+  const insert = db.prepare(`
+    INSERT INTO pending_recommendations (id, senderProfileId, recipientProfileId, shows)
+    VALUES (?, ?, ?, ?)
+  `);
+  const outcome = db.transaction(() => {
+    const plan = planHouseholdSend(shows, recipients);
+    const sent: Array<{ profileId: string; showCount: number }> = [];
+    const skipped: string[] = [];
+    for (const recipient of plan.recipients) {
+      if (recipient.send.length === 0) {
+        skipped.push(recipient.profileId);
+        continue;
+      }
+      insert.run(
+        crypto.randomUUID(),
+        req.profileId,
+        recipient.profileId,
+        JSON.stringify(recipient.send),
+      );
+      sent.push({ profileId: recipient.profileId, showCount: recipient.send.length });
+    }
+    return { sent, skipped };
+  })();
+
+  res.json({ success: true, ...outcome });
 });
 
 const notPendingError = "This recommendation was already handled or no longer exists.";
 const privateRecipientError = "A private profile accepts household sends on its device.";
 
 memberRoute.get("/api/share/inbox", (req, res) => {
-  try {
-    const pending = db
-      .prepare(
-        `
+  const pending = db
+    .prepare(
+      `
       SELECT pr.*, COALESCE(p.name, pp.name, 'Someone') as senderName
       FROM pending_recommendations pr
       LEFT JOIN profiles p ON pr.senderProfileId = p.id
@@ -248,113 +235,98 @@ memberRoute.get("/api/share/inbox", (req, res) => {
       WHERE pr.recipientProfileId = ?
       ORDER BY pr.sentAt DESC
     `,
-      )
-      .all(req.profileId) as PendingRecommendationWithSenderRow[];
+    )
+    .all(req.profileId) as PendingRecommendationWithSenderRow[];
 
-    // Each show says what the profile already has that the accept would
-    // skip it for, so the user sees that before accepting. A private
-    // profile's lists are on its device, which marks them itself.
-    const enriched = pending.map((item) => ({
-      ...item,
-      shows: sentShows(item).map((show) => ({
-        ...show,
-        existing: findExistingMatch(req.profileId, show),
-      })),
-    }));
+  // Each show says what the profile already has that the accept would
+  // skip it for, so the user sees that before accepting. A private
+  // profile's lists are on its device, which marks them itself.
+  const enriched = pending.map((item) => ({
+    ...item,
+    shows: sentShows(item).map((show) => ({
+      ...show,
+      existing: findExistingMatch(req.profileId, show),
+    })),
+  }));
 
-    res.json(enriched);
-  } catch (e) {
-    res.status(500).json({ error: e instanceof Error ? e.message : String(e) });
-  }
+  res.json(enriched);
 });
 
 // Accepting imports the shows the way a share code from the sender would
 // be imported (see services/shareImport.ts), in one transaction with
 // deleting the send, so a failure leaves it waiting and nothing imported.
 memberRoute.post("/api/share/inbox/:id/accept", (req, res) => {
-  try {
-    const { id } = req.params;
-    const profileId = req.profileId;
+  const { id } = req.params;
+  const profileId = req.profileId;
 
-    const outcome = db.transaction((): { status: number; body: Record<string, unknown> } => {
-      const pending = db
-        .prepare("SELECT * FROM pending_recommendations WHERE id = ? AND recipientProfileId = ?")
-        .get(id, profileId) as PendingRecommendationRow | undefined;
-      if (!pending) {
-        return { status: 404, body: { error: notPendingError } };
-      }
-      // Its lists are on its device, which imports the send itself and
-      // then reports it received.
-      if (findHouseholdMember(profileId)?.private) {
-        return { status: 409, body: { error: privateRecipientError } };
-      }
-      const sender = findHouseholdMember(pending.senderProfileId);
-      if (!sender) {
-        return { status: 400, body: { error: "Sender profile not found" } };
-      }
-      db.prepare("DELETE FROM pending_recommendations WHERE id = ?").run(id);
+  const outcome = db.transaction((): { status: number; body: Record<string, unknown> } => {
+    const pending = db
+      .prepare("SELECT * FROM pending_recommendations WHERE id = ? AND recipientProfileId = ?")
+      .get(id, profileId) as PendingRecommendationRow | undefined;
+    if (!pending) {
+      return { status: 404, body: { error: notPendingError } };
+    }
+    // Its lists are on its device, which imports the send itself and
+    // then reports it received.
+    if (findHouseholdMember(profileId)?.private) {
+      return { status: 409, body: { error: privateRecipientError } };
+    }
+    const sender = findHouseholdMember(pending.senderProfileId);
+    if (!sender) {
+      return { status: 400, body: { error: "Sender profile not found" } };
+    }
+    db.prepare("DELETE FROM pending_recommendations WHERE id = ?").run(id);
 
-      const shows = sentShows(pending);
+    const shows = sentShows(pending);
 
-      // A sender who is also a friend is credited under the friend's name,
-      // as a share code from them would be.
-      const contact = db
-        .prepare("SELECT id, name FROM contacts WHERE profileId = ? AND friendProfileId = ?")
-        .get(profileId, pending.senderProfileId) as Pick<ContactRow, "id" | "name"> | undefined;
+    // A sender who is also a friend is credited under the friend's name,
+    // as a share code from them would be.
+    const contact = db
+      .prepare("SELECT id, name FROM contacts WHERE profileId = ? AND friendProfileId = ?")
+      .get(profileId, pending.senderProfileId) as Pick<ContactRow, "id" | "name"> | undefined;
 
-      const importedCount = importIncomingShows({
-        profileId,
-        senderProfileId: pending.senderProfileId,
-        contactId: contact?.id ?? null,
-        recommender: contact?.name ?? sender.name,
-        shows,
-        requestMethod: req.method,
-        requestUrl: req.originalUrl,
-      });
-      // Duplicates of what the profile already has.
-      const skippedCount = shows.length - importedCount;
-      return { status: 200, body: { success: true, importedCount, skippedCount } };
-    })();
+    const importedCount = importIncomingShows({
+      profileId,
+      senderProfileId: pending.senderProfileId,
+      contactId: contact?.id ?? null,
+      recommender: contact?.name ?? sender.name,
+      shows,
+      requestMethod: req.method,
+      requestUrl: req.originalUrl,
+    });
+    // Duplicates of what the profile already has.
+    const skippedCount = shows.length - importedCount;
+    return { status: 200, body: { success: true, importedCount, skippedCount } };
+  })();
 
-    res.status(outcome.status).json(outcome.body);
-  } catch (e) {
-    res.status(500).json({ error: e instanceof Error ? e.message : String(e) });
-  }
+  res.status(outcome.status).json(outcome.body);
 });
 
 // A private profile's device has imported the send (with the share-code
 // rules, as accept does), so the send goes. Repeating it after a lost
 // response finds it gone, which the device treats as done.
 memberRoute.post("/api/share/inbox/:id/received", (req, res) => {
-  try {
-    if (!findHouseholdMember(req.profileId)?.private) {
-      return res.status(400).json({ error: "Only a private profile reports a send received." });
-    }
-    const result = db
-      .prepare("DELETE FROM pending_recommendations WHERE id = ? AND recipientProfileId = ?")
-      .run(req.params.id, req.profileId);
-    if (result.changes === 0) {
-      return res.status(404).json({ error: notPendingError });
-    }
-    res.json({ success: true });
-  } catch (e) {
-    res.status(500).json({ error: e instanceof Error ? e.message : String(e) });
+  if (!findHouseholdMember(req.profileId)?.private) {
+    return res.status(400).json({ error: "Only a private profile reports a send received." });
   }
+  const result = db
+    .prepare("DELETE FROM pending_recommendations WHERE id = ? AND recipientProfileId = ?")
+    .run(req.params.id, req.profileId);
+  if (result.changes === 0) {
+    return res.status(404).json({ error: notPendingError });
+  }
+  res.json({ success: true });
 });
 
 memberRoute.post("/api/share/inbox/:id/decline", (req, res) => {
-  try {
-    const { id } = req.params;
-    const result = db
-      .prepare("DELETE FROM pending_recommendations WHERE id = ? AND recipientProfileId = ?")
-      .run(id, req.profileId);
-    if (result.changes === 0) {
-      return res.status(404).json({ error: notPendingError });
-    }
-    res.json({ success: true });
-  } catch (e) {
-    res.status(500).json({ error: e instanceof Error ? e.message : String(e) });
+  const { id } = req.params;
+  const result = db
+    .prepare("DELETE FROM pending_recommendations WHERE id = ? AND recipientProfileId = ?")
+    .run(id, req.profileId);
+  if (result.changes === 0) {
+    return res.status(404).json({ error: notPendingError });
   }
+  res.json({ success: true });
 });
 
 // Builds a Friends share code. Nothing is recorded here: a code can be
@@ -363,35 +335,31 @@ memberRoute.post("/api/share/inbox/:id/decline", (req, res) => {
 profileRoute.post("/api/share/bundle", (req, res) => {
   const { showIds } = req.body;
 
-  try {
-    const user = db.prepare("SELECT id, name FROM profiles WHERE id = ?").get(req.profileId) as
-      Pick<ProfileRow, "id" | "name"> | undefined;
-    if (!user) {
-      return res.status(404).json({ error: "Profile not found." });
-    }
-
-    const shows = ownShows(req.profileId, showIds);
-
-    const senderName = req.body.senderName || user.name;
-
-    const bundle: ShareBundleData = {
-      senderName,
-      shows: shows.map((s) => ({
-        title: s.title,
-        service: s.service,
-        mediaType: s.mediaType,
-        tmdbId: s.tmdbId,
-        posterUrl: s.posterUrl,
-      })),
-      timestamp: Date.now(),
-    };
-
-    // `payload` is the message to send, and `bundle` its contents, so the
-    // client can show what the friend will receive without reading it back.
-    res.json({ payload: shareMessage(buildShareCode(req.profileId, bundle)), bundle });
-  } catch (e) {
-    res.status(500).json({ error: String(e) });
+  const user = db.prepare("SELECT id, name FROM profiles WHERE id = ?").get(req.profileId) as
+    Pick<ProfileRow, "id" | "name"> | undefined;
+  if (!user) {
+    return res.status(404).json({ error: "Profile not found." });
   }
+
+  const shows = ownShows(req.profileId, showIds);
+
+  const senderName = req.body.senderName || user.name;
+
+  const bundle: ShareBundleData = {
+    senderName,
+    shows: shows.map((s) => ({
+      title: s.title,
+      service: s.service,
+      mediaType: s.mediaType,
+      tmdbId: s.tmdbId,
+      posterUrl: s.posterUrl,
+    })),
+    timestamp: Date.now(),
+  };
+
+  // `payload` is the message to send, and `bundle` its contents, so the
+  // client can show what the friend will receive without reading it back.
+  res.json({ payload: shareMessage(buildShareCode(req.profileId, bundle)), bundle });
 });
 
 // What each unreadable code is told, in the wording Flutter shares
@@ -404,84 +372,79 @@ const SHARE_CODE_REFUSALS = {
 };
 
 profileRoute.post("/api/share/import", (req, res) => {
-  try {
-    // `refusedCode` marks a refusal whose `error` is written for the user,
-    // so the web client shows it as it is (src/lib/api.ts).
-    const read = readShareCode(req.body.payload);
-    if (!read.ok) {
-      return res.status(400).json({ error: SHARE_CODE_REFUSALS[read.reason], refusedCode: true });
-    }
-    const { code } = read;
-    if (code.senderId === req.profileId) {
-      return res.status(400).json({ error: SHARED_MESSAGES.shareOwn, refusedCode: true });
-    }
-
-    const isDryRun = req.body.dryRun === true;
-
-    // The sender is named by profile id, matched against this profile's
-    // friends. A code from someone who isn't one yet is refused with what
-    // the client needs to offer adding them from the code itself.
-    const contact = db
-      .prepare("SELECT * FROM contacts WHERE profileId = ? AND friendProfileId = ?")
-      .get(req.profileId, code.senderId) as ContactRow | undefined;
-
-    if (!contact) {
-      return res.status(401).json({
-        error: "Friend ID not recognized",
-        unrecognizedProfileId: code.senderId,
-        senderName: code.senderName || "A Friend",
-      });
-    }
-
-    const shows = readIncomingShows(code.shows);
-    if (!shows) {
-      return res.status(400).json({
-        error: SHARED_MESSAGES.shareUnknownMediaType,
-        refusedCode: true,
-      });
-    }
-    const kinds = shows.map((show) => classifyIncomingShow(req.profileId, code.senderId, show));
-
-    if (isDryRun) {
-      return res.json({
-        success: true,
-        preview: true,
-        showsCount: shows.length,
-        // Shows the import adds: brand new ones, plus ones this friend sent
-        // before (a deliberate re-send, so it comes through again).
-        newCount: kinds.filter((kind) => kind === "new").length,
-        receivedBeforeCount: kinds.filter((kind) => kind === "receivedBefore").length,
-        // Shows already in the recommendations or library, which it skips.
-        duplicateCount: kinds.filter((kind) => kind === "duplicate").length,
-        watchingCount: shows.filter(
-          (show, index) => kinds[index] === "duplicate" && findLibraryShowId(req.profileId, show),
-        ).length,
-        shows: shows.map((s) => ({
-          title: s.title,
-          mediaType: s.mediaType,
-          posterUrl: s.posterUrl,
-        })),
-        from: contact.name,
-      });
-    }
-
-    const importedCount = db.transaction(() =>
-      importIncomingShows({
-        profileId: req.profileId,
-        senderProfileId: code.senderId,
-        contactId: contact.id,
-        recommender: contact.name,
-        shows,
-        requestMethod: req.method,
-        requestUrl: req.originalUrl,
-      }),
-    )();
-
-    res.json({ success: true, count: importedCount, from: contact.name });
-  } catch (e: any) {
-    console.error("Import error:", e);
-    res.status(400).json({ error: "Invalid share bundle: " + e.message });
+  // `refusedCode` marks a refusal whose `error` is written for the user,
+  // so the web client shows it as it is (src/lib/api.ts).
+  const read = readShareCode(req.body.payload);
+  if (!read.ok) {
+    return res.status(400).json({ error: SHARE_CODE_REFUSALS[read.reason], refusedCode: true });
   }
+  const { code } = read;
+  if (code.senderId === req.profileId) {
+    return res.status(400).json({ error: SHARED_MESSAGES.shareOwn, refusedCode: true });
+  }
+
+  const isDryRun = req.body.dryRun === true;
+
+  // The sender is named by profile id, matched against this profile's
+  // friends. A code from someone who isn't one yet is refused with what
+  // the client needs to offer adding them from the code itself.
+  const contact = db
+    .prepare("SELECT * FROM contacts WHERE profileId = ? AND friendProfileId = ?")
+    .get(req.profileId, code.senderId) as ContactRow | undefined;
+
+  if (!contact) {
+    return res.status(401).json({
+      error: "Friend ID not recognized",
+      unrecognizedProfileId: code.senderId,
+      senderName: code.senderName || "A Friend",
+    });
+  }
+
+  const shows = readIncomingShows(code.shows);
+  if (!shows) {
+    return res.status(400).json({
+      error: SHARED_MESSAGES.shareUnknownMediaType,
+      refusedCode: true,
+    });
+  }
+  const kinds = shows.map((show) => classifyIncomingShow(req.profileId, code.senderId, show));
+
+  if (isDryRun) {
+    return res.json({
+      success: true,
+      preview: true,
+      showsCount: shows.length,
+      // Shows the import adds: brand new ones, plus ones this friend sent
+      // before (a deliberate re-send, so it comes through again).
+      newCount: kinds.filter((kind) => kind === "new").length,
+      receivedBeforeCount: kinds.filter((kind) => kind === "receivedBefore").length,
+      // Shows already in the recommendations or library, which it skips.
+      duplicateCount: kinds.filter((kind) => kind === "duplicate").length,
+      watchingCount: shows.filter(
+        (show, index) => kinds[index] === "duplicate" && findLibraryShowId(req.profileId, show),
+      ).length,
+      shows: shows.map((s) => ({
+        title: s.title,
+        mediaType: s.mediaType,
+        posterUrl: s.posterUrl,
+      })),
+      from: contact.name,
+    });
+  }
+
+  const importedCount = db.transaction(() =>
+    importIncomingShows({
+      profileId: req.profileId,
+      senderProfileId: code.senderId,
+      contactId: contact.id,
+      recommender: contact.name,
+      shows,
+      requestMethod: req.method,
+      requestUrl: req.originalUrl,
+    }),
+  )();
+
+  res.json({ success: true, count: importedCount, from: contact.name });
 });
 
 /**

@@ -24,7 +24,8 @@ import '../scheduler/task_error_policy.dart';
 /// fails for another reason than the server being unreachable goes to
 /// [onBackgroundFailure]: once, until a run succeeds, since the same failure
 /// would otherwise be reported on every request. The changes stay queued
-/// either way.
+/// either way. A caller of [runNow] with nowhere of its own to show an error
+/// hands it to [reportFailure], which keeps to the same rule.
 class OpportunisticSyncService {
   OpportunisticSyncService({
     required this._synchronize,
@@ -111,11 +112,17 @@ class OpportunisticSyncService {
       await runNow();
     } on Object catch (error, stackTrace) {
       debugPrint('Background sync failed: $error\n$stackTrace');
-      if (!_failureReported) {
-        _failureReported = true;
-        onBackgroundFailure?.call(error);
-      }
+      reportFailure(error);
     }
+  }
+
+  /// Passes a failed run's [error] to [onBackgroundFailure], unless one was
+  /// already since the last run that succeeded. With [userAsked] it always
+  /// goes, since the user is waiting to hear how the sync went.
+  void reportFailure(Object error, {bool userAsked = false}) {
+    if (_failureReported && !userAsked) return;
+    _failureReported = true;
+    onBackgroundFailure?.call(error);
   }
 
   /// Runs a sync now. One asked for while a run or [runExclusive] work is

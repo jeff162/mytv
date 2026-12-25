@@ -21,12 +21,7 @@ import { fileURLToPath } from "url";
 import fs from "fs";
 import { createRequire } from "module";
 import dotenv from "dotenv";
-import {
-  DESKTOP_SETTINGS,
-  applyEnvUpdates,
-  testTmdbKey,
-  validateSettings,
-} from "./desktopSettings";
+import { DESKTOP_SETTINGS, saveEnvFile, testTmdbKey, validateSettings } from "./desktopSettings";
 import {
   LOGIN_ARGUMENT,
   loginItemState,
@@ -954,16 +949,7 @@ ipcMain.handle("settings-save", (_event, raw: unknown) => {
 function writeEnvUpdates(updates: Record<string, string>): string | null {
   const envPath = settingsEnvPath();
   try {
-    const existing = fs.existsSync(envPath) ? fs.statSync(envPath) : null;
-    const text = existing ? fs.readFileSync(envPath, "utf8") : "";
-    // Written beside it and moved into place, so a crash or a full disk
-    // partway leaves the old file rather than half of the new one. It
-    // holds the TMDB key, so it keeps the old file's permissions.
-    const written = `${envPath}.tmp`;
-    fs.writeFileSync(written, applyEnvUpdates(text, updates), {
-      mode: existing ? existing.mode & 0o777 : 0o666,
-    });
-    fs.renameSync(written, envPath);
+    saveEnvFile(envPath, updates);
   } catch (err: any) {
     return `Could not save ${envPath}: ${err.message}`;
   }

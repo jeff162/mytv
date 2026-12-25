@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
 import dotenv from "dotenv";
 
 import {
   DESKTOP_SETTINGS,
   applyEnvUpdates,
+  saveEnvFile,
   testTmdbKey,
   validateSettings,
 } from "../../electron/desktopSettings";
@@ -60,6 +64,38 @@ test("Windows line endings are kept", () => {
 test("a new file holds just the saved settings", () => {
   assert.equal(applyEnvUpdates("", { TMDB_API_KEY: "abc" }), "TMDB_API_KEY=abc\n");
 });
+
+function envFile(t: test.TestContext, text: string, mode: number): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mytv-env-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const envPath = path.join(dir, ".env");
+  fs.writeFileSync(envPath, text, { mode });
+  return envPath;
+}
+
+test("a save that fails partway leaves the old file as it was", (t) => {
+  const envPath = envFile(t, handEdited, 0o600);
+  const write = fs.writeFileSync;
+  t.mock.method(fs, "writeFileSync", (file: string, text: string, options: object) => {
+    write(file, text.slice(0, 10), options);
+    throw new Error("ENOSPC: no space left on device");
+  });
+  assert.throws(() => saveEnvFile(envPath, { TMDB_API_KEY: "newkey" }), /ENOSPC/);
+  assert.equal(fs.readFileSync(envPath, "utf8"), handEdited);
+  assert.deepEqual(fs.readdirSync(path.dirname(envPath)), [".env"]);
+});
+
+test(
+  "a save keeps the file's permissions, whatever an earlier save left behind",
+  { skip: process.platform === "win32" },
+  (t) => {
+    const envPath = envFile(t, handEdited, 0o600);
+    fs.writeFileSync(`${envPath}.tmp`, "left behind", { mode: 0o644 });
+    saveEnvFile(envPath, { TMDB_API_KEY: "newkey" });
+    assert.equal(fs.statSync(envPath).mode & 0o777, 0o600);
+    assert.equal(dotenv.parse(fs.readFileSync(envPath, "utf8")).TMDB_API_KEY, "newkey");
+  },
+);
 
 test("validation refuses values the server would misread and accepts empty ones", () => {
   const errors = validateSettings({

@@ -189,67 +189,6 @@ a small server machine such as a Raspberry Pi and on phones.
   startup, compare the free page count (`PRAGMA freelist_count`) with `page_count` and vacuum past a
   threshold. With this little data it may never trigger.
 
-### Server test coverage gaps
-
-Server tests live under `server/tests/` using Node's built-in runner (`npm test`, also run in CI); the
-Flutter client has its own suite under `clients/flutter/test/`. Still untested from the May 2026
-code-review list:
-
-- `src/lib/utils.ts` — `parseTmdbData` normalization against fixture TMDB blobs.
-- `server/updateClause.ts` — `buildUpdateClause` allow-list filtering, including the dropped-keys
-  console.warn path.
-
-### Test the desktop settings save
-
-The `settings-save` handler in `electron/main.ts` writes the `.env` file to `.env.tmp` and renames it
-into place, keeping the old file's permissions because it holds the TMDB key, so a crash or a full disk
-leaves the old file whole. Nothing tests it: the handler is written inline, and the only Electron test
-(`server/tests/electronMain.test.ts`) reads `main.ts` as text. A test needs the write moved into a
-function it can import, then checks that a failed write leaves the old file as it was and that the
-saved file keeps its permissions. Deferred from the December 2026 error-handling review.
-
-### Remaining error-handling review findings
-
-From the second pass of the December 2026 error-handling review. None loses data or leaves it
-inconsistent: each is a failure the user is not told about, or a message that is wrong. Deferred because
-the findings that could lose work were fixed first.
-
-- **Saves waiting in the web queue give no sign.** A queued request the server marks `retry` (the
-  database can't take writes: a full disk, a locked file) stays first in the queue, retried every 5
-  seconds (`replayQueuedRequest` in `src/lib/api.ts`). The server still answers, so the offline bar
-  doesn't show, and later saves queue behind it with no toast. Nothing is lost, but the user sees saves
-  that never reached the server. Show something once the first request has waited a while. Do this one
-  before the next release.
-- **A failed undo of a recommendation's TMDB match is silent.** `FindOnTmdbModal.tsx` calls
-  `void updateRecommendation(...)`, which returns `false` on failure without a toast. The show version
-  is fine, because `updateShow` reports its own failures.
-- **Two Flutter syncs only log a failure.** The scheduled sync at start and resume
-  (`_evaluateScheduledTasks` in `main.dart`) and pull to refresh (`_pullToRefresh`) only log a failure
-  that isn't "offline". Neither reaches `onBackgroundFailure`. The changes stay queued.
-- **"Add as friend" fails silently.** `RecommendedByField.tsx` returns when `addContact` gives `null`.
-- **Wrong wording for a refused episode mark.** `_describeRefusedOperations` in
-  `local_sync_service.dart` says an episode mark "was replaced by a newer one made elsewhere" whatever
-  the server's reason. That's wrong for `stale episode mark after its show's delete` and
-  `invalid episode mark`.
-- **Desktop settings file permissions.** The `settings-save` handler in `electron/main.ts` writes to
-  `.env.tmp`, and Node applies `mode` only when it creates a file. A `.tmp` left over from a failed
-  rename keeps its own permissions, and the saved file gets those instead of the old file's. Remove the
-  leftover first.
-- **Share-code import blames the code for a database failure.** `POST /api/share/import` answers a
-  database failure with a 400 "Invalid share bundle: \<SQLite message>". The share routes keep their own
-  `try/catch` instead of the shared `answerError` in `server/api.ts`.
-
-### AuthContext profiles fallback narrower than before
-
-Pre-code-review, `AuthContext.fetchProfiles` fell back to a private `mytv_profiles_cache` localStorage
-entry on **any** failure (timeout, 5xx, parse error). Post-migration, `api.getProfiles()` only falls back
-via the shared `mytv_fallback_/api/profiles` cache, which kicks in only when `navigator.onLine === false`
-or the server returns a 504. On other server errors the call now throws and AuthContext sets
-`profiles = []`. Rare in practice — the household-LAN deployment basically never hits "server reachable
-but failing" — but worth knowing if it surfaces. Cleanest fix would be a `cacheOnError: true` option on
-`fetchWithAuth` so the broader fallback can be opted into per-call. Surfaced during item #5 of the May
-2026 review; deferred as low-priority.
-
 ### Distributing through app stores
 
 Releases reach households only from GitHub and the server. Publishing the Flutter app to the

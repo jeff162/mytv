@@ -253,6 +253,56 @@ test("a failure the server says may pass is sent again, and any other is dropped
   assert.equal(showRow(broken).comments, null);
 });
 
+test("saves the server keeps failing on are shown as waiting until it takes them", async (t) => {
+  const id = await addShow("Waiting");
+  await offline(() => api.updateShow(id, { comments: "kept" }));
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  const seen: boolean[] = [];
+  const listener = () => seen.push(api.savesWaiting());
+  window.addEventListener("saves-waiting", listener);
+  try {
+    intercept = (_url, init) =>
+      init.method === "PATCH"
+        ? Promise.resolve(Response.json({ error: "disk full", retry: true }, { status: 500 }))
+        : null;
+    await api.processSyncQueue();
+    assert.equal(api.savesWaiting(), false, "a first failure may pass");
+    now = 60_000;
+    await api.processSyncQueue();
+    assert.equal(api.savesWaiting(), true);
+    assert.equal(api.isServerReachable(), true);
+
+    intercept = null;
+    await api.processSyncQueue();
+    assert.deepEqual(seen, [true, false]);
+    assert.equal(showRow(id).comments, "kept");
+    // Lets the retry the failures scheduled run, or it would stay pending
+    // for the tests after this one once the mocked timers are gone.
+    for (let i = 0; i < 10; i++) {
+      await realFetch(`${baseUrl}/api/config`);
+      t.mock.timers.tick(1000);
+    }
+  } finally {
+    window.removeEventListener("saves-waiting", listener);
+  }
+});
+
+test("the profile list answers from its saved copy when the server fails", async () => {
+  const failing: Intercept = (url) =>
+    url.pathname === "/api/profiles"
+      ? Promise.resolve(Response.json({ error: "failed" }, { status: 500 }))
+      : null;
+  intercept = failing;
+  await assert.rejects(api.getProfiles(), "nothing is saved yet");
+  intercept = null;
+  const profiles = await api.getProfiles();
+  assert.equal(profiles.length, 1);
+  intercept = failing;
+  assert.deepEqual(await api.getProfiles(), profiles);
+});
+
 test("a request applied but not answered is harmless sent again", async () => {
   const watched = await addShow("Watched");
   await offline(async () => {

@@ -15,6 +15,7 @@
 import { useMemo, useRef, useState } from "react";
 import { Link2, Type, User, UserPlus, X } from "lucide-react";
 import { useRecs } from "../lib/RecsContext";
+import { useToast } from "../lib/ToastContext";
 import { cn } from "../lib/utils";
 import type { RecommenderEntry, RecommenderParentKind } from "../lib/recommenders";
 import type { Contact } from "../lib/types";
@@ -39,6 +40,7 @@ export default function RecommendedByField({
   parent?: { kind: RecommenderParentKind; id: string };
 }) {
   const { contacts, recommenders, addContact } = useRecs();
+  const toast = useToast();
   const [text, setText] = useState("");
   const [open, setOpen] = useState(false);
   const [highlight, setHighlight] = useState(0);
@@ -89,7 +91,10 @@ export default function RecommendedByField({
   const addAsFriend = async (index: number) => {
     const entry = value[index];
     const friend = await addContact({ name: entry.name.trim() });
-    if (!friend) return;
+    if (!friend) {
+      toast.error(`Failed to add ${entry.name.trim()} as a friend.`);
+      return;
+    }
     replace(index, { contactId: friend.id, name: friend.name });
     if (textRecommendersNamed(recommenders, friend.name, parent).length > 0) setOffer(friend);
   };

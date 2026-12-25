@@ -546,7 +546,12 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     if (!await _hasStoredActiveProfile()) {
       return;
     }
-    await _opportunisticSyncService.runNow();
+    try {
+      await _opportunisticSyncService.runNow();
+    } catch (error) {
+      _opportunisticSyncService.reportFailure(error);
+      rethrow;
+    }
   }
 
   void _handleDateRolloverTask() {
@@ -574,6 +579,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       await _opportunisticSyncService.runNow();
     } catch (error) {
       debugPrint('Sync before the title refresh failed: $error');
+      _opportunisticSyncService.reportFailure(error);
     }
     try {
       if (await _titleRefresh.refresh(profileId, all: all) > 0) {
@@ -956,9 +962,15 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     setState(() => _visit++);
     try {
       await _opportunisticSyncService.runNow(bypassRetryGap: true);
-      await _snapshotFuture;
     } on Object catch (error) {
       debugPrint('Pull to refresh sync failed: $error');
+      _opportunisticSyncService.reportFailure(error, userAsked: true);
+    }
+    try {
+      await _snapshotFuture;
+    } on Object catch (error) {
+      // The screen reports it.
+      debugPrint('Pull to refresh reload failed: $error');
     }
     if (!mounted) return;
     setState(() => _visit++);

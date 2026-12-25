@@ -334,16 +334,15 @@ export function FindRecommendationOnTmdb({
       tmdbData: picked.tmdbData ?? null,
     });
     if (saved) {
-      toast.undo(
-        `Matched: ${picked.title}`,
-        () =>
-          void updateRecommendation(rec.id, {
-            tmdbId: null,
-            title: rec.title,
-            posterUrl: null,
-            tmdbData: null,
-          }),
-      );
+      toast.undo(`Matched: ${picked.title}`, async () => {
+        const undone = await updateRecommendation(rec.id, {
+          tmdbId: null,
+          title: rec.title,
+          posterUrl: null,
+          tmdbData: null,
+        });
+        if (!undone) toast.error("Failed to undo the match.");
+      });
     } else {
       toast.error("Failed to save the match.");
     }

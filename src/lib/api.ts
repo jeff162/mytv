@@ -221,6 +221,19 @@ export function saveOfflineCopy(path: string, data: unknown) {
   writeOfflineCopy(offlineCopyKey(profileId, path), data);
 }
 
+function readOfflineCopy(path: string): unknown {
+  const profileId = localStorage.getItem("mytv_profile_id") || "";
+  return parseJson(localStorage.getItem(offlineCopyKey(profileId, path)));
+}
+
+function parseJson(text: string | null): unknown {
+  try {
+    return JSON.parse(text ?? "null");
+  } catch {
+    return null;
+  }
+}
+
 function writeOfflineCopy(key: string, data: unknown) {
   try {
     localStorage.setItem(key, JSON.stringify(data));
@@ -432,6 +445,25 @@ const QUEUE_CLAIM_MS = REPLAY_TIMEOUT_MS * 2;
 const REPLAY_RETRY_MS = 5000;
 let replayRetry: ReturnType<typeof setTimeout> | null = null;
 
+// Saves waiting: the server answers but goes on failing, or being too slow
+// for, the first queued request, so everything behind it waits as well. The
+// offline bar would not show, since the server is reachable, so once this has
+// lasted SAVES_WAITING_NOTICE_MS the bar says so until a replay gets past it.
+// Timed on the monotonic clock, since the wall clock can step.
+const SAVES_WAITING_NOTICE_MS = 15_000;
+let replayStuckSince: number | null = null;
+let savesWaiting = false;
+
+function noteReplayStuck(stuck: boolean) {
+  if (!stuck) replayStuckSince = null;
+  else replayStuckSince ??= performance.now();
+  const waiting =
+    replayStuckSince !== null && performance.now() - replayStuckSince >= SAVES_WAITING_NOTICE_MS;
+  if (waiting === savesWaiting) return;
+  savesWaiting = waiting;
+  window.dispatchEvent(new CustomEvent("saves-waiting"));
+}
+
 async function retryReplay() {
   if (replayRetry || !(await checkServerPing()) || replayRetry) return;
   replayRetry = setTimeout(() => {
@@ -482,7 +514,9 @@ export type ReplayRefusals = Partial<Record<ReplayRefusal, number>>;
 // Another tab finishing its replay may leave changes this tab queued while
 // it held the queue.
 window.addEventListener("storage", (event) => {
-  if (isQueueRelease(event) && readOfflineQueue().length > 0) void api.processSyncQueue();
+  if (!isQueueRelease(event)) return;
+  if (readOfflineQueue().length > 0) void api.processSyncQueue();
+  else noteReplayStuck(false);
 });
 
 async function replayQueuedRequest(item: QueuedOfflineRequest): Promise<ReplayOutcome> {
@@ -629,7 +663,12 @@ export const api = {
       isProcessingQueue = false;
       releaseQueue();
     }
-    if (retryLater) void retryReplay();
+    // One that got past a request starts the wait again.
+    if (answered > 0 || !retryLater) noteReplayStuck(false);
+    if (retryLater) {
+      noteReplayStuck(true);
+      void retryReplay();
+    }
     if (answered > 0) {
       window.dispatchEvent(new CustomEvent("offline-sync-complete", { detail: { refused } }));
     }
@@ -990,8 +1029,17 @@ export const api = {
       { onlineOnly: true },
     );
   },
+  // Any failure answers from the saved copy, not only an unreachable server:
+  // with no list, the page would leave the active profile.
   async getProfiles(): Promise<Profile[]> {
-    return fetchWithAuth("/api/profiles");
+    try {
+      return await fetchWithAuth("/api/profiles");
+    } catch (e) {
+      const saved = readOfflineCopy("/api/profiles");
+      if (!Array.isArray(saved)) throw e;
+      console.warn("Profiles fetch failed, using the saved copy", e);
+      return saved;
+    }
   },
   async createProfile(input: ProfileInput): Promise<Profile> {
     const profile = { ...input, id: input.id || createLocalEntityId("profile") };
@@ -1060,6 +1108,11 @@ export const api = {
   // Which side needs updating while the server speaks another protocol.
   protocolRefusal(): "client" | "server" | null {
     return protocolRefusal;
+  },
+  // Whether queued saves have waited a while on a server that answers but
+  // can't take them (noteReplayStuck). `saves-waiting` fires when it changes.
+  savesWaiting(): boolean {
+    return savesWaiting;
   },
   // Checks now instead of waiting for the next scheduled ping, for the
   // offline bar's retry. Resolves whether the server answered.

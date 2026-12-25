@@ -22,6 +22,8 @@
 //   switch on the window itself and an item in the tray, written to the same file
 //   (`setTravelMode` in main.ts).
 
+import fs from "fs";
+
 export type DesktopSetting = {
   key: string;
   label: string;
@@ -192,6 +194,30 @@ export function applyEnvUpdates(text: string, updates: Record<string, string>): 
     if (!written.has(key)) out.push(`${key}=${formatValue(value)}`);
   }
   return out.length ? out.join(newline) + newline : "";
+}
+
+/**
+ * Writes `updates` into the `.env` file at `envPath`, making the file if there is none. Throws when
+ * it could not, with the old file as it was: the new one is written beside it and moved into place,
+ * so a crash or a full disk partway never leaves half a file.
+ *
+ * The file holds the TMDB key, so the new one keeps the old one's permissions. A `.tmp` left by an
+ * earlier crash is removed first, because `mode` applies only to a file the write creates.
+ */
+export function saveEnvFile(envPath: string, updates: Record<string, string>): void {
+  const existing = fs.existsSync(envPath) ? fs.statSync(envPath) : null;
+  const text = existing ? fs.readFileSync(envPath, "utf8") : "";
+  const written = `${envPath}.tmp`;
+  fs.rmSync(written, { force: true });
+  try {
+    fs.writeFileSync(written, applyEnvUpdates(text, updates), {
+      mode: existing ? existing.mode & 0o777 : 0o666,
+    });
+    fs.renameSync(written, envPath);
+  } catch (err) {
+    fs.rmSync(written, { force: true });
+    throw err;
+  }
 }
 
 export type TmdbKeyTest = { result: "ok" | "rejected" | "unreachable"; message: string };

@@ -650,7 +650,14 @@ class LocalSyncService {
       final show = showId == null
           ? null
           : await database.getEntityRow(table: 'shows', id: showId);
-      return 'A change to an episode of "${_stringValue(show?['title']) ?? 'a show'}" was replaced by a newer one made elsewhere.';
+      final showTitle = _stringValue(show?['title']);
+      final episode =
+          'an episode of ${showTitle == null ? 'a show' : '"$showTitle"'}';
+      final refusal = _Refusal.of(reason);
+      return refusal == _Refusal.newer
+          ? 'A change to $episode was replaced by a newer one made elsewhere.'
+          : 'A local change to $episode wasn\'t saved because '
+                '${refusal.becauseSingular}. $after';
     }
 
     return 'A local change to $entityLabel wasn\'t saved because '
