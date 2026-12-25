@@ -372,7 +372,7 @@ checked this way; for a source, the whole row's `updatedAt` decides instead.
 
 - **Watched progress** (`progressVersion`, `server/showProgress.ts`). A stale edit is refused unless it
   moves the position farther ahead than the server's. Watch Later is refused when the progress has moved
-  on since ([Show status](architecture.md#show-status)).
+  on since ([Show status](shows.md#show-status)).
 - **Sources** (`src/lib/sourceVersions.ts`) have three groups: details (`name`, `type`, `networkName`),
   availability (`isActive`, `suspendedAt`) and relationships (`aliasForSourceId`, `providedBySourceId`).
   A stale edit is a collision, so an old offline rename cannot overwrite a newer one, while a rename and
@@ -410,7 +410,7 @@ to the row.
 ### Edits of a combined copy
 
 When the server combines two copies of a title ([Titles: TV and
-movies](architecture.md#titles-tv-and-movies)), a device or the web's offline queue may still hold edits
+movies](shows.md#titles-tv-and-movies)), a device or the web's offline queue may still hold edits
 of the one removed. Its tombstone names the copy kept (`mergedInto`), and the server applies such edits
 there:
 

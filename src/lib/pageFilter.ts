@@ -5,7 +5,7 @@
 
 // --- Page filter ---
 // One filter, set from the page header, that narrows Watch Now, the Library
-// and Recs (see _Page filter_ in docs/architecture.md). Choices within a group widen
+// and Recs (see _Page filter_ in docs/shows.md). Choices within a group widen
 // the list (Sid or Alex); groups narrow each other (Sid and liked). A group
 // that does not apply to a page is ignored there but keeps its setting.
 // Flutter has the same rules (`page_filter.dart`), held to the same results
@@ -175,7 +175,7 @@ function matchesRecommendedBy(filter: PageFilter, keys: Set<string> | undefined)
   );
 }
 
-// A title without a media type is TV (architecture.md → Titles: TV and movies).
+// A title without a media type is TV (shows.md → Titles: TV and movies).
 function matchesMediaType(filter: PageFilter, mediaType: MediaType | null | undefined) {
   return filter.mediaType === null || filter.mediaType === (mediaType ?? "tv");
 }

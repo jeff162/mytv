@@ -5,7 +5,7 @@
 
 // --- Show status ---
 // A show's status is what its user has decided about it (_Show status_ in
-// docs/architecture.md). Flutter's `show_status.dart` is the same, and
+// docs/shows.md). Flutter's `show_status.dart` is the same, and
 // `test/fixtures/show-status.json` holds both to it.
 // - want-to-watch: interested, not following it now. Also where an unwatched
 //   movie stays, since a movie is never partway.
@@ -56,7 +56,7 @@ export function addedStatus(added: {
 
 // Where a title being added starts: where its user put it, or the latest
 // aired episode when they are caught up. A special never moves the position
-// (docs/architecture.md, Specials), so caught up on a show with only
+// (docs/shows.md, Specials), so caught up on a show with only
 // specials aired starts at the first regular season; being caught up records
 // the special, which sets them aside. A movie keeps the default, which
 // nothing reads, whatever the form held for an earlier TV result.

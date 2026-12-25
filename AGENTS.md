@@ -55,10 +55,10 @@ For orientation, read `docs/PROJECT_OVERVIEW.md` and follow its "Suggested Readi
 | Working on or answering questions about sync | `docs/sync.md`, and `docs/sync-scenarios.md` for end-to-end behavior |
 | Working on or answering questions about hosting: HTTPS and Caddy, device setup, the desktop app, the Linux packages | `docs/hosting.md` |
 | Working on or answering questions about persistence or shared systems | `docs/architecture.md` |
-| Changing Watch Now, Library, Recs, show dialogs or show-state rules (either client) | The matching web implementation, then `docs/client-differences.md` |
+| Changing Watch Now, Library, Recs, show dialogs or show-state rules (either client) | `docs/shows.md` and the matching web implementation, then `docs/client-differences.md` |
 | Building or changing UI | `docs/ui-patterns.md` |
 | Running, testing or verifying anything | `docs/DEVELOPMENT.md` |
-| Reversing or adding an architectural decision | `docs/architecture.md`, or `docs/sync.md` or `docs/hosting.md` for one in their areas |
+| Reversing or adding an architectural decision | `docs/architecture.md`, or `docs/shows.md`, `docs/sync.md` or `docs/hosting.md` for one in their areas |
 | Deferring work, or starting something that may already be planned | `docs/backlog/README.md` |
 | Preparing a release | `docs/RELEASE.md` |
 

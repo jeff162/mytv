@@ -267,7 +267,7 @@ class TmdbService {
   ///   `watch_providers`), so availability reads one shape;
   /// - no `service`: a movie's availability is worked out from all its
   ///   providers each time rather than from one picked service
-  ///   (architecture.md → Titles: TV and movies).
+  ///   (shows.md → Titles: TV and movies).
   ///
   /// The server's `movieDetailsAsStored` stores the same;
   /// `test/fixtures/tmdb-movie-details.json` holds both.

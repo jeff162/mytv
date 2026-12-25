@@ -4,7 +4,7 @@
  */
 
 // Find on TMDB: giving a title entered by hand the TMDB title it is
-// (_Find on TMDB_ in docs/architecture.md). Flutter's `title_match.dart` is
+// (_Find on TMDB_ in docs/shows.md). Flutter's `title_match.dart` is
 // the same, and test/fixtures/title-match.json holds both to it.
 //
 // - What TMDB knows is taken from it: the id, name, poster and details. What

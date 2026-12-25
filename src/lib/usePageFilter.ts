@@ -17,7 +17,7 @@ import {
 } from "./pageFilter";
 
 // The page filter is a view preference: kept per profile in this browser,
-// remembered across visits, and not synced (_Page filter_ in docs/architecture.md).
+// remembered across visits, and not synced (_Page filter_ in docs/shows.md).
 // One setting serves every page, each reading the groups it applies to.
 function storageKey(profileId: string) {
   return `mytv_page_filter_${profileId}`;

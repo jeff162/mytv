@@ -110,7 +110,7 @@ so phones use that. Build it when a native Android install is wanted, for exampl
 ### Skip a special from its card
 
 Skipping is only in Update Progress, so dismissing a special that is Up Next takes a tap on the card's
-specials line first ([Episode marks](../architecture.md#episode-marks)). If that proves too much, a Skip on
+specials line first ([Episode marks](../shows.md#episode-marks)). If that proves too much, a Skip on
 the card, shown only while a special is Up Next, is the place to add it.
 
 ## Server, web client and tooling

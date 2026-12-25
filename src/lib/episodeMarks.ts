@@ -6,7 +6,7 @@
 // --- Episode marks ---
 // The exceptions to a show's position, which says every regular episode up to
 // it was watched and none after it (see _Episode marks_ in
-// docs/architecture.md). Synced as the `episode_mark` entity. Flutter's
+// docs/shows.md). Synced as the `episode_mark` entity. Flutter's
 // `episode_marks.dart` is the same.
 // - A mark is watched, skipped, unwatched or cleared. Skipped is neither
 //   watched nor remaining.

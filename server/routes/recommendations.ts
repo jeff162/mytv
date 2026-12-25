@@ -190,7 +190,7 @@ profileRoute.delete("/api/recommendations/:id", (req, res) => {
 // this profile's sources it will be watched on, picked as Add Show picks
 // one. The recommendation's own service is where the recommender watches
 // it, so it is never copied, and nothing is added to Sources. A movie has
-// no service (architecture.md → Titles: TV and movies).
+// no service (shows.md → Titles: TV and movies).
 //
 // The show's id comes from the client (`id`), as with POST /api/shows, so
 // the client can list the show before the server answers, offline too.

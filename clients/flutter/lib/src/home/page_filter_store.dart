@@ -9,7 +9,7 @@ import '../shows/page_filter.dart';
 
 /// Each profile's page filter. It is a view preference: kept per profile on
 /// this device, remembered across launches, and not synced
-/// (_Page filter_ in docs/architecture.md). One setting serves every page, each
+/// (_Page filter_ in docs/shows.md). One setting serves every page, each
 /// reading the groups it applies to.
 ///
 /// A profile's filter is read from settings the first time it is asked for,

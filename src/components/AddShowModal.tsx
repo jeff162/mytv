@@ -109,7 +109,7 @@ export default function AddShowModal({
     customInfo.season > (firstRegularSeason(withoutSpecials(details?.seasons)) ?? 1);
   const mediaType: MediaType = picked ? picked.mediaType : customInfo.mediaType;
   // A movie has no position to set and no service to pick: its
-  // availability comes from all its TMDB providers (architecture.md →
+  // availability comes from all its TMDB providers (shows.md →
   // Titles: TV and movies).
   const isMovie = mediaType === "movie";
   const pickedYear = getRecommendationDetails(picked?.tmdbData)?.year;

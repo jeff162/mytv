@@ -60,7 +60,7 @@ frontend, but it should not be required for the installed app to open or manage 
   `baseVersions.progress` so stale offline edits cannot move progress backward; a stale edit may still
   apply when it moves the watch position farther ahead.
 - Episode marks: operations of their own, and the newest edit of each wins
-  ([Episode marks](../architecture.md#episode-marks)).
+  ([Episode marks](../shows.md#episode-marks)).
 - TMDB metadata and posters: cache/refresh data, not user-owned data. It can be replaced by the newest
   successful metadata refresh.
 - Recommendations and local sharing: preserve IDs and received/sent state through operations; local

@@ -12,7 +12,7 @@
 // A movie's availability is worked out from all of TMDB's providers each
 // time (JustWatch data, the watch region's only), never stored as a picked
 // service, because its value is answering "can I watch this now" as the
-// providers change (architecture.md → Titles: TV and movies).
+// providers change (shows.md → Titles: TV and movies).
 //
 // - Available: an included, free or ad-supported provider is one of the
 //   profile's sources that is on. Providers match sources as a show's
@@ -150,7 +150,7 @@ export interface WatchedOnSuggestions {
 // Where a watched movie may have been watched, for the archive dialog's
 // "Watched on" field. Once watched, the place is recorded as the movie's
 // service, because availability no longer matters and where it was
-// watched does not change (architecture.md → Titles: TV and movies).
+// watched does not change (shows.md → Titles: TV and movies).
 export function watchedOnSuggestions(
   tmdbData: Show["tmdbData"] | TmdbShowData | null | undefined,
   sources: Source[],

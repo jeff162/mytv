@@ -9,7 +9,7 @@ import 'show_payload_helper.dart';
 import 'title_identity.dart';
 
 /// One filter, set from the page header, that narrows Watch Now, the Library
-/// and Recs (see _Page filter_ in docs/architecture.md). Choices within a group widen
+/// and Recs (see _Page filter_ in docs/shows.md). Choices within a group widen
 /// the list (Sid or Alex); groups narrow each other (Sid and liked). A group
 /// that does not apply to a page is ignored there but keeps its setting.
 /// The web has the same rules (src/lib/pageFilter.ts), held to the same

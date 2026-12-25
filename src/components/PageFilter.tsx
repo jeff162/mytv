@@ -4,7 +4,7 @@
  */
 
 // The page filter's header button, its sheet, and the empty state a page
-// shows while the filter hides everything (_Page filter_ in docs/architecture.md).
+// shows while the filter hides everything (_Page filter_ in docs/shows.md).
 // There is no room for active-filter chips under the header, so the
 // button's tint and dot and the empty state are what say it is on.
 

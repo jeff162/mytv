@@ -75,7 +75,7 @@ String trackedShowLabel(String status) {
 ///   show (`SourceHelper.suggestServices`). Each season's episodes load from
 ///   TMDB when the stored data has only a count, as the web fetches them. A
 ///   movie has none of these: its availability comes from all its providers
-///   (architecture.md → Titles: TV and movies).
+///   (shows.md → Titles: TV and movies).
 /// - **Manual**: title and TV / Movie, and for TV the service and season
 ///   and episode numbers. A title of the same type already among
 ///   [libraryTitles] (ignoring case and surrounding spaces) is pointed out

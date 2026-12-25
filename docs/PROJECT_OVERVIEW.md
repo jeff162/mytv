@@ -4,6 +4,7 @@ This document is an orientation to the MyTV project: what it is for, how its
 parts fit together, how sync works, and where to start in the code.
 
 - [architecture.md](architecture.md) contains implementation rules
+- [shows.md](shows.md) contains the rules for shows, movies and recommendations
 - [sync.md](sync.md) contains the sync rules
 - [hosting.md](hosting.md) covers running and packaging the server
 - [client-differences.md](client-differences.md) details intentional differences between the Flutter and web versions of the app
@@ -190,16 +191,16 @@ syncing meanwhile.
 | Flutter local storage | `clients/flutter/lib/src/local/local_database.dart` |
 | Flutter session/discovery | `clients/flutter/lib/src/session/`, `clients/flutter/lib/src/discovery/`, `clients/flutter/lib/src/device/` |
 | Flutter sync | `clients/flutter/lib/src/sync/` |
-| Detailed architecture | `docs/architecture.md`, `docs/sync.md`, `docs/hosting.md` |
+| Detailed architecture | `docs/architecture.md`, `docs/shows.md`, `docs/sync.md`, `docs/hosting.md` |
 | Deliberate client differences | `docs/client-differences.md` |
 | Deferred and future work | `docs/backlog/` |
 
 ## Suggested Reading Order for New Work
 
 1. Read this overview and the relevant sections of `docs/architecture.md`,
-   `docs/sync.md` or `docs/hosting.md`.
+   `docs/shows.md`, `docs/sync.md` or `docs/hosting.md`.
 2. For changes affecting Watch Now, Library, Recs, show dialogs, or show-state rules,
-   inspect the corresponding web implementation first, and check
+   read `docs/shows.md`, inspect the corresponding web implementation first, and check
    `docs/client-differences.md` for where Flutter deliberately differs.
 3. For sync work, trace the full path: Flutter local mutation and queue,
    `LocalSyncService`/`SyncOrchestrator`, server sync route and applier,

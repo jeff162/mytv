@@ -230,7 +230,7 @@ function regularProgress(show: Show): { aired: number; watched: number; skipped:
 
 // --- Specials ---
 // Season 0 has a timeline of its own (_Specials_ under _Episode marks_ in
-// docs/architecture.md). Flutter's `ShowPayloadHelper` is the
+// docs/shows.md). Flutter's `ShowPayloadHelper` is the
 // same, and the specials cases of test/fixtures/show-parity.json hold both
 // to it.
 // - No position covers a special: its mark says its state, and without one it
@@ -313,7 +313,7 @@ function episodeKey({ season, episode }: { season: number; episode: number }): s
 }
 
 // The specials a show's card says are there (_Seeing unwatched specials_
-// under _Episode marks_ in docs/architecture.md): those that have aired and are neither
+// under _Episode marks_ in docs/shows.md): those that have aired and are neither
 // watched nor skipped, set aside or not, since "caught up" would otherwise
 // hide them. Only on a show being watched, one that is Up Next is not
 // counted again, and none while the user is going through them, when the
@@ -476,7 +476,7 @@ export function hasNewContent(show: Show) {
   if (show.lastAcknowledgedEpisode === `S${latest.season}E${latest.episode}`) return false;
 
   // If more than one episode is unwatched we quietly drop the
-  // "New Releases" badge — see AGENTS.md / docs/architecture.md
+  // "New Releases" badge — see _Notification System_ in docs/shows.md
   // for the notification-fatigue rationale. Specials set aside before do not
   // count.
   if (newUnwatchedCount(show) > 1) return false;
