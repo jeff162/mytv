@@ -94,7 +94,7 @@ const answerError: express.ErrorRequestHandler = (error, req, res, next) => {
   if (res.headersSent) return next(error);
   const declared = Number(error?.status ?? error?.statusCode);
   const status = Number.isInteger(declared) && declared >= 400 && declared < 600 ? declared : 500;
-  if (status >= 500) console.error(`[api] ${req.method} ${req.originalUrl} failed:`, error);
+  if (status >= 500) console.error("[api] %s %s failed:", req.method, req.originalUrl, error);
   res.status(status).json({
     // Express marks the errors whose message is safe to show (`expose`).
     error:

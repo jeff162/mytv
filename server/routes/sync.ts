@@ -785,7 +785,7 @@ function applyOrRefuse(
   } catch (error) {
     if (isTransientDatabaseError(error)) throw error;
     const { operationId, entityType, action } = operation;
-    console.error(`[sync] Refused ${entityType} ${action} ${operationId}:`, error);
+    console.error("[sync] Refused %s %s %s:", entityType, action, operationId, error);
     return { status: "skipped", reason: "the server could not save this change" };
   }
 }

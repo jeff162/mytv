@@ -66,7 +66,7 @@ export function exchangeTitles(profileId: string, send: unknown, want: unknown):
         stored.push({ mediaType, tmdbId, fetchedAt });
       }
     } catch (error) {
-      console.error(`[sync] Could not store title ${keyOf(sent)}:`, error);
+      console.error("[sync] Could not store title %s:", keyOf(sent), error);
     }
   }
 

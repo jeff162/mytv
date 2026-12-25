@@ -84,7 +84,7 @@ router.get("/api/image-proxy", async (req, res) => {
     fs.writeFileSync(filePath, buffer);
     sendCached(res, fileName);
   } catch (e) {
-    console.error(`Image proxy failed for ${url}:`, e);
+    console.error("Image proxy failed for %s:", url, e);
     res.redirect(url); // Fallback to original URL
   }
 });

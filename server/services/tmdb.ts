@@ -53,7 +53,7 @@ async function fetchTmdb<T = any>(pathAndQuery: string): Promise<T | null> {
     return await requestTmdb<T>(pathAndQuery);
   } catch (e) {
     if (!(e instanceof TmdbFailure && e.status != null)) {
-      console.error(`TMDB fetch failed for ${pathAndQuery}:`, e);
+      console.error("TMDB fetch failed for %s:", pathAndQuery, e);
     }
     return null;
   }
