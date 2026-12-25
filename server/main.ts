@@ -21,6 +21,7 @@ import { watchCaddyRoot } from "./caddyRootChange";
 import { DEFAULT_PORT } from "./caddy";
 import { describeServerBuild } from "./buildInfo";
 import { buildApi } from "./api";
+import { startReleaseChecks } from "./releaseCheck";
 import { allowedHostNames, refuseOtherHost } from "./hostCheck";
 import { repairDuplicates } from "./services/duplicateRepair";
 import { isTravelMode } from "../shared/travelMode";
@@ -153,6 +154,7 @@ async function startServer() {
     startFlutterWebServer(hostCheck, api, rootPath);
     if (!travelMode) void startBundledCaddy(DATA_DIR);
     watchCaddyRoot();
+    startReleaseChecks();
   });
 
   server.on("error", (err: NodeJS.ErrnoException) => {

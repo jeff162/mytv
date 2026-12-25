@@ -19,6 +19,7 @@ import { refuseReplayAfterRestore } from "./services/syncGenerations";
 
 import configRoutes from "./routes/config";
 import httpsRoutes from "./routes/https";
+import releaseCheckRoutes from "./routes/releaseCheck";
 import profilesRoutes from "./routes/profiles";
 import sourcesRoutes from "./routes/sources";
 import showsRoutes from "./routes/shows";
@@ -68,6 +69,7 @@ export function buildApi(): express.Router {
   api.use(imageProxyRoutes);
   api.use(configRoutes);
   api.use(httpsRoutes);
+  api.use(releaseCheckRoutes);
   api.use(profilesRoutes);
   api.use(sourcesRoutes);
   api.use(showsRoutes);

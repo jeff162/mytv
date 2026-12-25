@@ -25,6 +25,8 @@ import CertificatePanel from "./components/CertificatePanel";
 import CertificateChangedNotice from "./components/CertificateChangedNotice";
 import DeviceSetupPanel from "./components/DeviceSetupPanel";
 import HouseholdSourcesDialog from "./components/HouseholdSourcesDialog";
+import { ReleaseBanner, ReleaseCheckSettings } from "./components/ReleaseCheck";
+import { useReleaseCheck, type ReleaseCheck } from "./lib/useReleaseCheck";
 import { api, ServerSlowError, type ReplayRefusal, type ReplayRefusals } from "./lib/api";
 import { SHARED_MESSAGES } from "./lib/sharedMessages";
 import type { HttpsInfo, ServerCertificate } from "./lib/types";
@@ -255,7 +257,7 @@ function OfflineIndicator() {
 }
 
 // In Local Mode, it uses custom UI to switch/edit SQLite profiles.
-function Settings() {
+function Settings({ releaseCheck }: { releaseCheck: ReleaseCheck }) {
   const { activeProfile, serverConfig, updateProfile } = useAuth();
   const { refresh } = useLibrary();
   const toast = useToast();
@@ -516,6 +518,7 @@ function Settings() {
                 Build {__APP_BUILD__}
               </p>
             )}
+            <ReleaseCheckSettings check={releaseCheck} />
             <div className="mt-5 space-y-1 text-xs text-zinc-500 dark:text-zinc-400">
               <p>© 2026 Jeffrey Orlin</p>
               <p>Licensed under PolyForm Noncommercial 1.0.0</p>
@@ -622,6 +625,7 @@ function Main() {
     useAuth();
   const { refetch, refreshIfDue } = useLibrary();
   const { pendingDotCount, markPendingSeen } = useRecs();
+  const releaseCheck = useReleaseCheck();
 
   // Put the server name in the browser tab so tabs open on different
   // servers can be told apart. The default name adds nothing, so keep the
@@ -722,6 +726,7 @@ function Main() {
   return (
     <div className="h-[100svh] bg-zinc-50 dark:bg-zinc-950 max-w-lg mx-auto border-x border-zinc-100 dark:border-zinc-900 shadow-xl relative overflow-hidden flex flex-col">
       <OfflineIndicator />
+      <ReleaseBanner check={releaseCheck} />
       <div className="flex-1 overflow-hidden relative">
         <PullToRefresh
           onRefresh={handlePullToRefresh}
@@ -742,7 +747,7 @@ function Main() {
               {activeTab === "watch-now" && <WatchNow onAddClick={() => setIsAddModalOpen(true)} />}
               {activeTab === "library" && <ShowList onAddClick={() => setIsAddModalOpen(true)} />}
               {activeTab === "recommendations" && <RecList />}
-              {activeTab === "settings" && <Settings />}
+              {activeTab === "settings" && <Settings releaseCheck={releaseCheck} />}
             </motion.main>
           </AnimatePresence>
         </PullToRefresh>

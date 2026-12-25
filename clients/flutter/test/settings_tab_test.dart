@@ -8,7 +8,10 @@ import 'package:mytv_flutter/src/local/local_models.dart';
 import 'package:mytv_flutter/src/session/session_models.dart';
 import 'package:mytv_flutter/src/settings/settings_tab.dart';
 import 'package:mytv_flutter/src/sources/household_sources_service.dart';
+import 'package:mytv_flutter/src/update/release_check.dart';
 import 'package:mytv_flutter/src/update/web_build_update.dart';
+
+import 'support/fake_release_server.dart';
 
 void main() {
   testWidgets('settings no longer exposes profile management controls', (
@@ -142,6 +145,40 @@ void main() {
 
     await tester.tap(find.text('Reload to update'));
     expect(reloads, 1);
+  });
+
+  testWidgets('about turns the release check on and links to what it found', (
+    tester,
+  ) async {
+    _useLargeTestView(tester);
+    final opened = <Uri>[];
+    final check = fakeReleaseCheck(
+      FakeReleaseServer(known: false),
+      fetchLatest: () async => '99.0.0',
+    );
+    addTearDown(check.dispose);
+    await tester.pumpWidget(
+      _settingsHarness(
+        profiles: const [AppProfile(id: 'profile-1', name: 'Main')],
+        releaseCheck: check,
+        onOpenLink: (url) async => opened.add(url),
+      ),
+    );
+    await tester.scrollUntilVisible(
+      find.text('About'),
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('About'));
+    await tester.pumpAndSettle();
+    expect(check.enabled, isFalse);
+    expect(find.textContaining('99.0.0'), findsNothing);
+
+    await tester.tap(find.text('Check for New Releases'));
+    await tester.pumpAndSettle();
+    expect(check.enabled, isTrue);
+    await tester.tap(find.textContaining('99.0.0'));
+    expect(opened, [myTvLatestReleaseUrl]);
   });
 
   testWidgets('opening about looks for a newer build itself', (tester) async {
@@ -680,6 +717,7 @@ Widget _settingsHarness({
   VoidCallback? onManageSources,
   Future<void> Function(Uri url)? onOpenLink,
   WebBuildUpdate? webBuildUpdate,
+  ReleaseCheck? releaseCheck,
 }) {
   return MaterialApp(
     home: Scaffold(
@@ -733,6 +771,7 @@ Widget _settingsHarness({
         onRefreshShowData: onRefreshShowData ?? () {},
         onManageSources: onManageSources ?? () {},
         onOpenLink: onOpenLink ?? (_) async {},
+        releaseCheck: releaseCheck ?? fakeReleaseCheck(FakeReleaseServer()),
         webBuildUpdate:
             webBuildUpdate ??
             WebBuildUpdate(

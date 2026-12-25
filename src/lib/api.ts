@@ -55,6 +55,7 @@ import type { EpisodeMarkEdit } from "./episodeMarks";
 import type { MediaType } from "./titleIdentity";
 import { API_PROTOCOL_HEADER, API_PROTOCOL_VERSION } from "./protocol";
 import { STALE_SOURCE_VERSION, type SourceBaseVersions } from "./sourceVersions";
+import type { ReleaseStatus } from "./releaseCheck";
 
 // --- API Client Strategy ---
 // There is no login: every request carries the active profile's id
@@ -1027,6 +1028,26 @@ export const api = {
       "/api/https/acknowledge-certificate",
       { method: "POST", body: JSON.stringify({ sha256 }) },
       { onlineOnly: true },
+    );
+  },
+  // Looking for new MyTV releases (server/routes/releaseCheck.ts). Online only: it is the server's
+  // setting, and a change replayed later could undo someone else's.
+  async getReleaseStatus(): Promise<ReleaseStatus> {
+    return fetchWithAuth("/api/release-check", {}, { onlineOnly: true });
+  },
+  async setReleaseCheckEnabled(enabled: boolean): Promise<ReleaseStatus> {
+    return fetchWithAuth(
+      "/api/release-check",
+      { method: "PUT", body: JSON.stringify({ enabled }) },
+      { onlineOnly: true },
+    );
+  },
+  // Longer than the server waits for GitHub.
+  async checkForRelease(): Promise<ReleaseStatus> {
+    return fetchWithAuth(
+      "/api/release-check/now",
+      { method: "POST" },
+      { onlineOnly: true, timeoutMs: 15_000 },
     );
   },
   // Any failure answers from the saved copy, not only an unreachable server:

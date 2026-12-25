@@ -896,7 +896,8 @@ component.
   are served. A new constant is added in both files. One the server reads is also defined for the Electron
   main process, in the same config, and for the packaged server (`vite.server.config.ts`).
 - **The server** gives the version and build stamp in its first log line, so a log sent with a problem says
-  what was running (`server/buildInfo.ts`). A later line does the same for the Flutter web build.
+  what was running (`server/buildInfo.ts`). It also gets the repository's address, where it looks for a new
+  release. A later line does the same for the Flutter web build.
 - **Flutter** reads a generated file, `clients/flutter/lib/src/generated/app_metadata.dart`. Run
   `npm run gen:flutter-metadata` after changing the version or address; `flutterMetadata.test.ts` fails until
   you do. It is committed so that `flutter run` works without an npm step.
@@ -909,6 +910,29 @@ until you do. Only messages that must match belong there; each client words its 
 **Releases**: `npm run release` sets the version and tags the same commit ([RELEASE.md](RELEASE.md)). The two
 go together because the version is read at build time, so a tag pushed without the bump builds installers that
 disagree with their release name.
+
+### Checking for a new release
+
+The household can have MyTV look for new releases, from About in either app. It only tells the user: nothing
+is downloaded. It is off until someone turns it on, because it contacts GitHub, which sees the household's
+internet address. The request carries nothing about the household's data.
+
+- **The server does the looking** (`server/releaseCheck.ts`), at most once every `RELEASE_CHECK_INTERVAL_MS`.
+  The setting and the last answer are the server's, so one device's choice covers everyone on it.
+- **A device looks for itself only when it has to** (`ReleaseCheck` in Flutter): when the newest answer it
+  has, the server's or its own, is older than that interval, because a device may be away from its server for
+  months. It reads the server's setting and answer when it opens, comes back to the front, or finds the server
+  again. A device with no server has its own setting.
+- **An automatic check that fails says nothing** and waits `RELEASE_RETRY_INTERVAL_MS`. Check Now, which works
+  with the setting off, says when it fails.
+- **Only the version is kept, not an address from GitHub's answer.** The apps link to the repository's own
+  latest release.
+- **A release is news only while the server does not have it.** Once the server is upgraded, the Flutter web
+  build offers its own reload instead (_Flutter web build_, New builds).
+- **The banner is dismissed for one release**, on that device or browser. About goes on showing it.
+
+`test/fixtures/release-check.json` holds both clients to the same rules for reading GitHub's answer,
+comparing versions and when a check is due.
 
 ### Pull-to-refresh and portal'd modals
 

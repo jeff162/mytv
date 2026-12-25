@@ -74,6 +74,8 @@ Backup, and Replace and Delete All My Data for a profile on the server.
 - **Local Configuration** (device name, server connection, TMDB key, sync controls) is Flutter's alone,
   since it belongs to the installed app.
 - **About** adds View licenses, because Flutter must show its bundled packages' licenses.
+- **Checking for new releases.** Flutter can ask GitHub itself when it has been away from the server, and
+  has its own setting when it has no server ([architecture.md](architecture.md#checking-for-a-new-release)).
 - **Manage Data offline** keeps both sections, turning off only what needs the server (above).
 - **Clear Device Data** follows Delete All My Data, because a device can hold profiles on no server and
   nothing else removes them.

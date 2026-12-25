@@ -9,8 +9,8 @@ import 'package:material_ui/material_ui.dart';
 /// needs no bar on a device that works without a server; a connected
 /// server shows as a dot on the profile button instead.
 ///
-/// The web build also uses it to offer a newer build from the server, the
-/// one notice that can be dismissed ([onDismiss]).
+/// It also offers a newer web build from the server and announces a new
+/// MyTV release, the two notices that can be dismissed ([onDismiss]).
 class SyncBanner extends StatelessWidget {
   const SyncBanner({
     super.key,

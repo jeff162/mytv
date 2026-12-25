@@ -37,7 +37,7 @@ export const BASELINE_SCHEMA_VERSION = 47;
  * bump the version in `shared/protocol.json` (see `src/lib/protocol.ts`)
  * and convert the sync log here along with the rows.
  */
-export const LATEST_SCHEMA_VERSION = 55;
+export const LATEST_SCHEMA_VERSION = 56;
 
 /**
  * Instants are stored as INTEGER UTC epoch milliseconds (see
@@ -221,7 +221,10 @@ export function buildBaseSchema(db: Database.Database): void {
       singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
       instanceId TEXT NOT NULL,
       createdAt INTEGER NOT NULL DEFAULT ${NOW_MS},
-      caddyRootSha256 TEXT
+      caddyRootSha256 TEXT,
+      releaseCheckEnabled INTEGER NOT NULL DEFAULT 0,
+      releaseCheckedAt INTEGER,
+      latestRelease TEXT
     );
 
     CREATE TABLE IF NOT EXISTS sync_operations (
@@ -703,6 +706,16 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
           deviceId TEXT NOT NULL,
           PRIMARY KEY (privateProfileId, deviceId)
         )
+      `);
+    },
+
+    // Whether the household looks for new releases, and what it last found
+    // (server/releaseCheck.ts).
+    56: (db) => {
+      db.exec(`
+        ALTER TABLE instance ADD COLUMN releaseCheckEnabled INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE instance ADD COLUMN releaseCheckedAt INTEGER;
+        ALTER TABLE instance ADD COLUMN latestRelease TEXT;
       `);
     },
   };

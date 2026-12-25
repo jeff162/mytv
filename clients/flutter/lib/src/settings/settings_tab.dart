@@ -16,6 +16,7 @@ import '../sources/household_sources_service.dart';
 import '../shows/just_watch_credit.dart';
 import '../theme/mytv_theme.dart';
 import '../theme/web_widgets.dart';
+import '../update/release_check.dart';
 import '../update/web_build_update.dart';
 
 class SettingsTab extends StatelessWidget {
@@ -36,6 +37,7 @@ class SettingsTab extends StatelessWidget {
     required this.onManageSources,
     required this.onOpenLink,
     required this.webBuildUpdate,
+    required this.releaseCheck,
     this.onOpenStorageRisk,
     this.onOpenCertificatePanel,
     this.onOpenDeviceSetup,
@@ -81,6 +83,10 @@ class SettingsTab extends StatelessWidget {
   /// The dialog listens to it directly, since a dialog does not rebuild
   /// with the home screen.
   final WebBuildUpdate webBuildUpdate;
+
+  /// The check for new releases, which About turns on and off. Listened to
+  /// by the dialog for the same reason.
+  final ReleaseCheck releaseCheck;
 
   /// Opens the page explaining that this device's data could be lost (see
   /// `StorageRiskPage`). Null when it is safe, which hides the note.
@@ -240,6 +246,7 @@ class SettingsTab extends StatelessWidget {
         serverHost: Uri.tryParse(data.config.serverBaseUrl.trim())?.authority,
         onOpenLink: onOpenLink,
         webBuildUpdate: webBuildUpdate,
+        releaseCheck: releaseCheck,
       ),
     );
   }
@@ -466,12 +473,14 @@ class _MyTvAboutDialog extends StatefulWidget {
   const _MyTvAboutDialog({
     required this.onOpenLink,
     required this.webBuildUpdate,
+    required this.releaseCheck,
     this.serverName,
     this.serverHost,
   });
 
   final Future<void> Function(Uri url) onOpenLink;
   final WebBuildUpdate webBuildUpdate;
+  final ReleaseCheck releaseCheck;
 
   /// Shown only while connected, as the web always is.
   final String? serverName;
@@ -497,6 +506,7 @@ class _MyTvAboutDialogState extends State<_MyTvAboutDialog> {
   void initState() {
     super.initState();
     unawaited(widget.webBuildUpdate.check());
+    unawaited(widget.releaseCheck.refresh());
   }
 
   /// Downloads the server's build and restarts the app with it, whether or
@@ -692,6 +702,12 @@ class _MyTvAboutDialogState extends State<_MyTvAboutDialog> {
                 ),
               );
             },
+          ),
+          const SizedBox(height: 20),
+          _ReleaseCheckSettings(
+            check: widget.releaseCheck,
+            sharedWithServer: serverName != null,
+            onOpenLink: widget.onOpenLink,
           ),
           const SizedBox(height: 20),
           Text('© 2026 Jeffrey Orlin', style: smallGrey),
@@ -1023,6 +1039,164 @@ class _StorageRiskNote extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The part of About that turns the check for new releases on and shows
+/// what it found, as the web's (`src/components/ReleaseCheck.tsx`).
+class _ReleaseCheckSettings extends StatefulWidget {
+  const _ReleaseCheckSettings({
+    required this.check,
+    required this.sharedWithServer,
+    required this.onOpenLink,
+  });
+
+  final ReleaseCheck check;
+
+  /// Whether the setting is the server's, and so everyone's on it.
+  final bool sharedWithServer;
+  final Future<void> Function(Uri url) onOpenLink;
+
+  @override
+  State<_ReleaseCheckSettings> createState() => _ReleaseCheckSettingsState();
+}
+
+class _ReleaseCheckSettingsState extends State<_ReleaseCheckSettings> {
+  bool _busy = false;
+
+  /// Shown here, since a toast behind the dialog would go unseen.
+  String? _error;
+
+  Future<void> _run(Future<String?> Function() action) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final error = await action();
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _error = error;
+    });
+  }
+
+  Future<String?> _checkNow() async => await widget.check.checkNow()
+      ? null
+      : "Couldn't get the latest release from GitHub.";
+
+  // Turning it on looks at once, so the user sees that it works.
+  Future<String?> _setEnabled(bool enabled) async {
+    try {
+      await widget.check.setEnabled(enabled);
+    } catch (error) {
+      debugPrint('Changing the release check failed: $error');
+      return "Couldn't reach the server, so this wasn't changed.";
+    }
+    return enabled ? _checkNow() : null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
+    final small = TextStyle(fontSize: 11, color: palette.textSecondary);
+    return ListenableBuilder(
+      listenable: widget.check,
+      builder: (context, _) {
+        final check = widget.check;
+        final available = check.available;
+        final checkedAt = check.checkedAt;
+        final error = _error;
+        final checked = checkedAt == null
+            ? 'Not checked yet'
+            : 'Last checked '
+                  '${MaterialLocalizations.of(context).formatShortDate(checkedAt)}'
+                  '${check.upToDate ? ' · Up to date' : ''}';
+        return Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: palette.surfaceMuted,
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (available != null) ...[
+                DialogButton(
+                  label: 'MyTV $available is available',
+                  primary: true,
+                  onPressed: () => widget.onOpenLink(myTvLatestReleaseUrl),
+                ),
+                const SizedBox(height: 12),
+              ],
+              MergeSemantics(
+                child: Semantics(
+                  toggled: check.enabled,
+                  enabled: !_busy,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: _busy
+                        ? null
+                        : () => _run(() => _setEnabled(!check.enabled)),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Check for New Releases',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: palette.textStrong,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        _Toggle(value: check.enabled, enabled: !_busy),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Asks GitHub about once a week'
+                '${widget.sharedWithServer ? ', for everyone on this server' : ''}. '
+                'GitHub sees your internet address, but nothing about your '
+                'shows.',
+                style: small,
+              ),
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  Expanded(child: Text(checked, style: small)),
+                  TextButton(
+                    onPressed: _busy ? null : () => _run(_checkNow),
+                    style: TextButton.styleFrom(
+                      foregroundColor: palette.accent,
+                      minimumSize: Size.zero,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 8,
+                      ),
+                      textStyle: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    child: Text(_busy ? 'Checking…' : 'Check Now'),
+                  ),
+                ],
+              ),
+              if (error != null)
+                Text(
+                  error,
+                  style: TextStyle(fontSize: 11, color: palette.danger),
+                ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

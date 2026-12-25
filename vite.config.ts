@@ -25,12 +25,13 @@ export default defineConfig(({ mode }) => {
   // scripts/packageNotices.js folds this file and the main process's into the Electron package's
   // notices.
   const webNotices = createNotices({ title: "Third-party software in the MyTV web app." });
-  // The version and build stamp, for the web app's About and for the server bundled into the main
-  // process, which logs which build it is (server/buildInfo.ts). The stamp is read once when Vite
+  // The version, build stamp and repository, for the web app's About and for the server bundled into
+  // the main process, which logs which build it is and looks for new releases (server/buildInfo.ts). The stamp is read once when Vite
   // starts, so `npm run dev` shows the commit it was started on.
   const buildDefines = {
     __APP_VERSION__: JSON.stringify(pkg.version),
     __APP_BUILD__: JSON.stringify(describeBuild()),
+    __APP_REPO_URL__: JSON.stringify(pkg.homepage || ""),
   };
   const mainNotices = createNotices({
     title: "Third-party software in the MyTV desktop app's main process.",
@@ -72,7 +73,6 @@ export default defineConfig(({ mode }) => {
       // the About pill in Settings; type declarations live in
       // src/vite-env.d.ts.
       ...buildDefines,
-      __APP_REPO_URL__: JSON.stringify(pkg.homepage || ""),
       __APP_NOTICES_URL__: JSON.stringify(`/${NOTICES_FILE}`),
     },
     resolve: {

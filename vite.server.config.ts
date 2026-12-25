@@ -26,10 +26,12 @@ const pkg = require("./package.json");
 export default defineConfig({
   plugins: [createNotices({ title: "Third-party software bundled into the MyTV server." })()],
   ssr: { noExternal: true },
-  // Which build this is, for the server's first log line (server/buildInfo.ts).
+  // Which build this is, for the server's first log line, and the repository it looks for new
+  // releases in (server/buildInfo.ts).
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
     __APP_BUILD__: JSON.stringify(describeBuild()),
+    __APP_REPO_URL__: JSON.stringify(pkg.homepage || ""),
   },
   // public/ holds the web app's icons and manifest, which the web build copies into dist/.
   publicDir: false,

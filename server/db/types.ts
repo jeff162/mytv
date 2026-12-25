@@ -150,6 +150,10 @@ export interface InstanceRow {
   instanceId: string;
   createdAt: number;
   caddyRootSha256: string | null;
+  // Looking for new MyTV releases (server/releaseCheck.ts).
+  releaseCheckEnabled: 0 | 1;
+  releaseCheckedAt: number | null;
+  latestRelease: string | null;
 }
 
 export interface SyncOperationRow {

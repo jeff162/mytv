@@ -52,4 +52,5 @@ Checklist to validate the release before publishing:
 
 ## 5. Publish
 
-Change the draft to be public.
+Change the draft to be public. **Check Now** in About, on a server still running the previous release, should
+then show the new one.

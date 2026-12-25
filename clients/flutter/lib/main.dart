@@ -12,6 +12,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'src/config/client_config.dart';
 import 'src/config/config_precedence_service.dart';
 import 'src/contacts/friend_network_sheet.dart';
+import 'src/generated/app_metadata.dart';
 import 'src/generated/shared_messages.dart';
 import 'src/contacts/contact_mutation_service.dart';
 import 'src/backup/backup_export.dart';
@@ -98,6 +99,7 @@ import 'src/tmdb/tmdb_models.dart';
 import 'src/tmdb/tmdb_key_provisioning_service.dart';
 import 'src/tmdb/tmdb_service.dart';
 import 'src/update/web_build.dart';
+import 'src/update/release_check.dart';
 import 'src/update/web_build_update.dart';
 
 void main() {
@@ -183,6 +185,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   final Map<SortList, ListSort> _listSorts = {};
   ({String? profileId, String text}) _search = (profileId: null, text: '');
   late final WebBuildUpdate _webBuildUpdate;
+  late final ReleaseCheck _releaseCheck;
   HomeSnapshotService? _homeSnapshotService;
   SessionBootstrapService? _bootstrapService;
   late Future<HomeSnapshot> _snapshotFuture;
@@ -398,6 +401,14 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       reload: reloadToServedBuild,
     )..addListener(_onWebBuildUpdateChanged);
     unawaited(_webBuildUpdate.check());
+    _releaseCheck = ReleaseCheck(
+      runningVersion: myTvProductVersion,
+      server: ReleaseCheckServer(_serverConnectionService),
+      fetchLatest: fetchLatestRelease,
+      readSetting: LocalDatabase.instance.getSetting,
+      writeSetting: (key, value) =>
+          LocalDatabase.instance.setSetting(key: key, value: value),
+    )..addListener(_onReleaseCheckChanged);
     unawaited(_requestPersistentStorage());
     unawaited(_loadWatchNowView());
     unawaited(_loadLibraryState());
@@ -420,6 +431,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       // A Home Screen app is mostly resumed rather than started, so a new
       // build is looked for here too.
       unawaited(_webBuildUpdate.check());
+      unawaited(_releaseCheck.refresh());
       _httpsAskedOf = null;
     }
   }
@@ -460,6 +472,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     _offerServerSwitch(data.session.serverIdentityChange);
     unawaited(_copyTmdbKeyIfMissing(data));
     unawaited(_refreshHouseholdInbox(data));
+    // After the load, which is what learns the server on a first start.
+    unawaited(_releaseCheck.refresh());
     return data;
   }
 
@@ -477,7 +491,10 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     final reachable = data.session.instanceId.isNotEmpty;
     final cameBack = reachable && _serverReachable != true;
     _serverReachable = reachable;
-    if (cameBack) _requestOpportunisticSync();
+    if (cameBack) {
+      _requestOpportunisticSync();
+      unawaited(_releaseCheck.refresh());
+    }
   }
 
   Future<void> _evaluateScheduledTasks() async {
@@ -706,7 +723,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   /// does the question about a household source list that is gone, which only
   /// a profile that syncs nothing else can have.
   /// All need the user to act on their data, so they win over a newer
-  /// build, which waits behind them.
+  /// build, which waits behind them, and a new release waits behind that.
   Widget? _syncBanner(HomeSnapshot data) {
     final protocolBanner = _protocolMismatchBanner();
     if (protocolBanner != null) return protocolBanner;
@@ -726,7 +743,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       );
     }
     final count = data.collisionsToDecide;
-    if (count == 0) return _webBuildBanner();
+    if (count == 0) return _webBuildBanner() ?? _releaseBanner();
     return SyncBanner(
       message: count == 1
           ? '1 change needs your choice'
@@ -1040,6 +1057,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     _householdInbox.dispose();
     _pageFilters.dispose();
     _webBuildUpdate.dispose();
+    _releaseCheck.dispose();
     _serverConnectionService.protocolMismatch.removeListener(
       _onProtocolMismatchChanged,
     );
@@ -2538,6 +2556,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       _selectedTabIndex = 0;
       _libraryState = LibraryState.wantToWatch;
       _pageFilters.forgetAll();
+      _releaseCheck.forget();
       _hasHydratedUiFromSnapshot = false;
       _discoveredServers = const [];
 
@@ -3930,6 +3949,10 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     if (mounted) setState(() {});
   }
 
+  void _onReleaseCheckChanged() {
+    if (mounted) setState(() {});
+  }
+
   void _onProtocolMismatchChanged() {
     if (mounted) setState(() {});
   }
@@ -3957,6 +3980,15 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
           onTap: () {},
         );
     }
+  }
+
+  Widget? _releaseBanner() {
+    if (!_releaseCheck.showBanner) return null;
+    return SyncBanner(
+      message: 'MyTV ${_releaseCheck.available} is available',
+      onTap: () => unawaited(_openLink(myTvLatestReleaseUrl)),
+      onDismiss: () => unawaited(_releaseCheck.dismiss()),
+    );
   }
 
   Widget? _webBuildBanner() {
@@ -4201,6 +4233,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       onManageSources: _openSourcesPage,
       onOpenLink: _openLink,
       webBuildUpdate: _webBuildUpdate,
+      releaseCheck: _releaseCheck,
       onOpenStorageRisk: _storageRiskOpener(data),
       onOpenCertificatePanel: _serverCertificate == null
           ? null

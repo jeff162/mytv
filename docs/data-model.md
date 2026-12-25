@@ -177,7 +177,8 @@ that started again would look like a restore.
 
 Its `instanceId` is how devices and backups tell one server from another ([Cross-system backup
 warnings](architecture.md#cross-system-backup-warnings)). It also remembers the certificate authority devices
-were told to trust.
+were told to trust, and whether the household looks for new releases and what was last found ([Checking for a
+new release](architecture.md#checking-for-a-new-release)).
 
 ## On a device
 

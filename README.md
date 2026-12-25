@@ -90,7 +90,7 @@ Once the app is on your phone ([Set Up Phones and Tablets](./docs/SETUP.md#set-u
 
 **How do I get updates?** Update the server and the phones follow. Download the new version from [Releases](https://github.com/jeff162/mytv/releases/latest) and follow **Upgrading** in its [setup section](./docs/SETUP.md). Your data stays where it is. Each phone picks up the new version at its next launch while it can reach the server. If it doesn't, a banner offers **Tap to reload**, and **Settings > About** shows that a new version is waiting.
 
-**How do I find out about new versions?** MyTV doesn't check for you. On GitHub, choose **Watch > Custom > Releases** on the MyTV repository to get an email for each release.
+**How do I find out about new versions?** Turn on **Check for New Releases** in **Settings > About**, and MyTV shows a banner when there is one. **Check Now** looks right away. For an email instead, choose **Watch > Custom > Releases** on the MyTV repository on GitHub.
 
 **Moving the server to another machine:** see [Moving the Server](./docs/SETUP.md#moving-the-server).
 
