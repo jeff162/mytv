@@ -20,7 +20,7 @@ profile stays private on the device. Visiting another household's server is a se
   sends. What sets it apart is that it lives on one device, so the labels say that. A household profile
   created while the server cannot be reached is not private but waiting to join, and joins by itself
   on the next sync that reaches the server; the chooser marks private and waiting profiles
-  ([architecture](../architecture.md#local-first-sync-model)). The device a server profile
+  ([sync](../sync.md)). The device a server profile
   belongs to can make it Local to device, which takes it off the server and the household's other
   devices; on every other device the choice is locked. That is the device that made it, until the web
   app's editor gives it to another device or leaves it unowned. Its name and picture are synced like any other edit, so
@@ -33,7 +33,7 @@ profile stays private on the device. Visiting another household's server is a se
 - **Private profiles can use the household source list** while another profile does
   ([architecture](../architecture.md#source-scoping-per-profile-vs-household)).
 - **A device lists its own profiles**, and Flutter's editor removes a server profile from the device
-  only, leaving it on the server ([architecture](../architecture.md#local-first-sync-model)). The web
+  only, leaving it on the server ([sync](../sync.md)). The web
   deletes any profile from the server. Deleting one from a device needs its own design: when a profile
   disappears from the server, the devices that used it keep their data as a device-only copy rather than
   lose it, so every other device using it would be left holding one.
@@ -44,7 +44,7 @@ Every request to the server takes its address from one gate, which settles the s
 this is the server the device knows or a different one, the switch question
 ([architecture](../architecture.md#cross-system-backup-warnings)). A database put back from an older copy
 is noticed when a device reads the sync generations, by the run of the server it last synced during and
-how far into the log it has seen ([architecture](../architecture.md#local-first-sync-model)). One more
+how far into the log it has seen ([sync](../sync.md)). One more
 question belongs in the same opening negotiation if guest connections are built: whether this device is
 home or a guest ([guest-connections.md](guest-connections.md#joining-as-a-guest)), which needs a native
 app.

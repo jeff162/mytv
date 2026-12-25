@@ -803,7 +803,7 @@ function mayMakeSecondCopy({ entityType, action, payload }: NormalizedSyncOperat
 // stale version of a source's details, availability or links, an update
 // to a row deleted since, or a delete of a row edited since. It is refused
 // but not discarded: the device holds it, with the server's row, for its
-// user to decide ("Pull, then push" in docs/architecture.md), and sends it again on each
+// user to decide ("Pull, then push" in docs/sync.md), and sends it again on each
 // sync until then, so one whose collision has gone is taken. A stale
 // progress edit is not one: the farther position wins, by rule, as the
 // newest of other edits does.

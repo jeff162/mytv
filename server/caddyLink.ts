@@ -3,7 +3,7 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-// What the server learns from Caddy for setting up devices (docs/architecture.md → "Local App
+// What the server learns from Caddy for setting up devices (docs/hosting.md → "Local App
 // Hosting"): the root certificate each device installs, and the address of the Flutter build's
 // HTTPS site that devices are given.
 //

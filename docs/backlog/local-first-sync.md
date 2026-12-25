@@ -91,7 +91,7 @@ frontend, but it should not be required for the installed app to open or manage 
    rule), and Flutter refreshes from the canonical snapshot, asking first when it has queued changes.
    Apply-level rejected operations are rejected server-side instead of applied, and Flutter records a
    small local rejected-operation report before refreshing from pull/snapshot data. Collisions no rule settles are held for the user
-   instead (`architecture.md`, "Pull, then push").
+   instead (`sync.md`, "Pull, then push").
 
 5. Client work.
 

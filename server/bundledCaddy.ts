@@ -4,7 +4,7 @@
  */
 
 // Runs the Caddy an installation carries, so a household's HTTPS works without setting Caddy up
-// (docs/architecture.md → "Local App Hosting"). The server starts it as a child process with the
+// (docs/hosting.md → "Local App Hosting"). The server starts it as a child process with the
 // config from server/caddy.ts, restarts it if it exits, and stops it when the server stops. The
 // headless Linux packages and the desktop app both run Caddy this way, so the two setups cannot
 // drift apart.

@@ -4,7 +4,7 @@
  */
 
 // Options on the server's entry point that print something and exit without
-// starting a server (docs/architecture.md → "Local App Hosting"
+// starting a server (docs/hosting.md → "Local App Hosting"
 // and "Headless Linux server packages").
 //
 // - Anything it does not know is refused with the usage, rather than ignored:

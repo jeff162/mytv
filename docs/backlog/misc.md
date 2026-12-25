@@ -153,7 +153,7 @@ let the user tell which case it is without looking it up.
 
 ### Try the Linux server `.deb` on a Raspberry Pi
 
-The headless server packages ([architecture.md](../architecture.md#headless-linux-server-packages))
+The headless server packages ([hosting.md](../hosting.md#headless-linux-server-packages))
 install on a Pi running 64-bit Raspberry Pi OS and the service starts. Still to check: it starts at
 boot, an upgrade keeps the settings and data and restarts the service (and, from a build before
 `--server`, brings the new unit with it), and remove then purge leave `/var/lib/mytv` and the `mytv`

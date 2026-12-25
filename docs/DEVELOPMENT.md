@@ -115,7 +115,7 @@ development database.
 ## Bundled Caddy
 
 The packages carry Caddy, and the server runs it to give phones their HTTPS address
-([architecture](architecture.md#local-app-hosting-household-instance)). A checkout runs it only when
+([hosting](hosting.md#local-app-hosting-household-instance)). A checkout runs it only when
 told where it is:
 
 ```bash
@@ -141,7 +141,7 @@ compiled into Caddy; fetching refuses a version without them.
 ## Building the Linux Server Packages
 
 The headless server for Linux and a Raspberry Pi, with no Electron
-([architecture.md](architecture.md#headless-linux-server-packages)), as a tarball and a `.deb`:
+([hosting.md](hosting.md#headless-linux-server-packages)), as a tarball and a `.deb`:
 
 ```bash
 npm run pack:server                        # x64 and arm64

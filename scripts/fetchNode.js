@@ -4,7 +4,7 @@
  */
 
 // Fetches the Node that the headless Linux packages carry (scripts/packServer.js;
-// docs/architecture.md → "Headless Linux server packages"). It writes
+// docs/hosting.md → "Headless Linux server packages"). It writes
 // `build/node/linux-<arch>/` holding `node` and Node's LICENSE.
 //
 // - Bundled rather than taken from the distribution, because distributions lag and a bundled one

@@ -29,7 +29,7 @@
 //     it was away.
 //
 // The device syncs the profile first and makes it private on its own once
-// this succeeds. See docs/architecture.md, _Local-First Sync Model_.
+// this succeeds. See docs/sync.md, _Taking a server profile local_.
 
 import { db } from "../db";
 import type { PrivateProfileRow, ProfileRow } from "../db/types";

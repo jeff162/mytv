@@ -31,7 +31,7 @@ enum SyncResetPrompt {
 enum SyncResetChoice { server, device }
 
 /// Asks whether to take the server's copy or keep this device's after a
-/// reset (see `docs/architecture.md`, _Restores and wipes reach devices_).
+/// reset (see `docs/sync.md`, _Restores and wipes reach devices_).
 /// It closes only from its buttons, because syncing on with neither choice
 /// would put this device's old copy on top of the server's.
 ///

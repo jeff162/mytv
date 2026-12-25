@@ -4,7 +4,7 @@
  */
 
 // Fetches the Caddy that MyTV's packages carry and the server runs (`npm run fetch:caddy`;
-// docs/architecture.md → "Headless Linux server packages").
+// docs/hosting.md → "Headless Linux server packages").
 //
 //   node scripts/fetchCaddy.js                       # this machine's platform
 //   node scripts/fetchCaddy.js --platform linux --arch arm64

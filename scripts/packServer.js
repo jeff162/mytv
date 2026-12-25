@@ -5,7 +5,7 @@
 
 // `npm run pack:server` (through scripts/pack.js, which reads the options and checks the Flutter
 // web build first): builds the headless Linux packages of the server, a tarball and a
-// `.deb`, for x64 and arm64 (docs/architecture.md → "Headless Linux server packages").
+// `.deb`, for x64 and arm64 (docs/hosting.md → "Headless Linux server packages").
 //
 //   npm run pack:server                          # both architectures
 //   npm run pack:server -- --arch arm64          # only one: a Raspberry Pi's, here

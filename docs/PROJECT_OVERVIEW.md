@@ -4,6 +4,8 @@ This document is an orientation to the MyTV project: what it is for, how its
 parts fit together, how sync works, and where to start in the code.
 
 - [architecture.md](architecture.md) contains implementation rules
+- [sync.md](sync.md) contains the sync rules
+- [hosting.md](hosting.md) covers running and packaging the server
 - [client-differences.md](client-differences.md) details intentional differences between the Flutter and web versions of the app
 - [backlog/](backlog/README.md) contains the possible future projects
 
@@ -121,7 +123,7 @@ removed is not copied again.
 
 Sync is **profile sync**. The server coordinates the copies of a profile, but
 each device's copy is a real database that can be changed offline. The full
-rules are in [architecture.md](architecture.md#local-first-sync-model).
+rules are in [sync.md](sync.md).
 
 ### Normal flow
 
@@ -188,13 +190,14 @@ syncing meanwhile.
 | Flutter local storage | `clients/flutter/lib/src/local/local_database.dart` |
 | Flutter session/discovery | `clients/flutter/lib/src/session/`, `clients/flutter/lib/src/discovery/`, `clients/flutter/lib/src/device/` |
 | Flutter sync | `clients/flutter/lib/src/sync/` |
-| Detailed architecture | `docs/architecture.md` |
+| Detailed architecture | `docs/architecture.md`, `docs/sync.md`, `docs/hosting.md` |
 | Deliberate client differences | `docs/client-differences.md` |
 | Deferred and future work | `docs/backlog/` |
 
 ## Suggested Reading Order for New Work
 
-1. Read this overview and the relevant sections of `docs/architecture.md`.
+1. Read this overview and the relevant sections of `docs/architecture.md`,
+   `docs/sync.md` or `docs/hosting.md`.
 2. For changes affecting Watch Now, Library, Recs, show dialogs, or show-state rules,
    inspect the corresponding web implementation first, and check
    `docs/client-differences.md` for where Flutter deliberately differs.

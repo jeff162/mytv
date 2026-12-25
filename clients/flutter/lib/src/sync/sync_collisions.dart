@@ -6,7 +6,7 @@ import 'dart:convert';
 // Most changes that meet a change from elsewhere are settled by rule on the
 // server: the farther watch position wins, and for fields without a version
 // the newest edit wins. The rest are collisions for the user to decide
-// ("Pull, then push" in docs/architecture.md):
+// ("Pull, then push" in docs/sync.md):
 //
 //   - a source's details, availability or links changed here and elsewhere
 //     since this device's copy (their versions differ);

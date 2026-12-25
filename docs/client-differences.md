@@ -12,7 +12,7 @@ page lives in both clients is under _Practical Entry Points_ in [PROJECT_OVERVIE
 ## Working without a server
 
 The Flutter app keeps its own database and works offline; the web app needs the server for everything
-([architecture.md](architecture.md#local-first-sync-model)). So where the web turns a page or action off
+([sync.md](sync.md)). So where the web turns a page or action off
 while the server cannot be reached, Flutter does the work on the device and syncs it later:
 
 - Add Title and Find on TMDB search TMDB directly, and Add Title and Update Progress also fetch directly
@@ -49,7 +49,7 @@ Backup, and Replace and Delete All My Data for a profile on the server.
 - **Belongs to.** Only the web app's profile editor changes who a profile belongs to: a device that
   has synced it recently, or none (unowned). Flutter shows the owner when Local to device is locked, and
   tells the user when a profile no longer belongs to their device
-  ([architecture.md](architecture.md#local-first-sync-model)).
+  ([sync.md](sync.md)).
 - **Profile chooser.** Flutter adds the device name to a profile that belongs to a device, to tell same-named
   profiles apart, and marks a profile that is private or waiting to join the server.
 - **Delete profile (not yet the same).** Flutter's Delete removes a server profile from this device

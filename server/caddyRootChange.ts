@@ -3,7 +3,7 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-// Noticing that Caddy's root certificate changed (the whole picture is in docs/architecture.md).
+// Noticing that Caddy's root certificate changed (the whole picture is in docs/hosting.md).
 // Devices trust the root, so a new one (Caddy's data lost, Caddy reinstalled, the server moved)
 // leaves every installed app unable to connect, and on the device that looks like the server being
 // off. The server is the only place that can see it.

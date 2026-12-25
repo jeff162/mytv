@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # SPDX-FileCopyrightText: 2026 Jeffrey Orlin
 
-# The mytv-server .deb's setup after its files are unpacked (docs/architecture.md →
+# The mytv-server .deb's setup after its files are unpacked (docs/hosting.md →
 # "Headless Linux server packages").
 #
 # - The data folder and the settings file are made here, only when missing, rather than shipped

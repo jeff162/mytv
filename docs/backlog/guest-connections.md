@@ -20,7 +20,7 @@ waits until a native build that travels is in real use.
 
 A profile has one home server, the one it syncs with. Switching servers is moving house: one-way and
 rare, and profiles the new server does not list stay on the device as private
-([architecture](../architecture.md#local-first-sync-model)). Going back and forth between two servers
+([sync](../sync.md)). Going back and forth between two servers
 is not supported, because a profile's data would have two servers to sync with. A guest connection
 exists so that a device never has to switch for a visit: nothing of the profile syncs to the host, and
 only sends cross.

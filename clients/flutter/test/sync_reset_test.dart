@@ -17,7 +17,7 @@ import 'package:mytv_flutter/src/sync/sync_types.dart';
 import 'support/test_database.dart';
 
 // A restore or wipe on the server reaches this device through sync
-// generations (docs/architecture.md, "Restores and wipes reach devices";
+// generations (docs/sync.md, "Restores and wipes reach devices";
 // docs/sync-scenarios.md scenario 15). These tests run the orchestrator
 // against a fake server that refuses changes the way the real one does.
 

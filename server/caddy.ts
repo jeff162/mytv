@@ -3,7 +3,7 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-// MyTV's Caddy config, built from `.env` (docs/architecture.md → "HTTPS
+// MyTV's Caddy config, built from `.env` (docs/hosting.md → "HTTPS
 // through Caddy").
 //
 // - The HTTPS name and ports are settings rather than typed into a

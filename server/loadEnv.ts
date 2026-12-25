@@ -14,7 +14,7 @@
 //
 // MYTV_ENV_FILE names the file instead of `.env` in the working directory.
 // The headless Linux packages' `mytv` command sets it, because their settings
-// are not in the folder the server runs from (docs/architecture.md
+// are not in the folder the server runs from (docs/hosting.md
 // → "Headless Linux server packages").
 //
 // - It says which file it read, by its full path, or that there is none

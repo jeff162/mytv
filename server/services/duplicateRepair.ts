@@ -6,7 +6,7 @@
 // Combines rows that are one thing stored twice, run at startup.
 //
 // - Sources: a list holds one source per name, ignoring case and
-//   surrounding spaces (architecture.md → source invariants). Every write
+//   surrounding spaces (docs/sync.md → source invariants). Every write
 //   path refuses a second one now, but lists written before that, and the
 //   household lists copied from them, can hold two.
 // - Shows and recommendations: a second copy of a title is combined when it

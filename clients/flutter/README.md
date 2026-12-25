@@ -4,7 +4,7 @@ The Flutter client is the version of MyTV which runs on an iOS or Android device
 
 For current status see
 [docs/PROJECT_OVERVIEW.md](../../docs/PROJECT_OVERVIEW.md). Synchronization details
-live in [docs/architecture.md](../../docs/architecture.md).
+live in [docs/sync.md](../../docs/sync.md).
 
 ## Code Layout
 

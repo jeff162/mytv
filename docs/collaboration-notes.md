@@ -133,7 +133,9 @@ looks right goes to the user, with what to click and what correct looks like.
   mismatch reveals a design question rather than a stale fact, raise it with the user first.
 - **Pick the right home:**
   - `architecture.md`: detailed rules, cross-subsystem contracts, and architectural decisions with their
-    reasons.
+    reasons, except those in the next two files.
+  - `sync.md`: the same for sync between devices and the server.
+  - `hosting.md`: the same for running, packaging and reaching the server.
   - `sync-scenarios.md`: end-to-end sync behavior.
   - `client-differences.md`: a deliberate difference between the clients.
   - `ui-patterns.md`: UI conventions.

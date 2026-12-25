@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # SPDX-FileCopyrightText: 2026 Jeffrey Orlin
 
-# Cleans up after the mytv-server .deb is removed (docs/architecture.md → "Headless
+# Cleans up after the mytv-server .deb is removed (docs/hosting.md → "Headless
 # Linux server packages").
 #
 # - Removing leaves the service enabled, so installing again starts it as before.

@@ -4,11 +4,11 @@ A household does not have to run an always-on server. It needs a laptop or other
 its devices: it installs the Windows or Mac desktop package with Caddy for HTTPS, and each phone or
 tablet installs the Flutter web build from it. The laptop is still the server, just one that
 is often off. That fits the sync model as it is: installed apps work offline and sync when they can
-reach the server ([architecture.md](../architecture.md#local-first-sync-model)).
+reach the server ([sync.md](../sync.md)).
 
 This is the Windows and Mac household setup, whether the computer is a
 laptop or one that stays on. The headless Linux equivalent is built
-([architecture.md](../architecture.md#headless-linux-server-packages)).
+([hosting.md](../hosting.md#headless-linux-server-packages)).
 
 The bundled Caddy is checked on Windows and Mac ([below](#what-it-needs)). The rest came up while
 deciding to keep the native builds and is not scheduled: the questions below need a design discussion
@@ -21,7 +21,7 @@ before it is built.
   build and the server serves it on its own port ([architecture](../architecture.md#flutter-web-build)),
   bound to the laptop itself, so phones reach it only through HTTPS.
 - **The desktop package provides HTTPS by bundling Caddy**, which the server runs with the code the
-  headless Linux packages use ([architecture.md](../architecture.md#desktop-app-electron)). Checked on
+  headless Linux packages use ([hosting.md](../hosting.md#desktop-app-electron)). Checked on
   Windows and Mac:
   - Caddy's `tls internal` tries to add its root certificate to the machine's trust store on first run,
     which needs administrator rights. The phones are what need to trust it, not the laptop, so the
@@ -29,7 +29,7 @@ before it is built.
   - Windows asks twice the first time, once for MyTV and once for Caddy, whether to allow them on the
     network. Allowing Private networks is enough, provided the home network is set to Private, and
     phones then reach both. The answers hold when the app is started again. The installer now adds
-    these rules itself ([architecture.md](../architecture.md#desktop-app-electron)), so only the
+    these rules itself ([hosting.md](../hosting.md#desktop-app-electron)), so only the
     portable build asks.
   - The bundled Caddy has no admin interface on Windows (`admin off`); it starts with the app and stops
     when the app quits.
@@ -39,7 +39,7 @@ before it is built.
     the firewall on, whether Caddy may accept incoming connections. Both need Allow, or phones cannot
     find MyTV by name or reach the HTTPS address; the user guide says so. The bundled Caddy starts with
     the app and stops when it quits. An Android phone reached the app from the desktop app's QR code,
-    tapping past the certificate warning as [setting up a device](../architecture.md#local-app-hosting-household-instance)
+    tapping past the certificate warning as [setting up a device](../hosting.md#local-app-hosting-household-instance)
     expects.
 
 ## Questions to settle

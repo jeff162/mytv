@@ -1,7 +1,7 @@
 ; SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ; SPDX-FileCopyrightText: 2026 Jeffrey Orlin
 
-; The Windows installer's firewall rules (docs/architecture.md → "Desktop App (Electron)").
+; The Windows installer's firewall rules (docs/hosting.md → "Desktop App (Electron)").
 ; electron-builder includes this file in the NSIS installer by its name and place.
 ;
 ; - Without a rule for a program that listens on the network, Windows asks the user whether to allow
