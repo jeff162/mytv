@@ -589,11 +589,11 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
       <header
         className={cn(
           "sticky top-0 z-40 bg-zinc-50/90 dark:bg-zinc-900/90 backdrop-blur-md pb-4 -mx-4 px-4 transition-all duration-300 -mt-4 pt-4",
-          isShareMode
-            ? "border-b border-zinc-200 dark:border-zinc-800 shadow-sm py-4 mb-6"
-            : "mb-2",
+          isShareMode ? "border-b border-zinc-200 dark:border-zinc-800 shadow-sm mb-6" : "mb-2",
         )}
       >
+        {/* Share mode replaces only the title row. The filter, search, sort and
+            states stay, so one share can pick from any of them. */}
         {isShareMode ? (
           <div className="flex-1 min-w-0 flex items-center justify-between w-full">
             <div className="flex items-center gap-3">
@@ -616,84 +616,85 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
                 </p>
               </div>
             </div>
-            <button
-              onClick={() => setShowShareModal(true)}
-              disabled={shareShowIds.length === 0}
-              className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 active:scale-95 transition-all text-white rounded-2xl text-sm font-bold shadow-sm flex items-center gap-2 disabled:opacity-50 disabled:active:scale-100"
-            >
-              <Share2 size={16} />
-              Next
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <PageFilterButton page={filterPage} state={pageFilter} />
+              <button
+                onClick={() => setShowShareModal(true)}
+                disabled={shareShowIds.length === 0}
+                className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 active:scale-95 transition-all text-white rounded-2xl text-sm font-bold shadow-sm flex items-center gap-2 disabled:opacity-50 disabled:active:scale-100"
+              >
+                <Share2 size={16} />
+                Next
+              </button>
+            </div>
           </div>
         ) : (
-          <>
-            <div className="flex justify-between items-start gap-4">
-              <div className="flex-1 min-w-0 flex items-start gap-3">
-                <div className="mt-1">
-                  <ProfileButton />
-                </div>
-                <div className="flex-1 min-w-0 mt-0.5">
-                  <div className="flex items-center gap-2 mb-1">
-                    <h1 className="text-2xl font-bold text-zinc-900 dark:text-zinc-100 italic tracking-tight truncate">
-                      My Library
-                    </h1>
-                    <button
-                      onClick={() => setIsSourceManagerOpen(true)}
-                      className="p-1.5 text-zinc-400 hover:text-indigo-600 transition-colors bg-white dark:bg-zinc-800 border border-zinc-100 dark:border-zinc-700 rounded-lg shadow-sm shrink-0"
-                      title="Manage Sources"
-                    >
-                      <Radio size={14} />
-                    </button>
-                  </div>
-                  <div className="text-[10px] text-zinc-500 font-bold tracking-widest truncate pb-1">
-                    {subtitle}
-                  </div>
-                </div>
+          <div className="flex justify-between items-start gap-4">
+            <div className="flex-1 min-w-0 flex items-start gap-3">
+              <div className="mt-1">
+                <ProfileButton />
               </div>
-
-              <div className="flex items-center gap-2 shrink-0">
-                <PageFilterButton page={filterPage} state={pageFilter} />
-                <button
-                  onClick={onAddClick}
-                  className="p-1.5 bg-indigo-600 text-white rounded-lg shadow-sm hover:bg-indigo-700 transition-transform active:scale-95 shrink-0"
-                  title="Add Title"
-                >
-                  <Plus size={20} />
-                </button>
+              <div className="flex-1 min-w-0 mt-0.5">
+                <div className="flex items-center gap-2 mb-1">
+                  <h1 className="text-2xl font-bold text-zinc-900 dark:text-zinc-100 italic tracking-tight truncate">
+                    My Library
+                  </h1>
+                  <button
+                    onClick={() => setIsSourceManagerOpen(true)}
+                    className="p-1.5 text-zinc-400 hover:text-indigo-600 transition-colors bg-white dark:bg-zinc-800 border border-zinc-100 dark:border-zinc-700 rounded-lg shadow-sm shrink-0"
+                    title="Manage Sources"
+                  >
+                    <Radio size={14} />
+                  </button>
+                </div>
+                <div className="text-[10px] text-zinc-500 font-bold tracking-widest truncate pb-1">
+                  {subtitle}
+                </div>
               </div>
             </div>
-            <ListControls
-              search={search}
-              onSearch={setSearch}
-              sort={searching ? undefined : { list: state, value: sort, onChange: setSort }}
-              className="mt-3"
-            />
-            {!searching && (
-              <div
-                role="tablist"
-                aria-label="What to list"
-                className="flex bg-zinc-100 dark:bg-zinc-800 p-1 rounded-xl mt-2"
+
+            <div className="flex items-center gap-2 shrink-0">
+              <PageFilterButton page={filterPage} state={pageFilter} />
+              <button
+                onClick={onAddClick}
+                className="p-1.5 bg-indigo-600 text-white rounded-lg shadow-sm hover:bg-indigo-700 transition-transform active:scale-95 shrink-0"
+                title="Add Title"
               >
-                {offeredStates.map(({ key, label, tab }) => (
-                  <button
-                    key={key}
-                    role="tab"
-                    aria-selected={state === key}
-                    onClick={() => setState(key)}
-                    // Sized to its label: five of equal width do not fit a phone.
-                    className={cn(
-                      "flex-auto min-w-0 truncate px-1.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition-all whitespace-nowrap",
-                      state === key
-                        ? "bg-white dark:bg-zinc-700 shadow-sm text-zinc-900 dark:text-zinc-100"
-                        : "text-zinc-500",
-                    )}
-                  >
-                    {tab ?? label}
-                  </button>
-                ))}
-              </div>
-            )}
-          </>
+                <Plus size={20} />
+              </button>
+            </div>
+          </div>
+        )}
+        <ListControls
+          search={search}
+          onSearch={setSearch}
+          sort={searching ? undefined : { list: state, value: sort, onChange: setSort }}
+          className="mt-3"
+        />
+        {!searching && (
+          <div
+            role="tablist"
+            aria-label="What to list"
+            className="flex bg-zinc-100 dark:bg-zinc-800 p-1 rounded-xl mt-2"
+          >
+            {offeredStates.map(({ key, label, tab }) => (
+              <button
+                key={key}
+                role="tab"
+                aria-selected={state === key}
+                onClick={() => setState(key)}
+                // Sized to its label: five of equal width do not fit a phone.
+                className={cn(
+                  "flex-auto min-w-0 truncate px-1.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition-all whitespace-nowrap",
+                  state === key
+                    ? "bg-white dark:bg-zinc-700 shadow-sm text-zinc-900 dark:text-zinc-100"
+                    : "text-zinc-500",
+                )}
+              >
+                {tab ?? label}
+              </button>
+            ))}
+          </div>
         )}
       </header>
 

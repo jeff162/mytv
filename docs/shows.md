@@ -219,6 +219,8 @@ so "what am I watching?" and "where is that show?" each have one answer. The sta
   only while a show is suspended. It starts on Want to Watch and is remembered, which keeps the page about
   what to watch next without hiding the rest. It is pinned with the search and sort, because tabs that
   scrolled away would leave a sort on screen without the tab it belongs to.
+- **Share mode keeps the Library's search, sort, filter and states**, replacing only the title row, so one
+  share can pick shows from different states. The picks and their count hold while the list changes.
 - **Suspended is not a status.** It comes from the show's source and covers the status beneath it, so
   turning the source on puts the show back where it was. A watching show on a paused source leaves Watch
   Now, since it cannot be watched, and is listed under Suspended; a Want to Watch one stays under Want to

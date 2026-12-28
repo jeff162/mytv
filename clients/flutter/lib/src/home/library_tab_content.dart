@@ -280,64 +280,75 @@ class LibraryTabContent extends StatelessWidget {
             ScrollToTop(
               listKey: '${state.name}|${controls.viewKey}|$listKey',
               sliver: PinnedHeaderSliver(
-                child: ColoredBox(
-                  color: palette.page,
-                  child: shareSelection != null
-                      ? _ShareModeHeader(
-                          selectedCount: shareSelection.length,
-                          onCancel: onCancelShare,
-                          onNext: onShareSelected,
-                        )
-                      : Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Column(
-                            spacing: 4,
-                            children: [
-                              PageHeader(
-                                title: 'My Library',
-                                subtitle: state.subtitle,
-                                leading: profileButton,
-                                titleAction: PageIconButton.outlined(
-                                  icon: Icons.sensors,
-                                  tooltip: 'Manage Sources',
-                                  onPressed: onManageSources,
-                                ),
-                                trailing: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  spacing: 8,
-                                  children: [
-                                    ?filterButton,
-                                    PageAddButton(
-                                      tooltip: 'Add title',
-                                      onPressed: onAddShow,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              ListControlsBar(
-                                controls: controls,
-                                sortList: controls.searching
-                                    ? null
-                                    : state.sortList,
-                              ),
-                              if (!controls.searching)
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 4),
-                                  child: _StateFilter(
-                                    value: state,
-                                    offered: [
-                                      for (final option in LibraryState.values)
-                                        if (option != LibraryState.suspended ||
-                                            hasSuspendedShows ||
-                                            state == option)
-                                          option,
-                                    ],
-                                    onChanged: onStateChanged,
-                                  ),
-                                ),
-                            ],
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: palette.page,
+                    border: shareSelection == null
+                        ? null
+                        : Border(
+                            bottom: BorderSide(color: palette.borderStrong),
                           ),
+                    boxShadow: shareSelection == null ? null : palette.shadowSm,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      spacing: 4,
+                      children: [
+                        // Share mode replaces only the title row. The filter,
+                        // search, sort and states stay, so one share can pick
+                        // from any of them.
+                        if (shareSelection != null)
+                          _ShareModeBar(
+                            selectedCount: shareSelection.length,
+                            filterButton: filterButton,
+                            onCancel: onCancelShare,
+                            onNext: onShareSelected,
+                          )
+                        else
+                          PageHeader(
+                            title: 'My Library',
+                            subtitle: state.subtitle,
+                            leading: profileButton,
+                            titleAction: PageIconButton.outlined(
+                              icon: Icons.sensors,
+                              tooltip: 'Manage Sources',
+                              onPressed: onManageSources,
+                            ),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              spacing: 8,
+                              children: [
+                                ?filterButton,
+                                PageAddButton(
+                                  tooltip: 'Add title',
+                                  onPressed: onAddShow,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ListControlsBar(
+                          controls: controls,
+                          sortList: controls.searching ? null : state.sortList,
                         ),
+                        if (!controls.searching)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: _StateFilter(
+                              value: state,
+                              offered: [
+                                for (final option in LibraryState.values)
+                                  if (option != LibraryState.suspended ||
+                                      hasSuspendedShows ||
+                                      state == option)
+                                    option,
+                              ],
+                              onChanged: onStateChanged,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -1145,16 +1156,18 @@ class _LibraryShowCardState extends State<_LibraryShowCard> {
 
 enum _CardShareState { off, selectable, selected }
 
-/// The header that replaces the page header in share mode, as on the web:
-/// cancel, the selection count, and Next to open the Share sheet.
-class _ShareModeHeader extends StatelessWidget {
-  const _ShareModeHeader({
+/// The bar that replaces the title row in share mode, as on the web: cancel,
+/// the selection count, the page filter, and Next to open the Share sheet.
+class _ShareModeBar extends StatelessWidget {
+  const _ShareModeBar({
     required this.selectedCount,
+    required this.filterButton,
     required this.onCancel,
     required this.onNext,
   });
 
   final int selectedCount;
+  final Widget? filterButton;
   final VoidCallback onCancel;
   final VoidCallback onNext;
 
@@ -1162,102 +1175,97 @@ class _ShareModeHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final enabled = selectedCount > 0;
     final palette = MyTvPalette.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: palette.borderStrong)),
-        boxShadow: palette.shadowSm,
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(
-          children: [
-            Tooltip(
-              message: 'Cancel sharing',
-              child: Material(
-                color: palette.surfaceStrong,
-                shape: const CircleBorder(),
-                child: InkWell(
-                  customBorder: const CircleBorder(),
-                  onTap: onCancel,
-                  child: SizedBox(
-                    width: 40,
-                    height: 40,
-                    child: Icon(
-                      Icons.close,
-                      size: 18,
-                      color: palette.textSecondary,
-                    ),
-                  ),
+    return Row(
+      children: [
+        Tooltip(
+          message: 'Cancel sharing',
+          child: Material(
+            color: palette.surfaceStrong,
+            shape: const CircleBorder(),
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: onCancel,
+              child: SizedBox(
+                width: 40,
+                height: 40,
+                child: Icon(
+                  Icons.close,
+                  size: 18,
+                  color: palette.textSecondary,
                 ),
               ),
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '$selectedCount Selected',
-                    style: TextStyle(
-                      fontSize: 18,
-                      height: 1,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: -0.45,
-                      color: palette.text,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'SHARE MODE',
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 1,
-                      color: palette.textSecondary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Opacity(
-              opacity: enabled ? 1 : .5,
-              child: Material(
-                color: palette.accent,
-                borderRadius: BorderRadius.circular(16),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(16),
-                  onTap: enabled ? onNext : null,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: 10,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.share_outlined,
-                          size: 16,
-                          color: palette.onAccent,
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          'Next',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            color: palette.onAccent,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
+          ),
         ),
-      ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '$selectedCount Selected',
+                style: TextStyle(
+                  fontSize: 18,
+                  height: 1,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.45,
+                  color: palette.text,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'SHARE MODE',
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 1,
+                  color: palette.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (filterButton case final button?) ...[
+          button,
+          const SizedBox(width: 8),
+        ],
+        Opacity(
+          opacity: enabled ? 1 : .5,
+          child: Material(
+            color: palette.accent,
+            borderRadius: BorderRadius.circular(16),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: enabled ? onNext : null,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 10,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.share_outlined,
+                      size: 16,
+                      color: palette.onAccent,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Next',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: palette.onAccent,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

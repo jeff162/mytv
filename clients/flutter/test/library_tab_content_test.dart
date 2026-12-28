@@ -675,6 +675,7 @@ void main() {
     LocalShow? toggledShow;
     var cancelled = false;
     var nextTapped = false;
+    LibraryState? openedState;
     final shows = [
       for (final (id, title) in [('show-1', 'Alpha'), ('show-2', 'Beta')])
         LocalShow(
@@ -690,6 +691,7 @@ void main() {
       buildLibrary(
         shows: shows,
         shareSelection: {'show-1'},
+        onStateChanged: (state) => openedState = state,
         onShareShow: (show) => toggledShow = show,
         onCancelShare: () => cancelled = true,
         onShareSelected: () => nextTapped = true,
@@ -698,9 +700,13 @@ void main() {
 
     expect(find.text('1 Selected'), findsOneWidget);
     expect(find.text('My Library'), findsNothing);
-    expect(find.text('To Watch'), findsNothing);
+    expect(find.byType(TextField), findsOneWidget);
     expect(find.text('Share'), findsNothing);
     expect(find.text('Selected'), findsOneWidget);
+
+    // The other states stay in reach, so a share can pick from any of them.
+    await tester.tap(find.text('To Watch'));
+    expect(openedState, LibraryState.wantToWatch);
 
     await tester.tap(find.text('Select'));
     expect(toggledShow?.id, 'show-2');
