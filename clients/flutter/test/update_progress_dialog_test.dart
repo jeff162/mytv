@@ -75,8 +75,7 @@ Future<void> _tap(WidgetTester tester, Finder finder) async {
   await tester.pumpAndSettle();
 }
 
-Future<void> _save(WidgetTester tester) =>
-    _tap(tester, find.text('Save Changes'));
+Future<void> _save(WidgetTester tester) => _tap(tester, find.byTooltip('Save'));
 
 /// A season of [count] aired episodes named "Episode title N", and [future]
 /// more not yet aired.
@@ -174,12 +173,12 @@ void main() {
     );
     expect(find.text('Episode title 1'), findsOneWidget);
     expect(find.text('Episode title 10'), findsNothing);
+    // Nothing to save, and nothing to ask about on closing.
     await _save(tester);
-
-    final request = harness.request!;
-    expect(request.status, 'watching');
-    expect(request.payloadUpdates, isEmpty);
-    expect(request.marks, isEmpty);
+    expect(find.text('Update Show'), findsOneWidget);
+    await _tap(tester, find.byTooltip('Close'));
+    expect(find.text('Update Show'), findsNothing);
+    expect(harness.request, isNull);
   });
 
   testWidgets('a tap is watched up to here, and a future episode cannot be '
@@ -715,7 +714,9 @@ void main() {
       payload: {'currentSeason': 1, 'currentEpisode': 3},
     );
     final unmoved = await _open(tester, show);
+    tester.widget<ServicePicker>(find.byType(ServicePicker)).onChanged('Hulu');
     await _save(tester);
+    expect(unmoved.request!.service, 'Hulu');
     expect(unmoved.request!.status, 'want-to-watch');
     expect(unmoved.request!.payloadUpdates, isEmpty);
 
@@ -755,6 +756,6 @@ void main() {
     await _tap(tester, find.text('Find on TMDB to list its episodes'));
     expect(asked, 1);
     expect(harness.request, isNull);
-    expect(find.text('Save Changes'), findsNothing);
+    expect(find.byTooltip('Save'), findsNothing);
   });
 }

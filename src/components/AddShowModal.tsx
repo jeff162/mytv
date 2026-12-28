@@ -8,9 +8,8 @@ import { useAuth } from "../lib/AuthContext";
 import { useLibrary } from "../lib/LibraryContext";
 import { api, ServerUnreachableError } from "../lib/api";
 import { useServerCheck } from "../lib/useServerReachable";
-import { X, Loader2, ArrowRight } from "lucide-react";
+import { Loader2, ArrowRight } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import PageHeader from "./PageHeader";
 import {
   cn,
   firstRegularSeason,
@@ -73,6 +72,7 @@ export default function AddShowModal({
   // Who recommended it and why, so a show added on a friend's word records
   // both from the start.
   const [recommenders, setRecommenders] = useState<RecommenderEntry[]>([]);
+  const [typingRecommender, setTypingRecommender] = useState(false);
   const [notes, setNotes] = useState("");
   const [step, setStep] = useState<"search" | "confirm" | "manual">(enableAI ? "search" : "manual");
   const [titleInput, setTitleInput] = useState("");
@@ -107,6 +107,14 @@ export default function AddShowModal({
     customInfo.caughtUp ||
     customInfo.episode > 0 ||
     customInfo.season > (firstRegularSeason(withoutSpecials(details?.seasons)) ?? 1);
+  // A picked title, or anything entered.
+  const unsaved =
+    !!picked ||
+    titleInput.trim() !== "" ||
+    notes.trim() !== "" ||
+    typingRecommender ||
+    recommenders.length > 0 ||
+    (step === "manual" && JSON.stringify(customInfo) !== JSON.stringify(EMPTY_CUSTOM_INFO));
   const mediaType: MediaType = picked ? picked.mediaType : customInfo.mediaType;
   // A movie has no position to set and no service to pick: its
   // availability comes from all its TMDB providers (shows.md →
@@ -381,28 +389,45 @@ export default function AddShowModal({
 
   const hasHiddenSuggestions = !showAllResults && suggestions.length > visibleSuggestions.length;
 
+  const addButtons = (
+    <div className="px-5 pb-5 pt-3 space-y-2 border-t border-zinc-100 dark:border-zinc-800">
+      <div className="flex gap-3 pt-1">
+        <button
+          onClick={handleCancelAction}
+          className="px-4 text-xs font-black uppercase tracking-widest text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors"
+        >
+          Back
+        </button>
+        <button
+          onClick={() => void handleSave(false)}
+          disabled={loading || (step === "manual" && !customInfo.title)}
+          className="flex-1 bg-indigo-600 text-white py-3.5 rounded-2xl font-black uppercase tracking-widest shadow-xl shadow-indigo-100 dark:shadow-none hover:bg-indigo-700 active:scale-[0.98] transition-all disabled:opacity-30 flex items-center justify-center gap-2"
+        >
+          {loading && <Loader2 size={16} className="animate-spin" />}
+          {isMovie || !started ? "Want to Watch" : "Add to Watching"}
+        </button>
+      </div>
+      {!isMovie && !started && (
+        <button
+          onClick={() => void handleSave(true)}
+          disabled={loading || (step === "manual" && !customInfo.title)}
+          className="w-full py-2 rounded-2xl text-xs font-black uppercase tracking-widest text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 transition-colors disabled:opacity-30"
+        >
+          Start Watching
+        </button>
+      )}
+    </div>
+  );
+
   return (
     <Dialog
       width="lg"
-      label={step === "manual" ? "Manual Entry" : "Add Title"}
-      header={
-        <div className="px-5 pt-5">
-          <PageHeader
-            title={step === "manual" ? "Manual Entry" : "Add Title"}
-            subtitle={step === "manual" ? "Enter manually" : "Search shows and movies"}
-            hideProfile
-            rightContent={
-              <button
-                onClick={onClose}
-                className="p-2 text-zinc-400 hover:text-zinc-600 transition-colors"
-              >
-                <X size={20} />
-              </button>
-            }
-          />
-        </div>
-      }
-      bodyClassName="px-5 pb-5"
+      title={step === "manual" ? "Manual Entry" : "Add Title"}
+      subtitle={step === "manual" ? "Enter manually" : "Search shows and movies"}
+      onClose={onClose}
+      unsaved={unsaved}
+      footer={step !== "search" && addButtons}
+      bodyClassName="p-5"
     >
       {step === "search" ? (
         <div className="space-y-4">
@@ -710,6 +735,7 @@ export default function AddShowModal({
               id="add-show-recommended-by"
               value={recommenders}
               onChange={setRecommenders}
+              onTyping={setTypingRecommender}
             />
           </div>
 
@@ -730,32 +756,6 @@ export default function AddShowModal({
               className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-3 py-2.5 focus:border-indigo-500 outline-none text-base sm:text-sm resize-none"
             />
           </div>
-
-          <div className="flex gap-3 pt-1">
-            <button
-              onClick={handleCancelAction}
-              className="px-4 text-xs font-black uppercase tracking-widest text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors"
-            >
-              Back
-            </button>
-            <button
-              onClick={() => void handleSave(false)}
-              disabled={loading || (step === "manual" && !customInfo.title)}
-              className="flex-1 bg-indigo-600 text-white py-3.5 rounded-2xl font-black uppercase tracking-widest shadow-xl shadow-indigo-100 dark:shadow-none hover:bg-indigo-700 active:scale-[0.98] transition-all disabled:opacity-30 flex items-center justify-center gap-2"
-            >
-              {loading && <Loader2 size={16} className="animate-spin" />}
-              {isMovie || !started ? "Want to Watch" : "Add to Watching"}
-            </button>
-          </div>
-          {!isMovie && !started && (
-            <button
-              onClick={() => void handleSave(true)}
-              disabled={loading || (step === "manual" && !customInfo.title)}
-              className="w-full py-2 rounded-2xl text-xs font-black uppercase tracking-widest text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 transition-colors disabled:opacity-30"
-            >
-              Start Watching
-            </button>
-          )}
         </div>
       )}
     </Dialog>

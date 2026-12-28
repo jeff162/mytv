@@ -38,8 +38,8 @@ export default function DeviceSetupPanel({
     <Dialog
       width="sm"
       labelledBy="device-setup-title"
-      onDismiss={onClose}
-      bodyClassName="p-6 text-center"
+      onClose={onClose}
+      bodyClassName="px-6 pb-6 text-center"
     >
       <div className="w-12 h-12 mx-auto mb-4 bg-indigo-50 dark:bg-indigo-950 text-indigo-600 rounded-2xl flex items-center justify-center">
         <QrCode size={22} />
@@ -73,12 +73,6 @@ export default function DeviceSetupPanel({
       {serverBuild && (
         <p className="mt-0.5 text-xs text-zinc-400 dark:text-zinc-500">{serverBuild}</p>
       )}
-      <button
-        onClick={onClose}
-        className="block mx-auto mt-6 text-[10px] font-black text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 uppercase tracking-widest"
-      >
-        Close
-      </button>
     </Dialog>
   );
 }

@@ -351,12 +351,12 @@ void main() {
 
     await tester.tap(_editButtonFor('HBO Max'));
     await tester.pumpAndSettle();
-    expect(find.text('EDIT SOURCE'), findsOneWidget);
+    expect(find.text('Edit Source'), findsOneWidget);
 
     await tester.tap(find.text('Same as'));
     await tester.pump();
     // Save waits for a source to be picked.
-    await tester.tap(find.text('Save Changes'));
+    await tester.tap(find.byTooltip('Save'));
     await tester.pump();
     expect(calls.edits, isEmpty);
 
@@ -364,7 +364,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Max').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Save Changes'));
+    await tester.tap(find.byTooltip('Save'));
     await tester.pumpAndSettle();
 
     expect(calls.edits, hasLength(1));
@@ -373,7 +373,7 @@ void main() {
     expect(edit.name, 'HBO Max');
     expect(edit.aliasForSourceId, 'max');
     expect(edit.providedBySourceId, isNull);
-    expect(find.text('EDIT SOURCE'), findsNothing);
+    expect(find.text('Edit Source'), findsNothing);
   });
 
   testWidgets('Edit opens with the current link chosen', (tester) async {
@@ -393,7 +393,7 @@ void main() {
     // Standalone clears the link.
     await tester.tap(find.text('Standalone'));
     await tester.pump();
-    await tester.tap(find.text('Save Changes'));
+    await tester.tap(find.byTooltip('Save'));
     await tester.pumpAndSettle();
 
     final (id, edit) = calls.edits.single;
@@ -413,15 +413,17 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(TextField), '   ');
-    await tester.tap(find.text('Save Changes'));
+    await tester.pump();
+    await tester.tap(find.byTooltip('Save'));
     await tester.pump();
     expect(calls.edits, isEmpty);
     expect(calls.notices, hasLength(1));
 
     await tester.enterText(find.byType(TextField), 'Hulu Live');
-    await tester.tap(find.text('Save Changes'));
+    await tester.pump();
+    await tester.tap(find.byTooltip('Save'));
     await tester.pumpAndSettle();
     expect(calls.edits.single.$2.name, 'Hulu Live');
-    expect(find.text('EDIT SOURCE'), findsOneWidget);
+    expect(find.text('Edit Source'), findsOneWidget);
   });
 }

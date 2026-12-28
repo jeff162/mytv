@@ -81,7 +81,7 @@ void main() {
     // Not connected, so there is no server line.
     expect(find.text('MyTV'), findsNothing);
 
-    await tester.tap(find.text('CLOSE'));
+    await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();
     expect(find.text('MyTV Tracker'), findsNothing);
   });

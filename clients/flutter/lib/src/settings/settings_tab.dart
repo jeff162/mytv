@@ -15,6 +15,7 @@ import '../shows/show_payload_helper.dart';
 import '../sources/household_sources_service.dart';
 import '../shows/just_watch_credit.dart';
 import '../theme/mytv_theme.dart';
+import '../theme/panel_dialog.dart';
 import '../theme/web_widgets.dart';
 import '../update/release_check.dart';
 import '../update/web_build_update.dart';
@@ -548,7 +549,9 @@ class _MyTvAboutDialogState extends State<_MyTvAboutDialog> {
     final palette = MyTvPalette.of(context);
     final smallGrey = TextStyle(fontSize: 12, color: palette.textSecondary);
 
-    return WebDialogCard(
+    return PanelDialog(
+      placement: PanelPlacement.center,
+      padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -773,23 +776,6 @@ class _MyTvAboutDialogState extends State<_MyTvAboutDialog> {
               applicationName: 'MyTV Tracker',
               applicationVersion: myTvDisplayVersion,
               applicationLegalese: myTvApplicationLegalese,
-            ),
-          ),
-          const SizedBox(height: 20),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            style: TextButton.styleFrom(
-              foregroundColor: palette.textTertiary,
-              minimumSize: Size.zero,
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            ),
-            child: const Text(
-              'CLOSE',
-              style: TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w900,
-                letterSpacing: 1,
-              ),
             ),
           ),
         ],

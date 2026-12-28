@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../local/local_models.dart';
 import '../theme/mytv_theme.dart';
-import '../theme/web_widgets.dart';
+import '../theme/panel_dialog.dart';
 import 'source_form_widgets.dart';
 import 'source_helper.dart';
 
@@ -39,6 +39,7 @@ Future<void> showSourceEditSheet({
 }) {
   return showDialog<void>(
     context: context,
+    barrierDismissible: false,
     barrierColor: Colors.black38,
     builder: (context) => _SourceEditSheet(
       source: source,
@@ -79,6 +80,12 @@ class _SourceEditSheetState extends State<_SourceEditSheet> {
   late _Relationship _relationship;
   String? _relatedSourceId;
   bool _saving = false;
+  late final Object _openedWith;
+
+  Object get _values =>
+      (_name.text, _network.text, _type, _relationship, _relatedSourceId);
+
+  bool get _unsaved => _values != _openedWith;
 
   @override
   void initState() {
@@ -95,6 +102,7 @@ class _SourceEditSheetState extends State<_SourceEditSheet> {
         ? _Relationship.provider
         : _Relationship.none;
     _relatedSourceId = aliasFor ?? providedBy;
+    _openedWith = _values;
   }
 
   @override
@@ -140,8 +148,6 @@ class _SourceEditSheetState extends State<_SourceEditSheet> {
 
   @override
   Widget build(BuildContext context) {
-    // Tailwind `sm` breakpoint: below it the web pins the sheet low.
-    final isPhone = MediaQuery.sizeOf(context).width < 640;
     final options = [
       for (final source in widget.sources)
         if (source.id != widget.source.id) source,
@@ -152,225 +158,122 @@ class _SourceEditSheetState extends State<_SourceEditSheet> {
         : null;
     final palette = MyTvPalette.of(context);
 
-    return PopScope(
-      canPop: !_saving,
-      child: Dialog(
-        alignment: isPhone ? Alignment.bottomCenter : Alignment.center,
-        backgroundColor: Colors.transparent,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        insetPadding: const EdgeInsets.all(16),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 512),
-          child: Container(
-            clipBehavior: Clip.antiAlias,
-            decoration: BoxDecoration(
-              color: palette.surface,
-              borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: palette.borderStrong),
-              boxShadow: myTvShadow2xl,
-            ),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _Header(
-                    name: widget.source.name,
-                    onClose: () => Navigator.of(context).maybePop(),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      spacing: 16,
-                      children: [
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            const SourceFieldLabel('Service Name'),
-                            TextField(
-                              controller: _name,
-                              style: sourceFieldText(context),
-                              decoration: sourceFieldDecoration(context),
-                            ),
-                          ],
-                        ),
-                        SourceTypeToggle(
-                          value: _type,
-                          onChanged: (type) => setState(() => _type = type),
-                        ),
-                        if (_type == 'ota')
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              const SourceFieldLabel('Network (Optional)'),
-                              TextField(
-                                controller: _network,
-                                style: sourceFieldText(context),
-                                decoration: sourceFieldDecoration(context),
-                              ),
-                            ],
-                          ),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            const SourceFieldLabel('Relationship'),
-                            Row(
-                              spacing: 8,
-                              children: [
-                                for (final (value, label) in const [
-                                  (_Relationship.none, 'Standalone'),
-                                  (_Relationship.alias, 'Same as'),
-                                  (_Relationship.provider, 'Provided by'),
-                                ])
-                                  Expanded(
-                                    child: _ChoiceButton(
-                                      label: label,
-                                      selected: _relationship == value,
-                                      onTap: () => setState(() {
-                                        _relationship = value;
-                                        if (value == _Relationship.none) {
-                                          _relatedSourceId = null;
-                                        }
-                                      }),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ],
-                        ),
-                        if (_relationship != _Relationship.none)
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              SourceFieldLabel(
-                                _relationship == _Relationship.alias
-                                    ? 'Matches Source'
-                                    : 'Underlying Provider',
-                              ),
-                              DropdownButtonFormField<String>(
-                                initialValue: selectedId,
-                                isExpanded: true,
-                                hint: const Text('Select a source'),
-                                // The dropdown replaces the theme's text
-                                // style rather than merging, losing the font.
-                                style: Theme.of(context).textTheme.titleMedium
-                                    ?.merge(sourceFieldText(context)),
-                                decoration: sourceFieldDecoration(context),
-                                borderRadius: BorderRadius.circular(12),
-                                items: [
-                                  for (final option in options)
-                                    DropdownMenuItem(
-                                      value: option.id,
-                                      child: Text(
-                                        option.name,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                ],
-                                onChanged: (id) =>
-                                    setState(() => _relatedSourceId = id),
-                              ),
-                            ],
-                          ),
-                      ],
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-                    child: Row(
-                      spacing: 8,
-                      children: [
-                        Expanded(
-                          child: DialogButton(
-                            label: 'Cancel',
-                            onPressed: _saving
-                                ? null
-                                : () => Navigator.of(context).pop(),
-                          ),
-                        ),
-                        Expanded(
-                          child: DialogButton(
-                            label: 'Save Changes',
-                            primary: true,
-                            busy: _saving,
-                            onPressed: _canSave ? _save : null,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+    return PanelDialog(
+      title: 'Edit Source',
+      subtitle: widget.source.name,
+      unsaved: _unsaved,
+      busy: _saving,
+      actions: [
+        PanelSaveButton(
+          busy: _saving,
+          onPressed: _unsaved && _canSave ? _save : null,
+        ),
+      ],
+      maxWidth: 512,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 16,
+        children: [
+          Text(
+            'Use “Same as” for synonyms like Max and HBO Max. Use “Provided by” for channels that only exist through a provider like DirecTV or Fubo.',
+            style: TextStyle(
+              fontSize: 14,
+              height: 1.43,
+              color: palette.textMedium,
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _Header extends StatelessWidget {
-  const _Header({required this.name, required this.onClose});
-
-  final String name;
-  final VoidCallback onClose;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = MyTvPalette.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: palette.borderStrong)),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 24, 12, 24),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SourceFieldLabel('Service Name'),
+              TextField(
+                controller: _name,
+                onChanged: (_) => setState(() {}),
+                style: sourceFieldText(context),
+                decoration: sourceFieldDecoration(context),
+              ),
+            ],
+          ),
+          SourceTypeToggle(
+            value: _type,
+            onChanged: (type) => setState(() => _type = type),
+          ),
+          if (_type == 'ota')
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const SourceFieldLabel('Network (Optional)'),
+                TextField(
+                  controller: _network,
+                  onChanged: (_) => setState(() {}),
+                  style: sourceFieldText(context),
+                  decoration: sourceFieldDecoration(context),
+                ),
+              ],
+            ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SourceFieldLabel('Relationship'),
+              Row(
+                spacing: 8,
                 children: [
-                  Text(
-                    'EDIT SOURCE',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 4,
-                      color: palette.textSecondary,
+                  for (final (value, label) in const [
+                    (_Relationship.none, 'Standalone'),
+                    (_Relationship.alias, 'Same as'),
+                    (_Relationship.provider, 'Provided by'),
+                  ])
+                    Expanded(
+                      child: _ChoiceButton(
+                        label: label,
+                        selected: _relationship == value,
+                        onTap: () => setState(() {
+                          _relationship = value;
+                          if (value == _Relationship.none) {
+                            _relatedSourceId = null;
+                          }
+                        }),
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    name,
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                      color: palette.text,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Use “Same as” for synonyms like Max and HBO Max. Use “Provided by” for channels that only exist through a provider like DirecTV or Fubo.',
-                    style: TextStyle(
-                      fontSize: 14,
-                      height: 1.43,
-                      color: palette.textMedium,
-                    ),
-                  ),
                 ],
               ),
+            ],
+          ),
+          if (_relationship != _Relationship.none)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SourceFieldLabel(
+                  _relationship == _Relationship.alias
+                      ? 'Matches Source'
+                      : 'Underlying Provider',
+                ),
+                DropdownButtonFormField<String>(
+                  initialValue: selectedId,
+                  isExpanded: true,
+                  hint: const Text('Select a source'),
+                  // The dropdown replaces the theme's text
+                  // style rather than merging, losing the font.
+                  style: Theme.of(
+                    context,
+                  ).textTheme.titleMedium?.merge(sourceFieldText(context)),
+                  decoration: sourceFieldDecoration(context),
+                  borderRadius: BorderRadius.circular(12),
+                  items: [
+                    for (final option in options)
+                      DropdownMenuItem(
+                        value: option.id,
+                        child: Text(
+                          option.name,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: (id) => setState(() => _relatedSourceId = id),
+                ),
+              ],
             ),
-            IconButton(
-              tooltip: 'Close',
-              onPressed: onClose,
-              icon: const Icon(Icons.close, size: 20),
-              color: palette.textSecondary,
-            ),
-          ],
-        ),
+        ],
       ),
     );
   }

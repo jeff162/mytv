@@ -9,7 +9,7 @@ import Dialog from "./Dialog";
 import LocalProfileManager from "./LocalProfileManager";
 import ProfileAvatar from "./ProfileAvatar";
 import { AnimatePresence } from "motion/react";
-import { X, User as UserIcon } from "lucide-react";
+import { User as UserIcon } from "lucide-react";
 
 export default function ProfileButton() {
   const { activeProfile } = useAuth();
@@ -34,16 +34,9 @@ export default function ProfileButton() {
           <Dialog
             width="sm"
             label="Profiles"
-            onDismiss={() => setIsOpen(false)}
-            bodyClassName="p-6"
+            onClose={() => setIsOpen(false)}
+            bodyClassName="px-6 pb-6"
           >
-            <button
-              onClick={() => setIsOpen(false)}
-              aria-label="Close"
-              className="absolute top-4 right-4 p-2 bg-white dark:bg-zinc-800 rounded-full text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 z-10 shadow-sm"
-            >
-              <X size={16} />
-            </button>
             <LocalProfileManager onProfileSelect={() => setIsOpen(false)} />
           </Dialog>
         )}

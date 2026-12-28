@@ -5,7 +5,7 @@
 import React, { useState, useEffect } from "react";
 import { motion } from "motion/react";
 import Dialog from "./Dialog";
-import PageHeader from "./PageHeader";
+import ProfileButton from "./ProfileButton";
 import TapTwiceDeleteButton from "./TapTwiceDeleteButton";
 import {
   X,
@@ -326,21 +326,16 @@ export const ContactSheet = ({
 
   return (
     <>
-      <Dialog width="lg" label="Friend Network" bodyScrolls={false}>
+      <Dialog
+        width="lg"
+        title="Friend Network"
+        subtitle="Connect to share recommendations"
+        actions={<ProfileButton />}
+        onClose={onClose}
+        closesOnOutsideTap={false}
+        bodyScrolls={false}
+      >
         <div className="p-5 flex flex-col min-h-0 overflow-hidden">
-          <PageHeader
-            title="Friend Network"
-            subtitle="Connect to share recommendations"
-            rightContent={
-              <button
-                onClick={onClose}
-                className="p-2 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-full transition-colors"
-              >
-                <X size={20} className="text-zinc-400" />
-              </button>
-            }
-          />
-
           {successMsg && (
             <div className="mb-4 bg-green-50 dark:bg-green-950/30 text-green-600 dark:text-green-400 p-3 rounded-xl text-xs font-medium border border-green-200 dark:border-green-900/50 flex items-start gap-2 shrink-0">
               <Check size={14} className="mt-0.5 shrink-0" />

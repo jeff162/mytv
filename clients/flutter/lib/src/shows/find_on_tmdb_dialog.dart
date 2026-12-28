@@ -5,10 +5,10 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../home/page_header.dart';
 import '../local/local_models.dart';
 import '../sources/source_helper.dart';
 import '../theme/mytv_theme.dart';
+import '../theme/panel_dialog.dart';
 import '../tmdb/tmdb_failure_message.dart';
 import '../tmdb/tmdb_models.dart';
 import 'service_picker.dart';
@@ -225,57 +225,16 @@ class _FindOnTmdbDialogState extends State<_FindOnTmdbDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final size = MediaQuery.sizeOf(context);
-    // Tailwind `sm` breakpoint: below it the web's modal sits at the bottom.
-    final isPhone = size.width < 640;
     final palette = MyTvPalette.of(context);
     final picked = _picked;
-    return Dialog(
-      alignment: isPhone ? Alignment.bottomCenter : Alignment.center,
-      insetPadding: const EdgeInsets.all(16),
-      backgroundColor: palette.surface,
-      surfaceTintColor: Colors.transparent,
-      elevation: 24,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(24),
-        side: BorderSide(color: palette.borderStrong),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: 512,
-          maxHeight: size.height * .85,
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              PageHeader(
-                title: 'Find on TMDB',
-                subtitle: widget.title,
-                trailing: IconButton(
-                  tooltip: 'Close',
-                  onPressed: () => Navigator.of(context).pop(),
-                  icon: Icon(
-                    Icons.close,
-                    size: 20,
-                    color: palette.textTertiary,
-                  ),
-                ),
-              ),
-              Flexible(
-                child: SingleChildScrollView(
-                  child: picked == null
-                      ? _buildSearch(palette)
-                      : _buildPicked(palette, picked),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+    return PanelDialog(
+      title: 'Find on TMDB',
+      subtitle: widget.title,
+      maxWidth: 512,
+      padding: const EdgeInsets.all(20),
+      child: picked == null
+          ? _buildSearch(palette)
+          : _buildPicked(palette, picked),
     );
   }
 

@@ -387,8 +387,8 @@ hide them.
 Each episode shows its state, and choosing one offers Watched up to here (the default, which moves the
 position), Just this one (a watched mark), Skip, and on one watched or skipped, Not watched. A special has no
 position to set, so a tap on its row moves it to its next state instead: unwatched, watched, skipped, and round
-again. Choices are collected and written together on Save, with one Undo, and closing discards them (_Choices_
-in `episodeMarks.ts`).
+again. Choices are collected and written together on Save, with one Undo, and closing discards them
+after asking (_Choices_ in `episodeMarks.ts`).
 
 - **Watched up to here on a skipped episode** watches it. Skips it passes stay. I'm Caught Up clears no
   skips, and leaves the specials' marks alone.

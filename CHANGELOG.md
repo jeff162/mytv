@@ -4,6 +4,8 @@ Notable changes in each MyTV release, newest first. Changes waiting for the next
 
 ## Unreleased
 
+- Panels such as Update Show and Notes & Review now keep their controls in view as you scroll, with the X at the upper left and Save at the upper right.
+- Closing a panel with unsaved changes asks before discarding them, and tapping outside it no longer loses them.
 - Renamed the downloads so that each name gives the platform and then the processor type, such as `MyTV-<version>-Windows-x64-Setup.exe` and `mytv-<version>-server-linux-arm64.deb`. Files for the same platform are now listed together.
 
 ## 0.6.1 - 2026-12-25

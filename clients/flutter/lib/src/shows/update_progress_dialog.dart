@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../local/local_models.dart';
 import '../sources/source_helper.dart';
 import '../theme/mytv_theme.dart';
+import '../theme/panel_dialog.dart';
 import 'episode_marks.dart';
 import 'find_on_tmdb_dialog.dart';
 import 'season_options.dart';
@@ -40,7 +41,7 @@ class UpdateProgressRequest {
 /// - What the user says about episodes is collected as choices
 ///   (`episode_marks.dart`) and shown as it would leave the show. Nothing is
 ///   written until Save, which the caller writes as one change with one
-///   undo; closing discards it.
+///   undo; closing discards it, after asking.
 /// - Save sends only what changed, so changing the service, or looking at
 ///   another season, is not watching something. The status follows as the
 ///   web's: watching something, or I'm Caught Up, decides it
@@ -77,6 +78,7 @@ Future<UpdateProgressRequest?> showUpdateProgressDialog({
 }) {
   return showDialog<UpdateProgressRequest>(
     context: context,
+    barrierDismissible: false,
     builder: (context) => _UpdateProgressDialog(
       show: show,
       sources: sources,
@@ -143,6 +145,16 @@ class _UpdateProgressDialogState extends State<_UpdateProgressDialog> {
   bool get _caughtUp =>
       _choices.any((choice) => choice.kind == EpisodeChoiceKind.caughtUp) &&
       _choices.last.kind != EpisodeChoiceKind.notWatched;
+
+  /// The choices can cancel out, so this asks whether they change anything.
+  bool get _unsaved {
+    final draft = _draft;
+    return _caughtUp ||
+        draft.currentSeason != _current.currentSeason ||
+        draft.currentEpisode != _current.currentEpisode ||
+        changedMarks(_current.marks, draft.marks).isNotEmpty ||
+        _service.trim() != (widget.show.service ?? '').trim();
+  }
 
   @override
   void initState() {
@@ -376,9 +388,6 @@ class _UpdateProgressDialogState extends State<_UpdateProgressDialog> {
 
   @override
   Widget build(BuildContext context) {
-    // Tailwind `sm` breakpoint: below it the web pins the modal low, above
-    // the navigation bar.
-    final isPhone = MediaQuery.sizeOf(context).width < 640;
     final seasons = seasonOptions(_tmdbData);
     final displayedService = SourceHelper.displaySourceName(
       _service,
@@ -391,101 +400,87 @@ class _UpdateProgressDialogState extends State<_UpdateProgressDialog> {
     final palette = MyTvPalette.of(context);
     final unwatchedSpecials = _unwatchedSpecials;
 
-    return Dialog(
-      alignment: isPhone ? Alignment.bottomCenter : Alignment.center,
-      insetPadding: EdgeInsets.fromLTRB(16, 16, 16, isPhone ? 96 : 16),
-      backgroundColor: palette.surface,
-      surfaceTintColor: Colors.transparent,
-      elevation: 24,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(24),
-        side: BorderSide(color: palette.borderStrong),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 448),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _Header(
-                title: widget.show.title,
-                onClose: () => Navigator.of(context).pop(),
+    return PanelDialog(
+      title: 'Update Show',
+      subtitle: widget.show.title,
+      unsaved: _unsaved,
+      actions: [PanelSaveButton(onPressed: _unsaved ? _save : null)],
+      maxWidth: 448,
+      placement: PanelPlacement.aboveNavigation,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const _Label('Your Progress'),
+          _CaughtUpButton(value: _caughtUp, onPressed: _markCaughtUp),
+          if (unwatchedSpecials.isNotEmpty)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(4),
+                onTap: () => _listSeason(0),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 6, 4, 0),
+                  child: Text(
+                    '${unwatchedSpecials.length} unwatched '
+                    'special${unwatchedSpecials.length == 1 ? '' : 's'}',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: palette.textTertiary,
+                    ),
+                  ),
+                ),
               ),
-              const SizedBox(height: 24),
-              const _Label('Your Progress'),
-              _CaughtUpButton(value: _caughtUp, onPressed: _markCaughtUp),
-              if (unwatchedSpecials.isNotEmpty)
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(4),
-                    onTap: () => _listSeason(0),
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(4, 6, 4, 0),
-                      child: Text(
-                        '${unwatchedSpecials.length} unwatched '
-                        'special${unwatchedSpecials.length == 1 ? '' : 's'}',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: palette.textTertiary,
-                        ),
+            ),
+          const SizedBox(height: 24),
+          if (seasons.isNotEmpty)
+            _buildSeason(seasons, unwatchedSpecials.length)
+          else
+            _buildTypedPosition(),
+          const SizedBox(height: 24),
+          ServicePicker(
+            value: _service,
+            sources: widget.sources,
+            suggestions: _suggestions,
+            onChanged: (value) => setState(() => _service = value),
+          ),
+          if (showServiceHint)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
+              child: Text.rich(
+                TextSpan(
+                  text: 'Tiles show this as ',
+                  children: [
+                    TextSpan(
+                      text: displayedService,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: palette.textSecondary,
                       ),
                     ),
-                  ),
+                    const TextSpan(text: '.'),
+                  ],
                 ),
-              const SizedBox(height: 24),
-              if (seasons.isNotEmpty)
-                _buildSeason(seasons, unwatchedSpecials.length)
-              else
-                _buildTypedPosition(),
-              const SizedBox(height: 24),
-              ServicePicker(
-                value: _service,
-                sources: widget.sources,
-                suggestions: _suggestions,
-                onChanged: (value) => setState(() => _service = value),
+                style: TextStyle(fontSize: 10, color: palette.textTertiary),
               ),
-              if (showServiceHint)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
-                  child: Text.rich(
-                    TextSpan(
-                      text: 'Tiles show this as ',
-                      children: [
-                        TextSpan(
-                          text: displayedService,
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            color: palette.textSecondary,
-                          ),
-                        ),
-                        const TextSpan(text: '.'),
-                      ],
-                    ),
-                    style: TextStyle(fontSize: 10, color: palette.textTertiary),
-                  ),
-                ),
-              const SizedBox(height: 24),
-              if (widget.onFindOnTmdb case final onFindOnTmdb?
-                  when _tmdbId == null) ...[
-                FindOnTmdbLink(
-                  label: 'Find on TMDB to list its episodes',
-                  prominent: true,
-                  onTap: () {
-                    Navigator.of(context).pop();
-                    onFindOnTmdb();
-                  },
-                ),
-                const SizedBox(height: 16),
-              ],
-              _SaveButton(onPressed: _save),
-            ],
-          ),
-        ),
+            ),
+          if (widget.onFindOnTmdb case final onFindOnTmdb?
+              when _tmdbId == null) ...[
+            const SizedBox(height: 24),
+            FindOnTmdbLink(
+              label: 'Find on TMDB to list its episodes',
+              prominent: true,
+              onTap: () async {
+                if (_unsaved && !await confirmDiscardChanges(context)) {
+                  return;
+                }
+                if (!context.mounted) return;
+                Navigator.of(context).pop();
+                onFindOnTmdb();
+              },
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -954,54 +949,6 @@ InputDecoration _fieldDecoration(
   );
 }
 
-class _Header extends StatelessWidget {
-  const _Header({required this.title, required this.onClose});
-
-  final String title;
-  final VoidCallback onClose;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = MyTvPalette.of(context);
-    return Row(
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'UPDATE SHOW',
-                style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -0.5,
-                  color: palette.text,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: palette.textSecondary.faded(0.6),
-                ),
-              ),
-            ],
-          ),
-        ),
-        IconButton(
-          tooltip: 'Close',
-          onPressed: onClose,
-          icon: Icon(Icons.close, size: 24, color: palette.textTertiary),
-        ),
-      ],
-    );
-  }
-}
-
 class _Label extends StatelessWidget {
   const _Label(this.text);
 
@@ -1055,49 +1002,6 @@ class _CaughtUpButton extends StatelessWidget {
                     ? palette.successSoft.foreground
                     : palette.textMedium,
               ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SaveButton extends StatelessWidget {
-  const _SaveButton({required this.onPressed});
-
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = MyTvPalette.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: palette.shadowSm,
-      ),
-      child: Material(
-        color: palette.accent,
-        borderRadius: BorderRadius.circular(16),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          onTap: onPressed,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 16),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              spacing: 8,
-              children: [
-                Icon(Icons.save_outlined, size: 20, color: palette.onAccent),
-                Text(
-                  'Save Changes',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w900,
-                    color: palette.onAccent,
-                  ),
-                ),
-              ],
             ),
           ),
         ),

@@ -5,9 +5,9 @@
 
 import React, { useMemo, useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "motion/react";
-import { Plus, Trash2, Tv, Clapperboard, X, ChevronLeft, ArrowUpDown, Pencil } from "lucide-react";
+import { Plus, Trash2, Tv, Clapperboard, ChevronLeft, ArrowUpDown, Pencil } from "lucide-react";
 import PageHeader from "./PageHeader";
-import Dialog from "./Dialog";
+import Dialog, { DialogSaveButton } from "./Dialog";
 import { useLibrary } from "../lib/LibraryContext";
 import { useToast } from "../lib/ToastContext";
 import { cn } from "../lib/utils";
@@ -45,6 +45,18 @@ interface EditSourceDraft {
   relatedSourceId: string;
 }
 
+const draftOf = (source: Source): EditSourceDraft => ({
+  name: source.name,
+  type: source.type,
+  networkName: source.networkName ?? "",
+  relationshipMode: source.aliasForSourceId
+    ? "alias"
+    : source.providedBySourceId
+      ? "provider"
+      : "none",
+  relatedSourceId: source.aliasForSourceId ?? source.providedBySourceId ?? "",
+});
+
 const CONFIRM_TIMEOUT_MS = 3000;
 
 export default function SourceManager({ onClose }: { onClose: () => void }) {
@@ -59,6 +71,7 @@ export default function SourceManager({ onClose }: { onClose: () => void }) {
   const [sortMode, setSortMode] = useState<SortMode>("inUse");
   const [editingSource, setEditingSource] = useState<Source | null>(null);
   const [editDraft, setEditDraft] = useState<EditSourceDraft | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const formRef = useRef<HTMLDivElement>(null);
 
@@ -219,18 +232,14 @@ export default function SourceManager({ onClose }: { onClose: () => void }) {
     setConfirmingDelete(null);
     setConfirmingSuspend(null);
     setEditingSource(source);
-    setEditDraft({
-      name: source.name,
-      type: source.type,
-      networkName: source.networkName ?? "",
-      relationshipMode: source.aliasForSourceId
-        ? "alias"
-        : source.providedBySourceId
-          ? "provider"
-          : "none",
-      relatedSourceId: source.aliasForSourceId ?? source.providedBySourceId ?? "",
-    });
+    setEditDraft(draftOf(source));
   };
+
+  const editChanged =
+    !!editingSource &&
+    !!editDraft &&
+    JSON.stringify({ ...draftOf(editingSource), ...editDraft }) !==
+      JSON.stringify(draftOf(editingSource));
 
   const closeEdit = () => {
     setEditingSource(null);
@@ -255,8 +264,13 @@ export default function SourceManager({ onClose }: { onClose: () => void }) {
         editDraft.relationshipMode === "provider" ? editDraft.relatedSourceId || null : null,
     };
 
-    await updateSource(editingSource, updates);
-    closeEdit();
+    setSavingEdit(true);
+    try {
+      await updateSource(editingSource, updates);
+      closeEdit();
+    } finally {
+      setSavingEdit(false);
+    }
   };
 
   const renderTile = (item: DisplayItem) => {
@@ -541,51 +555,26 @@ export default function SourceManager({ onClose }: { onClose: () => void }) {
         {editingSource && editDraft && (
           <Dialog
             width="lg"
-            labelledBy="edit-source-title"
+            title="Edit Source"
+            subtitle={editingSource.name}
+            onClose={closeEdit}
+            unsaved={editChanged}
+            actions={
+              <DialogSaveButton
+                enabled={
+                  editChanged &&
+                  (editDraft.relationshipMode === "none" || !!editDraft.relatedSourceId)
+                }
+                busy={savingEdit}
+                onClick={saveEdit}
+              />
+            }
             bodyClassName="p-6 space-y-4"
-            header={
-              <div className="p-6 border-b border-zinc-200 dark:border-zinc-800 flex items-start justify-between gap-4">
-                <div>
-                  <p className="text-xs uppercase tracking-[0.35em] text-zinc-500 font-black">
-                    Edit Source
-                  </p>
-                  <h2
-                    id="edit-source-title"
-                    className="mt-3 text-lg font-bold text-zinc-900 dark:text-zinc-100"
-                  >
-                    {editingSource.name}
-                  </h2>
-                  <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
-                    Use “Same as” for synonyms like Max and HBO Max. Use “Provided by” for channels
-                    that only exist through a provider like DirecTV or Fubo.
-                  </p>
-                </div>
-                <button
-                  onClick={closeEdit}
-                  className="text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100"
-                >
-                  <X size={20} />
-                </button>
-              </div>
-            }
-            footer={
-              <div className="px-6 pb-6 flex gap-2">
-                <button
-                  onClick={closeEdit}
-                  className="flex-1 px-4 py-3 rounded-2xl border border-zinc-200 dark:border-zinc-800 text-zinc-600 font-bold hover:bg-zinc-50 dark:hover:bg-zinc-900 transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={saveEdit}
-                  disabled={editDraft.relationshipMode !== "none" && !editDraft.relatedSourceId}
-                  className="flex-1 px-4 py-3 rounded-2xl bg-indigo-600 text-white font-bold hover:bg-indigo-700 disabled:opacity-50 transition-colors"
-                >
-                  Save Changes
-                </button>
-              </div>
-            }
           >
+            <p className="text-sm text-zinc-600 dark:text-zinc-400">
+              Use “Same as” for synonyms like Max and HBO Max. Use “Provided by” for channels that
+              only exist through a provider like DirecTV or Fubo.
+            </p>
             <div>
               <label className="text-[10px] uppercase tracking-wider text-zinc-400 font-bold mb-1.5 block">
                 Service Name

@@ -12,7 +12,7 @@
 // `showWhereToWatchDialog` matches it.
 
 import { useState, type ReactNode } from "react";
-import { ExternalLink, X } from "lucide-react";
+import { ExternalLink } from "lucide-react";
 import { useLibrary } from "../lib/LibraryContext";
 import { movieProviders, type MovieProviderKind } from "../lib/movieAvailability";
 import type { Show, Source, TmdbShowData } from "../lib/types";
@@ -69,28 +69,10 @@ export default function WhereToWatchModal({
   return (
     <Dialog
       width="sm"
-      label={subheading ? `${heading}: ${subheading}` : heading}
-      onDismiss={onClose}
-      bodyClassName="px-6 space-y-4"
-      header={
-        <div className="px-6 pt-6">
-          <button
-            onClick={onClose}
-            aria-label="Close"
-            className="absolute top-4 right-4 p-2 text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors"
-          >
-            <X size={20} />
-          </button>
-          <h2 className="text-lg font-bold text-zinc-900 dark:text-zinc-100 italic tracking-tight pr-10">
-            {heading}
-          </h2>
-          {subheading ? (
-            <p className="text-xs text-zinc-500 mb-4 truncate pr-10">{subheading}</p>
-          ) : (
-            <div className="mb-4" />
-          )}
-        </div>
-      }
+      title={heading}
+      subtitle={subheading ?? undefined}
+      onClose={onClose}
+      bodyClassName="px-6 pt-5 space-y-4"
       footer={
         <div className="px-6 pb-6">
           {actions && <div className="mt-4 flex gap-2">{actions}</div>}

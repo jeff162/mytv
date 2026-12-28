@@ -107,10 +107,8 @@ void main() {
 
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(
-      find.widgetWithText(FilledButton, 'Archive Show'),
-    );
-    await tester.tap(find.widgetWithText(FilledButton, 'Archive Show'));
+    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Archive'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Archive'));
     await tester.pumpAndSettle();
 
     expect(request, isNotNull);
@@ -171,10 +169,8 @@ void main() {
     );
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(
-      find.widgetWithText(FilledButton, 'Archive Movie'),
-    );
-    await tester.tap(find.widgetWithText(FilledButton, 'Archive Movie'));
+    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Archive'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Archive'));
     await tester.pumpAndSettle();
 
     expect(request!.service, 'Netflix');
@@ -231,8 +227,9 @@ void main() {
   }
 
   Future<void> save(WidgetTester tester) async {
-    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Save'));
-    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+    // A frame for Save to come on after the last change.
+    await tester.pump();
+    await tester.tap(find.byTooltip('Save'));
     await tester.pumpAndSettle();
   }
 
@@ -243,6 +240,7 @@ void main() {
       payload: {'mediaType': 'movie'},
     );
     expect(find.text('WATCHED ON'), findsNothing);
+    await tester.tap(star(2));
     await save(tester);
     expect(saved.single!.service, isNull);
   });
@@ -280,8 +278,23 @@ void main() {
   ) async {
     final saved = await openReviewDialog(tester);
     expect(find.text('RECOMMENDED BY'), findsNothing);
+    await tester.tap(star(2));
     await save(tester);
     expect(saved.single!.recommenders, isNull);
+  });
+
+  testWidgets('a change put back leaves nothing to save or discard', (
+    tester,
+  ) async {
+    final saved = await openReviewDialog(tester);
+    await tester.tap(star(2));
+    await tester.pump();
+    await tester.tap(star(2));
+    await save(tester);
+    expect(find.text('Notes & Review'), findsOneWidget);
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    expect(saved, [null]);
   });
 
   testWidgets('review dialog saves a rating, Suggest to others and notes', (
@@ -326,6 +339,7 @@ void main() {
     tester,
   ) async {
     final saved = await openReviewDialog(tester, payload: {'comments': ''});
+    await tester.tap(star(2));
     await save(tester);
     expect(saved.single?.payloadUpdates['comments'], '');
   });
@@ -399,10 +413,8 @@ void main() {
       );
       await tester.tap(find.text('Open'));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(
-        find.widgetWithText(FilledButton, 'Archive Show'),
-      );
-      await tester.tap(find.widgetWithText(FilledButton, 'Archive Show'));
+      await tester.ensureVisible(find.widgetWithText(FilledButton, 'Archive'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Archive'));
       await tester.pumpAndSettle();
       expect(request!.isArchived, isTrue);
       return request!.status;

@@ -10,8 +10,8 @@ import { addChoice, applyChoices, changedMarks, type EpisodeChoice } from "../li
 import { statusAfterProgress } from "../lib/showStatus";
 import { useToast } from "../lib/ToastContext";
 import type { ShowUpdate, TmdbSeasonDetails } from "../lib/types";
-import { X, Loader2, Save, Search } from "lucide-react";
-import Dialog from "./Dialog";
+import { Search } from "lucide-react";
+import Dialog, { DialogSaveButton, useConfirmDiscard } from "./Dialog";
 import {
   airedSpecials,
   cn,
@@ -31,7 +31,7 @@ import { FindShowOnTmdb } from "./FindOnTmdbModal";
 // --- Update Progress ---
 // - What the user says about episodes is collected as choices and shown as it
 //   would leave the show (`draft`). Nothing is written until Save, in one
-//   request with one undo; closing discards it.
+//   request with one undo; closing discards it, after asking.
 // - Save sends only what changed, so changing the service, or looking at
 //   another season, is not watching something.
 // - The season only says which episodes are listed. It opens at Up Next's
@@ -41,7 +41,7 @@ import { FindShowOnTmdb } from "./FindOnTmdbModal";
 //   Next when that is earlier or in another season (EpisodeList). A show with
 //   no seasons known has no episode list, so its position is typed.
 //   Find on TMDB, offered for a show with no TMDB id, takes this dialog's
-//   place and discards what was chosen here, as closing does.
+//   place and discards what was chosen here, asking first as closing does.
 // - The seasons and episodes are the stored ones. A season stored as only a
 //   count has its episodes fetched when it is listed, and is listed by the
 //   count when they can't be had.
@@ -116,6 +116,14 @@ export default function UpdateProgressModal({
   const draft = applyChoices(current, choices);
   const caughtUp =
     choices.some(({ kind }) => kind === "caught-up") && choices.at(-1)?.kind !== "not-watched";
+  // The choices can cancel out, so this asks whether they change anything.
+  const unsaved =
+    caughtUp ||
+    draft.currentSeason !== current.currentSeason ||
+    draft.currentEpisode !== current.currentEpisode ||
+    changedMarks(current.marks, draft.marks).length > 0 ||
+    service !== (show.service ?? "");
+  const { confirmDiscard, discardPrompt } = useConfirmDiscard(unsaved);
   const choose = (choice: EpisodeChoice) => setChoices((made) => addChoice(made, choice));
   const unwatchedSpecials = airedSpecials({ ...current, marks: draft.marks }).filter(
     (special) => special.state === "unwatched",
@@ -260,31 +268,12 @@ export default function UpdateProgressModal({
 
   return (
     <Dialog
-      labelledBy="update-progress-title"
-      bodyClassName="px-6 space-y-4"
-      header={
-        <div className="px-6 pt-6">
-          <div className="flex justify-between items-center mb-4">
-            <div>
-              <h2
-                id="update-progress-title"
-                className="text-xl font-bold text-zinc-900 dark:text-zinc-100 uppercase tracking-tight"
-              >
-                Update Show
-              </h2>
-              <p className="text-xs text-zinc-500 font-bold mt-0.5 opacity-60 truncate max-w-[200px]">
-                {show.title}
-              </p>
-            </div>
-            <button
-              onClick={onClose}
-              className="p-2 text-zinc-400 hover:text-zinc-600 transition-colors"
-            >
-              <X size={24} />
-            </button>
-          </div>
-        </div>
-      }
+      title="Update Show"
+      subtitle={show.title}
+      onClose={onClose}
+      unsaved={unsaved}
+      actions={<DialogSaveButton enabled={unsaved} busy={saving} onClick={handleSave} />}
+      bodyClassName="px-6 pt-5 space-y-4"
       footer={
         // Outside the scrolling part, which would cut off the open list.
         <div className="px-6 pb-6">
@@ -292,6 +281,7 @@ export default function UpdateProgressModal({
             <ServicePicker
               value={service}
               onChange={setService}
+              opensUp
               suggestions={suggestServices(parseTmdbData(show.tmdbData), sources)}
             />
             {(() => {
@@ -309,14 +299,6 @@ export default function UpdateProgressModal({
               );
             })()}
           </div>
-          <button
-            onClick={handleSave}
-            disabled={saving}
-            className="mt-4 w-full bg-indigo-600 text-white py-4 rounded-2xl font-black shadow-xl hover:bg-indigo-700 active:scale-[0.98] transition-all disabled:opacity-50 flex items-center justify-center gap-2"
-          >
-            {saving ? <Loader2 className="animate-spin" /> : <Save size={20} />}
-            Save Changes
-          </button>
         </div>
       }
     >
@@ -455,12 +437,13 @@ export default function UpdateProgressModal({
       {current.tmdbId == null && (
         <button
           type="button"
-          onClick={() => setFinding(true)}
+          onClick={() => confirmDiscard(() => setFinding(true))}
           className="px-1 flex items-center gap-1.5 text-xs font-bold text-indigo-600 dark:text-indigo-400"
         >
           <Search size={14} /> Find on TMDB to list its episodes
         </button>
       )}
+      {discardPrompt}
     </Dialog>
   );
 }

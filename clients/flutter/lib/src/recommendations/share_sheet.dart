@@ -14,6 +14,7 @@ import '../shows/show_payload_helper.dart';
 import '../shows/title_identity.dart';
 import '../sources/source_helper.dart';
 import '../theme/mytv_theme.dart';
+import '../theme/panel_dialog.dart';
 import 'sent_record.dart';
 import 'share_bundle.dart';
 
@@ -479,50 +480,48 @@ class _ShareSheetState extends State<_ShareSheet> {
           : _buildPicker(),
     );
 
-    return Dialog(
-      alignment: isPhone ? Alignment.bottomCenter : Alignment.center,
-      insetPadding: const EdgeInsets.all(16),
-      backgroundColor: palette.surface,
-      surfaceTintColor: Colors.transparent,
-      elevation: 24,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-      clipBehavior: Clip.antiAlias,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: 512,
-          maxHeight: size.height * .85,
-        ),
-        child: SizedBox(
-          height: isPhone ? size.height * .85 : null,
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _buildHeader(),
-                const SizedBox(height: 24),
-                if (picking) ...[
-                  _buildModeToggle(),
-                  const SizedBox(height: 24),
-                  // Household recipients sit above the show list, so they
-                  // stay in view however many shows are listed.
-                  if (_mode == _ShareMode.household) ...[
-                    _buildRecipients(),
-                    const SizedBox(height: 24),
-                  ],
-                ],
-                if (!_householdBlocked) ...[
-                  // Above the scrolling list, so the count and the
-                  // Suggestions only switch stay in view as the user picks.
-                  if (picking) _buildPickerLabel(),
-                  if (isPhone) Expanded(child: body) else Flexible(child: body),
-                  if (result == null) _buildFooter(),
-                ],
-              ],
-            ),
-          ),
-        ),
+    final tagging = result == null && _taggingFriends;
+    return PanelDialog(
+      title: tagging ? 'Tag Friends' : 'Share Titles',
+      subtitle: tagging
+          ? 'Optional — to avoid repeats'
+          : 'Send your favorites to a friend',
+      leading: result != null || _taggingFriends || widget.canGoBack
+          ? IconButton(
+              tooltip: 'Back',
+              onPressed: result != null || _taggingFriends
+                  ? _backOneStep
+                  : () => Navigator.of(context).pop({..._selectedShowIds}),
+              icon: const Icon(Icons.chevron_left, size: 20),
+              color: palette.textSecondary,
+            )
+          : null,
+      closesOnOutsideTap: false,
+      maxWidth: 512,
+      padding: const EdgeInsets.all(20),
+      scrolls: false,
+      child: Column(
+        mainAxisSize: isPhone ? MainAxisSize.max : MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (picking) ...[
+            _buildModeToggle(),
+            const SizedBox(height: 24),
+            // Household recipients sit above the show list, so they
+            // stay in view however many shows are listed.
+            if (_mode == _ShareMode.household) ...[
+              _buildRecipients(),
+              const SizedBox(height: 24),
+            ],
+          ],
+          if (!_householdBlocked) ...[
+            // Above the scrolling list, so the count and the
+            // Suggestions only switch stay in view as the user picks.
+            if (picking) _buildPickerLabel(),
+            if (isPhone) Expanded(child: body) else Flexible(child: body),
+            if (result == null) _buildFooter(),
+          ],
+        ],
       ),
     );
   }
@@ -542,64 +541,6 @@ class _ShareSheetState extends State<_ShareSheet> {
       }
       _error = null;
     });
-  }
-
-  Widget _buildHeader() {
-    final palette = MyTvPalette.of(context);
-    final tagging = _result == null && _taggingFriends;
-    return Row(
-      children: [
-        if (_result != null || _taggingFriends || widget.canGoBack) ...[
-          IconButton(
-            tooltip: 'Back',
-            onPressed: _result != null || _taggingFriends
-                ? _backOneStep
-                : () => Navigator.of(context).pop({..._selectedShowIds}),
-            visualDensity: VisualDensity.compact,
-            icon: Icon(
-              Icons.chevron_left,
-              size: 20,
-              color: palette.textTertiary,
-            ),
-          ),
-          const SizedBox(width: 4),
-        ],
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                tagging ? 'TAG FRIENDS' : 'SHARE TITLES',
-                style: TextStyle(
-                  fontSize: 20,
-                  height: 1,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 2,
-                  color: palette.text,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                tagging
-                    ? 'OPTIONAL — TO AVOID REPEATS'
-                    : 'SEND YOUR FAVORITES TO A FRIEND',
-                style: TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -0.25,
-                  color: palette.textSecondary,
-                ),
-              ),
-            ],
-          ),
-        ),
-        IconButton(
-          tooltip: 'Close',
-          onPressed: () => Navigator.of(context).pop(),
-          icon: Icon(Icons.close, size: 20, color: palette.textTertiary),
-        ),
-      ],
-    );
   }
 
   Widget _buildModeToggle() {

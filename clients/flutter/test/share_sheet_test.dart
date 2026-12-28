@@ -317,7 +317,7 @@ void main() {
 
     expect(sentTo, ['ben']);
     expect(sentShows?.map((show) => show.id), ['show-1', 'show-2']);
-    expect(find.text('SHARE TITLES'), findsNothing);
+    expect(find.text('Share Titles'), findsNothing);
   });
 
   // From Library, Back hands the picks back so more shows can be added;
@@ -333,7 +333,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.byTooltip('Back'));
     await tester.pumpAndSettle();
-    expect(find.text('SHARE TITLES'), findsNothing);
+    expect(find.text('Share Titles'), findsNothing);
     expect(sheetResult, {'show-1'});
 
     await openSheet(tester, canGoBack: true);
@@ -591,7 +591,7 @@ void main() {
 
       await tester.tap(find.textContaining('SEND TO FRIENDS'));
       await tester.pump();
-      expect(find.text('TAG FRIENDS'), findsOneWidget);
+      expect(find.text('Tag Friends'), findsOneWidget);
       expect(find.text('SEND WITHOUT TAGGING'), findsOneWidget);
 
       await tester.tap(find.text('Alice'));
@@ -632,7 +632,7 @@ void main() {
 
       await tester.tap(find.byTooltip('Back'));
       await tester.pump();
-      expect(find.text('SHARE TITLES'), findsOneWidget);
+      expect(find.text('Share Titles'), findsOneWidget);
       await tester.pump(const Duration(seconds: 3));
     },
   );

@@ -9,6 +9,7 @@ import '../shows/show_rating.dart';
 import '../shows/title_identity.dart';
 import '../theme/dashed_border.dart';
 import '../theme/mytv_theme.dart';
+import '../theme/panel_dialog.dart';
 import '../theme/segmented_toggle.dart';
 import 'page_header.dart';
 
@@ -125,9 +126,6 @@ class _PageFilterSheetState extends State<_PageFilterSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final size = MediaQuery.sizeOf(context);
-    // Tailwind `sm` breakpoint: below it the web shows a bottom sheet.
-    final isPhone = size.width < 640;
     final palette = MyTvPalette.of(context);
     final groups = pageFilterGroups(widget.page);
     final isOn = effectivePageFilter(
@@ -136,110 +134,47 @@ class _PageFilterSheetState extends State<_PageFilterSheet> {
       widget.recommenders,
     ).isOn;
 
-    return Dialog(
-      alignment: isPhone ? Alignment.bottomCenter : Alignment.center,
-      insetPadding: const EdgeInsets.all(16),
-      backgroundColor: palette.surface,
-      surfaceTintColor: Colors.transparent,
-      elevation: 24,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-      clipBehavior: Clip.antiAlias,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: 512,
-          maxHeight: size.height * .85,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+    return PanelDialog(
+      title: 'Filter',
+      subtitle: 'Show only what matches',
+      maxWidth: 512,
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+      footer: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
+        child: Row(
+          spacing: 12,
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 20, 12, 16),
-              child: _buildHeader(palette),
-            ),
-            Flexible(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: 24,
-                  children: [
-                    if (groups.mediaType) _buildMediaType(),
-                    _buildPeople(palette),
-                    if (groups.rating) _buildRatings(),
-                    if (groups.suggestToOthers) _buildSuggestToOthers(palette),
-                  ],
-                ),
+            Expanded(
+              child: _FooterButton(
+                label: 'Clear',
+                onPressed: isOn
+                    ? () => _update(_filter.clearedOn(widget.page))
+                    : null,
+                background: palette.surfaceMuted,
+                foreground: palette.textStrong,
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
-              child: Row(
-                spacing: 12,
-                children: [
-                  Expanded(
-                    child: _FooterButton(
-                      label: 'Clear',
-                      onPressed: isOn
-                          ? () => _update(_filter.clearedOn(widget.page))
-                          : null,
-                      background: palette.surfaceMuted,
-                      foreground: palette.textStrong,
-                    ),
-                  ),
-                  Expanded(
-                    child: _FooterButton(
-                      label: 'Done',
-                      onPressed: () => Navigator.of(context).pop(),
-                      background: palette.inverse,
-                      foreground: palette.onInverse,
-                    ),
-                  ),
-                ],
+            Expanded(
+              child: _FooterButton(
+                label: 'Done',
+                onPressed: () => Navigator.of(context).pop(),
+                background: palette.inverse,
+                foreground: palette.onInverse,
               ),
             ),
           ],
         ),
       ),
-    );
-  }
-
-  Widget _buildHeader(MyTvPalette palette) {
-    return Row(
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'FILTER',
-                style: TextStyle(
-                  fontSize: 20,
-                  height: 1,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 2,
-                  color: palette.text,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'SHOW ONLY WHAT MATCHES',
-                style: TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -0.25,
-                  color: palette.textSecondary,
-                ),
-              ),
-            ],
-          ),
-        ),
-        IconButton(
-          tooltip: 'Close',
-          onPressed: () => Navigator.of(context).pop(),
-          icon: Icon(Icons.close, size: 20, color: palette.textTertiary),
-        ),
-      ],
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 24,
+        children: [
+          if (groups.mediaType) _buildMediaType(),
+          _buildPeople(palette),
+          if (groups.rating) _buildRatings(),
+          if (groups.suggestToOthers) _buildSuggestToOthers(palette),
+        ],
+      ),
     );
   }
 

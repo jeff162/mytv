@@ -10,7 +10,7 @@
 
 import { useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Check, ListFilter, User, X } from "lucide-react";
+import { Check, ListFilter, User } from "lucide-react";
 import { cn } from "../lib/utils";
 import { ratingLabel } from "../lib/showRating";
 import {
@@ -128,27 +128,9 @@ function PageFilterSheet({
   return (
     <Dialog
       width="lg"
-      label="Filter"
-      onDismiss={onClose}
-      header={
-        <header className="flex justify-between items-center p-5 pb-4">
-          <div className="min-w-0">
-            <h2 className="text-xl font-black text-zinc-900 dark:text-zinc-100 uppercase tracking-widest leading-none">
-              Filter
-            </h2>
-            <p className="text-[10px] text-zinc-500 font-bold uppercase tracking-tighter mt-1">
-              Show only what matches
-            </p>
-          </div>
-          <button
-            onClick={onClose}
-            className="p-2 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-full transition-colors"
-            aria-label="Close"
-          >
-            <X size={20} className="text-zinc-400" />
-          </button>
-        </header>
-      }
+      title="Filter"
+      subtitle="Show only what matches"
+      onClose={onClose}
       footer={
         <footer className="flex gap-3 p-5 pt-6">
           <button
@@ -166,7 +148,7 @@ function PageFilterSheet({
           </button>
         </footer>
       }
-      bodyClassName="px-5 space-y-6"
+      bodyClassName="px-5 pt-5 space-y-6"
     >
       {groups.mediaType && (
         <section>

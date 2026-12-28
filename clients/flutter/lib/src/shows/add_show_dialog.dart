@@ -5,13 +5,13 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../home/page_header.dart';
 import '../local/local_models.dart';
 import '../recommendations/recommended_by_field.dart';
 import '../recommendations/recommender_rows.dart';
 import '../sources/source_helper.dart';
 import '../theme/dashed_border.dart';
 import '../theme/mytv_theme.dart';
+import '../theme/panel_dialog.dart';
 import '../tmdb/tmdb_models.dart';
 import '../tmdb/tmdb_failure_message.dart';
 import 'media_type_widgets.dart';
@@ -99,6 +99,7 @@ Future<CreateShowRequest?> showCreateShowDialog({
 }) {
   return showDialog<CreateShowRequest>(
     context: context,
+    barrierDismissible: false,
     builder: (context) => _AddShowDialog(
       searchShows: searchShows,
       fetchBundle: fetchBundle,
@@ -153,6 +154,7 @@ class _AddShowDialogState extends State<_AddShowDialog> {
   final _notesController = TextEditingController();
   final _recommendedByKey = GlobalKey<RecommendedByFieldState>();
   var _recommenders = <RecommenderEntry>[];
+  var _typingRecommender = false;
 
   late _Step _step = widget.searchShows == null ? _Step.manual : _Step.search;
 
@@ -413,6 +415,21 @@ class _AddShowDialogState extends State<_AddShowDialog> {
           (_step == _Step.manual &&
               _manualTitleController.text.trim().isNotEmpty));
 
+  /// A picked title, or anything entered.
+  bool get _unsaved =>
+      _step == _Step.confirm ||
+      _searchController.text.trim().isNotEmpty ||
+      _notesController.text.trim().isNotEmpty ||
+      _typingRecommender ||
+      _recommenders.isNotEmpty ||
+      (_step == _Step.manual &&
+          (_manualTitleController.text.trim().isNotEmpty ||
+              _seasonController.text != '1' ||
+              _episodeController.text.isNotEmpty ||
+              _service.isNotEmpty ||
+              _caughtUp ||
+              _manualMediaType != MediaType.tv));
+
   /// Where a show not started is: its first regular season, or 1.
   int get _firstSeason => _step == _Step.confirm
       ? firstRegularSeason(_startingSeasons(_tmdbData)) ?? 1
@@ -494,58 +511,16 @@ class _AddShowDialogState extends State<_AddShowDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final size = MediaQuery.sizeOf(context);
-    // Tailwind `sm` breakpoint: below it the web's modal sits at the bottom.
-    final isPhone = size.width < 640;
     final manual = _step == _Step.manual;
-    final palette = MyTvPalette.of(context);
 
-    return Dialog(
-      alignment: isPhone ? Alignment.bottomCenter : Alignment.center,
-      insetPadding: const EdgeInsets.all(16),
-      backgroundColor: palette.surface,
-      surfaceTintColor: Colors.transparent,
-      elevation: 24,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(24),
-        side: BorderSide(color: palette.borderStrong),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: 512,
-          maxHeight: size.height * .85,
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              PageHeader(
-                title: manual ? 'Manual Entry' : 'Add Title',
-                subtitle: manual ? 'Enter manually' : 'Search shows and movies',
-                trailing: IconButton(
-                  tooltip: 'Close',
-                  onPressed: () => Navigator.of(context).pop(),
-                  icon: Icon(
-                    Icons.close,
-                    size: 20,
-                    color: palette.textTertiary,
-                  ),
-                ),
-              ),
-              Flexible(
-                child: SingleChildScrollView(
-                  child: _step == _Step.search
-                      ? _buildSearch()
-                      : _buildDetails(),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+    return PanelDialog(
+      title: manual ? 'Manual Entry' : 'Add Title',
+      subtitle: manual ? 'Enter manually' : 'Search shows and movies',
+      unsaved: _unsaved,
+      maxWidth: 512,
+      padding: const EdgeInsets.all(20),
+      footer: _step == _Step.search ? null : _buildButtons(),
+      child: _step == _Step.search ? _buildSearch() : _buildDetails(),
     );
   }
 
@@ -856,12 +831,14 @@ class _AddShowDialogState extends State<_AddShowDialog> {
             key: _recommendedByKey,
             entries: _recommenders,
             onChanged: (next) => setState(() => _recommenders = next),
+            onTyping: (typing) => setState(() => _typingRecommender = typing),
             data: data,
           ),
           const SizedBox(height: 12),
           const _FieldLabel('Notes'),
           TextField(
             controller: _notesController,
+            onChanged: (_) => setState(() {}),
             minLines: 2,
             maxLines: 4,
             style: const TextStyle(fontSize: 14),
@@ -871,48 +848,64 @@ class _AddShowDialogState extends State<_AddShowDialog> {
             ),
           ),
         ],
-        const SizedBox(height: 12),
-        Row(
+      ],
+    );
+  }
+
+  Widget _buildButtons() {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: MyTvPalette.of(context).border)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            TextButton(
-              onPressed: _back,
-              style: TextButton.styleFrom(
-                foregroundColor: MyTvPalette.of(context).textTertiary,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-              ),
-              child: const Text(
-                'BACK',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 1.2,
+            Row(
+              children: [
+                TextButton(
+                  onPressed: _back,
+                  style: TextButton.styleFrom(
+                    foregroundColor: MyTvPalette.of(context).textTertiary,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                  ),
+                  child: const Text(
+                    'BACK',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 1.2,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _AddButton(
+                    label: _isMovie || !_started
+                        ? 'WANT TO WATCH'
+                        : 'ADD TO WATCHING',
+                    onPressed: _canSave ? () => _save() : null,
+                  ),
+                ),
+              ],
+            ),
+            if (!_isMovie && !_started)
+              TextButton(
+                onPressed: _canSave ? () => _save(start: true) : null,
+                child: const Text(
+                  'START WATCHING',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 1.2,
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: _AddButton(
-                label: _isMovie || !_started
-                    ? 'WANT TO WATCH'
-                    : 'ADD TO WATCHING',
-                onPressed: _canSave ? () => _save() : null,
-              ),
-            ),
           ],
         ),
-        if (!_isMovie && !_started)
-          TextButton(
-            onPressed: _canSave ? () => _save(start: true) : null,
-            child: const Text(
-              'START WATCHING',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w900,
-                letterSpacing: 1.2,
-              ),
-            ),
-          ),
-      ],
+      ),
     );
   }
 }

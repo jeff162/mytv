@@ -24,6 +24,8 @@ interface ServicePickerProps {
   // TMDB's top pick when none match.
   suggestions?: ServiceSuggestions;
   label?: string;
+  // Opens the list above the field, for one at the foot of a dialog.
+  opensUp?: boolean;
 }
 
 // Two names are one service when they match, or resolve to the same
@@ -44,6 +46,7 @@ export default function ServicePicker({
   onChange,
   suggestions,
   label = "Streaming Service",
+  opensUp = false,
 }: ServicePickerProps) {
   const { sources } = useLibrary();
   const [isOpen, setIsOpen] = useState(false);
@@ -180,7 +183,10 @@ export default function ServicePicker({
                 initial={{ opacity: 0, y: -10, scale: 0.95 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: -10, scale: 0.95 }}
-                className="absolute z-50 left-0 right-0 mt-2 bg-white dark:bg-zinc-900 rounded-2xl shadow-2xl border border-zinc-100 dark:border-zinc-800 overflow-hidden max-h-[250px] flex flex-col"
+                className={cn(
+                  "absolute z-50 left-0 right-0 bg-white dark:bg-zinc-900 rounded-2xl shadow-2xl border border-zinc-100 dark:border-zinc-800 overflow-hidden max-h-[250px] flex flex-col",
+                  opensUp ? "bottom-full mb-2" : "mt-2",
+                )}
               >
                 <div className="overflow-y-auto flex-1 p-2">
                   <AnimatePresence mode="wait">

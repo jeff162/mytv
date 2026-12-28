@@ -4,6 +4,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../device/native_share.dart';
@@ -12,6 +13,7 @@ import '../recommendations/recommended_by_field.dart';
 import '../recommendations/recommender_rows.dart';
 import '../sources/source_helper.dart';
 import '../theme/mytv_theme.dart';
+import '../theme/panel_dialog.dart';
 import 'movie_availability.dart';
 import 'service_picker.dart';
 import 'show_payload_helper.dart';
@@ -169,8 +171,6 @@ Future<ArchiveShowRequest?> showArchiveShowDialog({
 }) {
   return showDialog<ArchiveShowRequest>(
     context: context,
-    // The web modal only closes from its X, so a stray tap outside does not
-    // throw away a half-written review.
     barrierDismissible: false,
     barrierColor: MyTvColors.zinc900.withValues(alpha: 0.4),
     builder: (context) => _ArchiveShowDialog(
@@ -222,6 +222,8 @@ class _ArchiveShowDialogState extends State<_ArchiveShowDialog> {
   Timer? _confirmDeleteTimer;
   late final ({List<String> matches, String? prefill}) _watchedOnOptions;
   late String _watchedOn;
+  late final Object _openedWith;
+  bool _typingRecommender = false;
 
   bool get _isMovie =>
       ShowPayloadHelper.mediaTypeOf(_payload) == MediaType.movie;
@@ -258,6 +260,15 @@ class _ArchiveShowDialogState extends State<_ArchiveShowDialog> {
     widget.onDelete!();
   }
 
+  Object get _values => (_rating, _suggestToOthers, _comments.text, _watchedOn);
+
+  /// Compared with what the dialog opened with, so a field put back is not a
+  /// change.
+  bool get _unsaved =>
+      _values != _openedWith ||
+      _typingRecommender ||
+      !listEquals(_recommenders, widget.recommenders);
+
   @override
   void initState() {
     super.initState();
@@ -280,6 +291,7 @@ class _ArchiveShowDialogState extends State<_ArchiveShowDialog> {
         widget.show.service ??
         (widget.reviewOnly ? null : _watchedOnOptions.prefill) ??
         '';
+    _openedWith = _values;
   }
 
   @override
@@ -357,8 +369,6 @@ class _ArchiveShowDialogState extends State<_ArchiveShowDialog> {
   Widget build(BuildContext context) {
     final show = widget.show;
     final reviewOnly = widget.reviewOnly;
-    // Tailwind `sm` breakpoint: below it the web pins the modal low.
-    final isPhone = MediaQuery.sizeOf(context).width < 640;
     final palette = MyTvPalette.of(context);
     final labelStyle = TextStyle(
       fontSize: 10,
@@ -367,319 +377,193 @@ class _ArchiveShowDialogState extends State<_ArchiveShowDialog> {
       color: palette.textTertiary,
     );
 
-    return Dialog(
-      alignment: isPhone ? Alignment.bottomCenter : Alignment.center,
-      insetPadding: EdgeInsets.fromLTRB(16, 16, 16, isPhone ? 96 : 16),
-      backgroundColor: palette.surface,
-      surfaceTintColor: Colors.transparent,
-      elevation: 24,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-      clipBehavior: Clip.antiAlias,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 384),
-        child: Stack(
-          children: [
-            SingleChildScrollView(
-              padding: const EdgeInsets.all(32),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 80,
-                      height: 80,
-                      alignment: Alignment.center,
-                      margin: const EdgeInsets.only(bottom: 16),
-                      decoration: BoxDecoration(
-                        color: palette.accentTint,
-                        borderRadius: BorderRadius.circular(24),
-                        border: Border.all(color: palette.accentBorder),
-                      ),
-                      child: reviewOnly
-                          ? const Icon(
-                              Icons.star_rounded,
-                              size: 36,
-                              color: MyTvColors.yellow500,
-                            )
-                          : Icon(
-                              Icons.archive_outlined,
-                              size: 32,
-                              color: palette.onAccentTint,
-                            ),
-                    ),
-                  ),
-                  Text(
-                    reviewOnly ? 'Notes & Review' : 'Archive "${show.title}"',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 24,
-                      height: 1.33,
-                      fontWeight: FontWeight.w700,
-                      fontStyle: FontStyle.italic,
-                      letterSpacing: -0.6,
-                      color: palette.text,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    reviewOnly
-                        ? show.title
-                        : 'Review and move to your collection',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: palette.textSecondary,
-                    ),
-                  ),
-                  const SizedBox(height: 32),
-                  if (_asksWatchedOn) ...[
-                    ServicePicker(
-                      label: 'Watched on',
-                      value: _watchedOn,
-                      onChanged: (value) => setState(() => _watchedOn = value),
-                      sources: widget.sources,
-                      suggestions: ServiceSuggestions(
-                        matches: _watchedOnOptions.matches,
-                        hint: null,
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-                  ],
-                  if (widget.recommendedBy case final data?) ...[
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      child: Text('RECOMMENDED BY', style: labelStyle),
-                    ),
-                    const SizedBox(height: 8),
-                    RecommendedByField(
-                      key: _recommendedByKey,
-                      entries: _recommenders,
-                      onChanged: (next) => setState(() => _recommenders = next),
-                      data: data,
-                      excludeKind: 'show',
-                      excludeId: show.id,
-                    ),
-                    const SizedBox(height: 24),
-                  ],
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    child: Text('RATING', style: labelStyle),
-                  ),
-                  const SizedBox(height: 12),
-                  // The current rating's star clears it, so a rating added
-                  // by mistake can be taken back.
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    child: Row(
-                      children: [
-                        for (var value = 1; value <= maxRating; value++) ...[
-                          if (value > 1) const SizedBox(width: 12),
-                          _RatingStar(
-                            filled: value <= _rating,
-                            selected: value == _rating,
-                            label:
-                                '$value of $maxRating: ${ratingLabel(value)}',
-                            onTap: () => setState(
-                              () => _rating = nextRating(_rating, value),
-                            ),
-                          ),
-                        ],
-                        const SizedBox(width: 16),
-                        Text(
-                          ratingLabel(_rating) ?? 'Not rated',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            color: palette.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  _SuggestToOthersSwitch(
-                    noun: _noun,
-                    value: _suggestToOthers,
-                    onChanged: (value) =>
-                        setState(() => _suggestToOthers = value),
-                  ),
-                  const SizedBox(height: 24),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    child: Text('REVIEW / FINAL THOUGHTS', style: labelStyle),
-                  ),
-                  const SizedBox(height: 8),
-                  // The web pins the comment icon at the top left of the box,
-                  // which a Material prefix icon (vertically centered) cannot.
-                  Stack(
-                    children: [
-                      TextField(
-                        controller: _comments,
-                        minLines: 4,
-                        maxLines: 4,
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w500,
-                          color: palette.text,
-                        ),
-                        decoration: InputDecoration(
-                          hintText: 'What did you think of the $_noun?',
-                          hintStyle: TextStyle(color: palette.textTertiary),
-                          filled: true,
-                          fillColor: palette.surfaceInset,
-                          contentPadding: const EdgeInsets.fromLTRB(
-                            48,
-                            12,
-                            16,
-                            12,
-                          ),
-                          enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(16),
-                            borderSide: BorderSide(
-                              color: palette.border,
-                              width: 2,
-                            ),
-                          ),
-                          focusedBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(16),
-                            borderSide: BorderSide(
-                              color: palette.focus,
-                              width: 2,
-                            ),
-                          ),
-                        ),
-                      ),
-                      Positioned(
-                        left: 16,
-                        top: 16,
-                        child: Icon(
-                          Icons.chat_bubble_outline,
-                          size: 18,
-                          color: palette.textFaint,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 24),
-                  // Intrinsic height so the share button matches Save.
-                  IntrinsicHeight(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Expanded(
-                          child: FilledButton(
-                            onPressed: _save,
-                            style: FilledButton.styleFrom(
-                              backgroundColor: palette.inverse,
-                              foregroundColor: palette.onInverse,
-                              disabledBackgroundColor: palette.inverse.faded(
-                                0.5,
-                              ),
-                              disabledForegroundColor: palette.onInverse.faded(
-                                0.5,
-                              ),
-                              padding: const EdgeInsets.symmetric(vertical: 16),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(16),
-                              ),
-                              // Extend the theme's button text so it keeps
-                              // the app font.
-                              textStyle: Theme.of(context).textTheme.labelLarge
-                                  ?.copyWith(
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                            ),
-                            child: Text(
-                              reviewOnly
-                                  ? 'Save'
-                                  : show.isArchived
-                                  ? 'Update Archive'
-                                  : _isMovie
-                                  ? 'Archive Movie'
-                                  : 'Archive Show',
-                            ),
-                          ),
-                        ),
-                        if (show.isArchived || reviewOnly) ...[
-                          const SizedBox(width: 12),
-                          SizedBox(
-                            width: 64,
-                            child: Material(
-                              color: palette.surfaceMuted,
-                              borderRadius: BorderRadius.circular(16),
-                              child: Builder(
-                                builder: (anchor) => InkWell(
-                                  onTap: () => _share(anchor),
-                                  borderRadius: BorderRadius.circular(16),
-                                  child: Tooltip(
-                                    message: nativeShareAvailable
-                                        ? 'Share review'
-                                        : 'Copy review to share',
-                                    child: Icon(
-                                      _copied
-                                          ? Icons.check
-                                          : Icons.share_outlined,
-                                      size: 20,
-                                      color: _copied
-                                          ? palette.success
-                                          : palette.text,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  if (_offersDelete) ...[
-                    const SizedBox(height: 12),
-                    TextButton.icon(
-                      onPressed: _delete,
-                      style: TextButton.styleFrom(
-                        backgroundColor: _confirmingDelete
-                            ? palette.danger
-                            : Colors.transparent,
-                        foregroundColor: _confirmingDelete
-                            ? palette.onDanger
-                            : palette.textTertiary,
-                        padding: const EdgeInsets.symmetric(vertical: 10),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                      ),
-                      icon: const Icon(Icons.delete_outline, size: 16),
-                      label: Text(
-                        _confirmingDelete
-                            ? 'Tap again to delete'
-                            : 'Delete movie',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
+    return PanelDialog(
+      title: reviewOnly
+          ? 'Notes & Review'
+          : show.isArchived
+          ? 'Update Archive'
+          : _isMovie
+          ? 'Archive Movie'
+          : 'Archive Show',
+      subtitle: show.title,
+      unsaved: _unsaved,
+      placement: PanelPlacement.aboveNavigation,
+      actions: [
+        if (show.isArchived || reviewOnly)
+          Builder(
+            builder: (anchor) => IconButton(
+              tooltip: nativeShareAvailable
+                  ? 'Share review'
+                  : 'Copy review to share',
+              onPressed: () => _share(anchor),
+              icon: Icon(
+                _copied ? Icons.check : Icons.share_outlined,
+                size: 20,
+                color: _copied ? palette.success : palette.textSecondary,
               ),
             ),
-            Positioned(
-              top: 24,
-              right: 24,
-              child: IconButton(
-                tooltip: 'Close',
-                onPressed: () => Navigator.of(context).pop(),
-                icon: const Icon(Icons.close, size: 20),
-                color: palette.textTertiary,
-                padding: const EdgeInsets.all(8),
-                constraints: const BoxConstraints(),
+          ),
+        if (reviewOnly)
+          PanelSaveButton(onPressed: _unsaved ? _save : null)
+        else
+          FilledButton(
+            onPressed: _save,
+            style: FilledButton.styleFrom(
+              backgroundColor: palette.accent,
+              foregroundColor: palette.onAccent,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            child: Text(show.isArchived ? 'Update' : 'Archive'),
+          ),
+      ],
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_asksWatchedOn) ...[
+            ServicePicker(
+              label: 'Watched on',
+              value: _watchedOn,
+              onChanged: (value) => setState(() => _watchedOn = value),
+              sources: widget.sources,
+              suggestions: ServiceSuggestions(
+                matches: _watchedOnOptions.matches,
+                hint: null,
+              ),
+            ),
+            const SizedBox(height: 24),
+          ],
+          if (widget.recommendedBy case final data?) ...[
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Text('RECOMMENDED BY', style: labelStyle),
+            ),
+            const SizedBox(height: 8),
+            RecommendedByField(
+              key: _recommendedByKey,
+              entries: _recommenders,
+              onChanged: (next) => setState(() => _recommenders = next),
+              onTyping: (typing) => setState(() => _typingRecommender = typing),
+              data: data,
+              excludeKind: 'show',
+              excludeId: show.id,
+            ),
+            const SizedBox(height: 24),
+          ],
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Text('RATING', style: labelStyle),
+          ),
+          const SizedBox(height: 12),
+          // The current rating's star clears it, so a rating added
+          // by mistake can be taken back.
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Row(
+              children: [
+                for (var value = 1; value <= maxRating; value++) ...[
+                  if (value > 1) const SizedBox(width: 12),
+                  _RatingStar(
+                    filled: value <= _rating,
+                    selected: value == _rating,
+                    label: '$value of $maxRating: ${ratingLabel(value)}',
+                    onTap: () =>
+                        setState(() => _rating = nextRating(_rating, value)),
+                  ),
+                ],
+                const SizedBox(width: 16),
+                Text(
+                  ratingLabel(_rating) ?? 'Not rated',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: palette.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 24),
+          _SuggestToOthersSwitch(
+            noun: _noun,
+            value: _suggestToOthers,
+            onChanged: (value) => setState(() => _suggestToOthers = value),
+          ),
+          const SizedBox(height: 24),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Text('REVIEW / FINAL THOUGHTS', style: labelStyle),
+          ),
+          const SizedBox(height: 8),
+          // The web pins the comment icon at the top left of the box,
+          // which a Material prefix icon (vertically centered) cannot.
+          Stack(
+            children: [
+              TextField(
+                controller: _comments,
+                onChanged: (_) => setState(() {}),
+                minLines: 4,
+                maxLines: 4,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                  color: palette.text,
+                ),
+                decoration: InputDecoration(
+                  hintText: 'What did you think of the $_noun?',
+                  hintStyle: TextStyle(color: palette.textTertiary),
+                  filled: true,
+                  fillColor: palette.surfaceInset,
+                  contentPadding: const EdgeInsets.fromLTRB(48, 12, 16, 12),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    borderSide: BorderSide(color: palette.border, width: 2),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    borderSide: BorderSide(color: palette.focus, width: 2),
+                  ),
+                ),
+              ),
+              Positioned(
+                left: 16,
+                top: 16,
+                child: Icon(
+                  Icons.chat_bubble_outline,
+                  size: 18,
+                  color: palette.textFaint,
+                ),
+              ),
+            ],
+          ),
+          if (_offersDelete) ...[
+            const SizedBox(height: 24),
+            TextButton.icon(
+              onPressed: _delete,
+              style: TextButton.styleFrom(
+                backgroundColor: _confirmingDelete
+                    ? palette.danger
+                    : Colors.transparent,
+                foregroundColor: _confirmingDelete
+                    ? palette.onDanger
+                    : palette.textTertiary,
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
+              ),
+              icon: const Icon(Icons.delete_outline, size: 16),
+              label: Text(
+                _confirmingDelete ? 'Tap again to delete' : 'Delete movie',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
           ],
-        ),
+        ],
       ),
     );
   }

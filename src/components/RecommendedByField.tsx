@@ -30,18 +30,26 @@ export default function RecommendedByField({
   id,
   value,
   onChange,
+  onTyping,
   parent,
 }: {
   id: string;
   value: RecommenderEntry[];
   onChange: (next: RecommenderEntry[]) => void;
+  // Whether a name is typed and not yet an entry, so the host can count it
+  // as unsaved.
+  onTyping?: (typing: boolean) => void;
   // The show or recommendation being edited, so adding a friend does not
   // offer its own entries again.
   parent?: { kind: RecommenderParentKind; id: string };
 }) {
   const { contacts, recommenders, addContact } = useRecs();
   const toast = useToast();
-  const [text, setText] = useState("");
+  const [text, setTextValue] = useState("");
+  const setText = (next: string) => {
+    setTextValue(next);
+    onTyping?.(next.trim() !== "");
+  };
   const [open, setOpen] = useState(false);
   const [highlight, setHighlight] = useState(0);
   const [menuIndex, setMenuIndex] = useState<number | null>(null);

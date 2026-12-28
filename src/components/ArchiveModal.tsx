@@ -4,13 +4,13 @@
  */
 
 import React, { useState } from "react";
-import { Star, X, MessageSquare, Archive, Share2, Check, Trash2 } from "lucide-react";
+import { Star, MessageSquare, Share2, Check, Trash2 } from "lucide-react";
 import { motion } from "motion/react";
 import { useLibrary, type AnnotatedShow } from "../lib/LibraryContext";
 import { useRecs } from "../lib/RecsContext";
 import type { RecommenderEntry } from "../lib/recommenders";
 import RecommendedByField from "./RecommendedByField";
-import Dialog from "./Dialog";
+import Dialog, { BAR_BUTTON, DialogSaveButton } from "./Dialog";
 import { cn, isFullyWatched } from "../lib/utils";
 import { MAX_RATING, nextRating, ratingLabel } from "../lib/showRating";
 import type { ShowStatus, ShowUpdate } from "../lib/types";
@@ -54,6 +54,19 @@ export default function ArchiveModal({ show, onClose, mode = "archive" }: Archiv
   const [watchedOn, setWatchedOn] = useState(
     () => show.service || (mode === "archive" ? watchedOnOptions.prefill : null) || "",
   );
+
+  // Compared with what the dialog opened with, so a field put back is not a
+  // change.
+  const values = JSON.stringify([
+    rating,
+    suggestToOthers,
+    comments,
+    watchedOn,
+    recommenders.map(({ contactId, name }) => [contactId, name]),
+  ]);
+  const [openedWith] = useState(values);
+  const [typingRecommender, setTypingRecommender] = useState(false);
+  const unsaved = values !== openedWith || typingRecommender;
 
   const handleDelete = async () => {
     if (!confirmDelete.tap()) return;
@@ -113,84 +126,50 @@ export default function ArchiveModal({ show, onClose, mode = "archive" }: Archiv
     setTimeout(() => setCopied(false), 2000);
   };
 
-  // Save and Delete stay below the form, which scrolls on a short screen.
-  const actions = (
-    <div className="px-8 pb-8 pt-6 space-y-6">
-      <div className="flex gap-3">
-        <button
-          type="submit"
-          form="archive-form"
-          // No rating is required: the dialog is also where notes
-          // go on a show not yet finished.
-          disabled={submitting}
-          className="flex-1 py-4 bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 rounded-2xl font-bold text-lg shadow-xl shadow-zinc-200 dark:shadow-none hover:scale-[1.02] active:scale-95 disabled:opacity-50 transition-all flex items-center justify-center gap-2"
-        >
-          {mode === "review"
-            ? "Save"
-            : show.isArchived
-              ? "Update Archive"
-              : isMovie(show)
-                ? "Archive Movie"
-                : "Archive Show"}
-        </button>
-
-        {(show.isArchived || mode === "review") && (
-          <button
-            type="button"
-            onClick={handleShare}
-            className="w-16 flex items-center justify-center bg-zinc-100 dark:bg-zinc-800 rounded-2xl text-zinc-900 dark:text-zinc-100 hover:bg-zinc-200 transition-colors"
-          >
-            {copied ? <Check className="text-green-500" size={20} /> : <Share2 size={20} />}
-          </button>
-        )}
-      </div>
-
-      {offersDelete && (
-        <button
-          type="button"
-          onClick={handleDelete}
-          className={cn(
-            "w-full py-2.5 rounded-2xl text-xs font-bold flex items-center justify-center gap-2 transition-colors",
-            confirmDelete.armed
-              ? "bg-red-600 text-white"
-              : "text-zinc-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10",
-          )}
-        >
-          <Trash2 size={14} />
-          {confirmDelete.armed ? "Tap again to delete" : "Delete movie"}
-        </button>
-      )}
-    </div>
-  );
-
   return (
-    <Dialog width="sm" labelledBy="archive-title" bodyClassName="p-8 pb-0" footer={actions}>
-      <button
-        onClick={onClose}
-        className="absolute top-6 right-6 p-2 text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors"
-      >
-        <X size={20} />
-      </button>
-
-      <div className="flex flex-col items-center text-center mb-8">
-        <div className="w-20 h-20 bg-indigo-50 dark:bg-indigo-900/30 rounded-3xl flex items-center justify-center mb-4 border border-indigo-100 dark:border-indigo-800">
-          {mode === "review" ? (
-            <Star className="text-yellow-500 fill-yellow-500" size={32} />
-          ) : (
-            <Archive className="text-indigo-600 dark:text-indigo-400" size={32} />
+    <Dialog
+      width="sm"
+      title={
+        mode === "review"
+          ? "Notes & Review"
+          : show.isArchived
+            ? "Update Archive"
+            : isMovie(show)
+              ? "Archive Movie"
+              : "Archive Show"
+      }
+      subtitle={show.title}
+      onClose={onClose}
+      unsaved={unsaved}
+      actions={
+        <>
+          {(show.isArchived || mode === "review") && (
+            <button
+              type="button"
+              onClick={handleShare}
+              aria-label="Copy review to share"
+              title="Copy review to share"
+              className={BAR_BUTTON}
+            >
+              {copied ? <Check className="text-green-500" size={20} /> : <Share2 size={20} />}
+            </button>
           )}
-        </div>
-        <h2
-          id="archive-title"
-          className="text-2xl font-bold text-zinc-900 dark:text-zinc-100 italic tracking-tight"
-        >
-          {mode === "archive" ? `Archive "${show.title}"` : "Notes & Review"}
-        </h2>
-        <p className="text-sm text-zinc-500 mt-1">
-          {mode === "archive" ? "Review and move to your collection" : show.title}
-        </p>
-      </div>
-
+          {mode === "review" ? (
+            <DialogSaveButton enabled={unsaved} busy={submitting} form="archive-form" />
+          ) : (
+            <button
+              type="submit"
+              form="archive-form"
+              disabled={submitting}
+              className="shrink-0 h-10 px-4 rounded-xl bg-indigo-600 text-white text-sm font-bold hover:bg-indigo-700 disabled:opacity-50 transition-colors"
+            >
+              {show.isArchived ? "Update" : "Archive"}
+            </button>
+          )}
+        </>
+      }
+      bodyClassName="p-6"
+    >
       <form id="archive-form" onSubmit={handleSubmit} className="space-y-6">
         {asksWatchedOn && (
           <ServicePicker
@@ -212,6 +191,7 @@ export default function ArchiveModal({ show, onClose, mode = "archive" }: Archiv
             id="notes-recommended-by"
             value={recommenders}
             onChange={setRecommenders}
+            onTyping={setTypingRecommender}
             parent={{ kind: "show", id: show.id }}
           />
         </div>
@@ -306,6 +286,22 @@ export default function ArchiveModal({ show, onClose, mode = "archive" }: Archiv
           </div>
         </div>
       </form>
+
+      {offersDelete && (
+        <button
+          type="button"
+          onClick={handleDelete}
+          className={cn(
+            "mt-6 w-full py-2.5 rounded-2xl text-xs font-bold flex items-center justify-center gap-2 transition-colors",
+            confirmDelete.armed
+              ? "bg-red-600 text-white"
+              : "text-zinc-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10",
+          )}
+        >
+          <Trash2 size={14} />
+          {confirmDelete.armed ? "Tap again to delete" : "Delete movie"}
+        </button>
+      )}
     </Dialog>
   );
 }

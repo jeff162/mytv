@@ -15,7 +15,7 @@
 //   save can be undone.
 
 import React, { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Check, Loader2, X } from "lucide-react";
+import { ArrowLeft, Check, Loader2 } from "lucide-react";
 import { api, ServerUnreachableError } from "../lib/api";
 import { useLibrary } from "../lib/LibraryContext";
 import { useRecs } from "../lib/RecsContext";
@@ -127,29 +127,11 @@ function FindOnTmdb({
 
   return (
     <Dialog
-      labelledBy="find-on-tmdb-title"
-      bodyClassName="px-6 pb-6 space-y-4"
-      header={
-        <div className="px-6 pt-6 pb-4 flex justify-between items-center">
-          <div className="min-w-0">
-            <h2
-              id="find-on-tmdb-title"
-              className="text-xl font-bold text-zinc-900 dark:text-zinc-100 uppercase tracking-tight"
-            >
-              Find on TMDB
-            </h2>
-            <p className="text-xs text-zinc-500 font-bold mt-0.5 opacity-60 truncate">{title}</p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="p-2 text-zinc-400 hover:text-zinc-600 transition-colors"
-          >
-            <X size={24} />
-          </button>
-        </div>
-      }
+      title="Find on TMDB"
+      subtitle={title}
+      onClose={onClose}
+      closesOnOutsideTap={false}
+      bodyClassName="p-6 space-y-4"
       footer={
         picked && (
           <div className="px-6 pb-6 pt-2 flex gap-3">

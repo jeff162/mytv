@@ -490,8 +490,8 @@ function Settings({ releaseCheck }: { releaseCheck: ReleaseCheck }) {
           <Dialog
             width="sm"
             labelledBy="about-title"
-            onDismiss={() => setIsAboutOpen(false)}
-            bodyClassName="p-6 text-center"
+            onClose={() => setIsAboutOpen(false)}
+            bodyClassName="px-6 pb-6 text-center"
           >
             <div className="w-14 h-14 mx-auto mb-4 bg-indigo-600 rounded-2xl flex items-center justify-center shadow-lg shadow-indigo-200 dark:shadow-none">
               <Tv size={28} className="text-white" />
@@ -567,12 +567,6 @@ function Settings({ releaseCheck }: { releaseCheck: ReleaseCheck }) {
                 View on GitHub
               </a>
             )}
-            <button
-              onClick={() => setIsAboutOpen(false)}
-              className="block mx-auto mt-5 text-[10px] font-black text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 uppercase tracking-widest"
-            >
-              Close
-            </button>
           </Dialog>
         )}
       </AnimatePresence>

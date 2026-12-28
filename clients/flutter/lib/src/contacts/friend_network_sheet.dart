@@ -8,7 +8,6 @@ import 'package:flutter/services.dart';
 
 import 'friend_check.dart';
 import '../generated/shared_messages.dart';
-import '../home/page_header.dart';
 import '../local/local_models.dart';
 import '../recommendations/import_ui.dart';
 import '../recommendations/recommended_by_field.dart';
@@ -19,6 +18,7 @@ import '../shows/title_identity.dart';
 import '../theme/dashed_border.dart';
 import '../theme/message_box.dart';
 import '../theme/mytv_theme.dart';
+import '../theme/panel_dialog.dart';
 import '../theme/tap_twice_delete_button.dart';
 
 /// A friend to add, from the Add Friend form.
@@ -460,68 +460,37 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final size = MediaQuery.sizeOf(context);
-    // Tailwind `sm` breakpoint: below it the web's sheet sits at the bottom.
-    final isPhone = size.width < 640;
-    final palette = MyTvPalette.of(context);
-
-    return Dialog(
-      alignment: isPhone ? Alignment.bottomCenter : Alignment.center,
-      insetPadding: const EdgeInsets.all(16),
-      backgroundColor: palette.surface,
-      surfaceTintColor: Colors.transparent,
-      elevation: 24,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(24),
-        side: BorderSide(color: palette.borderStrong),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: 512,
-          maxHeight: size.height * .85,
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // The web's sheet header also has the profile button; it is
-              // left out here, because switching profile under an open sheet
-              // would leave it listing the previous profile's friends.
-              PageHeader(
-                title: 'Friend Network',
-                subtitle: 'Connect to share recommendations',
-                trailing: IconButton(
-                  tooltip: 'Close',
-                  onPressed: () => Navigator.of(context).pop(),
-                  icon: Icon(
-                    Icons.close,
-                    size: 20,
-                    color: palette.textTertiary,
-                  ),
-                ),
+    // The web's sheet also has the profile button; it is left out here,
+    // because switching profile under an open sheet would leave it listing
+    // the previous profile's friends.
+    return PanelDialog(
+      title: 'Friend Network',
+      subtitle: 'Connect to share recommendations',
+      maxWidth: 512,
+      padding: const EdgeInsets.all(20),
+      // The success message stays above the scrolling part.
+      scrolls: false,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_successMessage != null) ...[
+            MessageBox(message: _successMessage!, isError: false),
+            const SizedBox(height: 16),
+          ],
+          Flexible(
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildConnectionInfo(),
+                  const SizedBox(height: 32),
+                  _buildFriends(),
+                ],
               ),
-              if (_successMessage != null) ...[
-                MessageBox(message: _successMessage!, isError: false),
-                const SizedBox(height: 16),
-              ],
-              Flexible(
-                child: SingleChildScrollView(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _buildConnectionInfo(),
-                      const SizedBox(height: 32),
-                      _buildFriends(),
-                    ],
-                  ),
-                ),
-              ),
-            ],
+            ),
           ),
-        ),
+        ],
       ),
     );
   }

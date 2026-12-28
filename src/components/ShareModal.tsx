@@ -4,8 +4,8 @@
  */
 import React, { useState, useEffect, useMemo } from "react";
 import { motion } from "motion/react";
-import Dialog from "./Dialog";
-import { X, Send, Check, Copy, Share2, User, Users, ChevronLeft } from "lucide-react";
+import Dialog, { BAR_BUTTON } from "./Dialog";
+import { Send, Check, Copy, Share2, User, Users, ChevronLeft } from "lucide-react";
 import { api, ServerUnreachableError } from "../lib/api";
 import NeedsServer from "./NeedsServer";
 import { useAuth } from "../lib/AuthContext";
@@ -288,41 +288,24 @@ export const ShareModal = ({
   if (!isOpen) return null;
 
   return (
-    <Dialog width="lg" labelledBy="share-title" bodyScrolls={false}>
-      <div className="p-5 flex flex-col min-h-0 overflow-hidden">
-        <header className="flex justify-between items-center mb-6 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            {(step !== "pick" || onBack) && (
-              <button
-                onClick={goBack}
-                className="p-1 -ml-1 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-full transition-colors text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
-                title="Back"
-              >
-                <ChevronLeft size={20} />
-              </button>
-            )}
-            <div className="min-w-0">
-              <h2
-                id="share-title"
-                className="text-xl font-black text-zinc-900 dark:text-zinc-100 uppercase tracking-widest leading-none"
-              >
-                {step === "friends" ? "Tag Friends" : "Share Titles"}
-              </h2>
-              <p className="text-[10px] text-zinc-500 font-bold uppercase tracking-tighter mt-1">
-                {step === "friends"
-                  ? "Optional — to avoid repeats"
-                  : "Send your favorites to a friend"}
-              </p>
-            </div>
-          </div>
-          <button
-            onClick={onClose}
-            className="p-2 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-full transition-colors"
-          >
-            <X size={20} className="text-zinc-400" />
+    <Dialog
+      width="lg"
+      title={step === "friends" ? "Tag Friends" : "Share Titles"}
+      subtitle={
+        step === "friends" ? "Optional — to avoid repeats" : "Send your favorites to a friend"
+      }
+      leading={
+        (step !== "pick" || onBack) && (
+          <button type="button" onClick={goBack} title="Back" className={BAR_BUTTON}>
+            <ChevronLeft size={20} />
           </button>
-        </header>
-
+        )
+      }
+      onClose={onClose}
+      closesOnOutsideTap={false}
+      bodyScrolls={false}
+    >
+      <div className="p-5 flex flex-col min-h-0 overflow-hidden">
         {step === "pick" && (
           <div className="flex gap-2 mb-6 shrink-0">
             <button

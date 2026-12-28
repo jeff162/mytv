@@ -122,24 +122,10 @@ function ServiceChoiceModal({
   return (
     <Dialog
       width="sm"
-      label={`Where will you watch ${title}?`}
-      onDismiss={() => onDone(null)}
-      bodyClassName="px-6 pb-6 space-y-2"
-      header={
-        <div className="px-6 pt-6">
-          <button
-            onClick={() => onDone(null)}
-            aria-label="Close"
-            className="absolute top-4 right-4 p-2 text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors"
-          >
-            <X size={20} />
-          </button>
-          <h2 className="text-lg font-bold text-zinc-900 dark:text-zinc-100 italic tracking-tight pr-10">
-            Where will you watch it?
-          </h2>
-          <p className="text-xs text-zinc-500 mb-4 truncate pr-10">{title}</p>
-        </div>
-      }
+      title="Where will you watch it?"
+      subtitle={title}
+      onClose={() => onDone(null)}
+      bodyClassName="p-6 space-y-2"
     >
       {options.map((name) => (
         <button

@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../generated/shared_messages.dart';
 import '../theme/mytv_theme.dart';
-import '../theme/web_widgets.dart';
+import '../theme/panel_dialog.dart';
 import 'qr_code_view.dart';
 
 /// The QR code for the web build's HTTPS address, which another device scans
@@ -41,7 +41,9 @@ class DeviceSetupDialog extends StatelessWidget {
       height: 1.625,
       color: palette.textSecondary,
     );
-    return WebDialogCard(
+    return PanelDialog(
+      placement: PanelPlacement.center,
+      padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -117,23 +119,6 @@ class DeviceSetupDialog extends StatelessWidget {
               style: TextStyle(fontSize: 12, color: palette.textTertiary),
             ),
           ],
-          const SizedBox(height: 20),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            style: TextButton.styleFrom(
-              foregroundColor: palette.textTertiary,
-              minimumSize: Size.zero,
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            ),
-            child: const Text(
-              'CLOSE',
-              style: TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w900,
-                letterSpacing: 1,
-              ),
-            ),
-          ),
         ],
       ),
     );

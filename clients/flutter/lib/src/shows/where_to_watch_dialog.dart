@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../local/local_models.dart';
 import '../theme/mytv_theme.dart';
+import '../theme/panel_dialog.dart';
 import 'just_watch_credit.dart';
 import 'movie_availability.dart';
 import 'show_payload_helper.dart';
@@ -59,7 +60,6 @@ Future<void> showWhereToWatchDialog({
     builder: (context) => StatefulBuilder(
       builder: (context, setDialogState) {
         final palette = MyTvPalette.of(context);
-        final isPhone = MediaQuery.sizeOf(context).width < 640;
         Future<void> addAsSource(String name) async {
           setDialogState(() => adding = name);
           try {
@@ -70,165 +70,109 @@ Future<void> showWhereToWatchDialog({
           }
         }
 
-        return Dialog(
-          alignment: isPhone ? Alignment.bottomCenter : Alignment.center,
-          insetPadding: EdgeInsets.fromLTRB(16, 16, 16, isPhone ? 96 : 16),
-          backgroundColor: palette.surface,
-          surfaceTintColor: Colors.transparent,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(24),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: 384,
-              maxHeight: MediaQuery.sizeOf(context).height * 0.85,
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              heading,
-                              style: TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.w700,
-                                fontStyle: FontStyle.italic,
-                                color: palette.text,
-                              ),
-                            ),
-                            if (subheading != null)
-                              Text(
-                                subheading,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: palette.textSecondary,
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: 'Close',
-                        onPressed: () => Navigator.of(context).pop(),
-                        icon: const Icon(Icons.close, size: 20),
-                        color: palette.textTertiary,
-                      ),
-                    ],
-                  ),
+        return PanelDialog(
+          title: heading,
+          subtitle: subheading,
+          placement: PanelPlacement.aboveNavigation,
+          padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
+          footer: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (actions != null) ...[
                   const SizedBox(height: 16),
-                  Flexible(
-                    child: SingleChildScrollView(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        spacing: 16,
-                        children: [
-                          if (about != null) ...[
-                            about,
-                            Text(
-                              'Where to watch',
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
-                                color: palette.text,
-                              ),
-                            ),
-                          ],
-                          if (groups.isEmpty)
-                            Text(
-                              'No streaming, rental or purchase options '
-                              'in your region yet.',
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontStyle: FontStyle.italic,
-                                color: palette.textTertiary,
-                              ),
-                            ),
-                          for (final group in groups)
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              spacing: 4,
-                              children: [
-                                Text(
-                                  _providerKindLabels[group.kind]!
-                                      .toUpperCase(),
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w900,
-                                    letterSpacing: 1,
-                                    color: palette.textTertiary,
-                                  ),
-                                ),
-                                for (final provider in group.providers)
-                                  _ProviderRow(
-                                    provider: provider,
-                                    added: added.contains(provider.name),
-                                    adding: adding == provider.name,
-                                    onAdd:
-                                        adding == null &&
-                                            _watchOnKinds.contains(group.kind)
-                                        ? () => addAsSource(provider.name)
-                                        : null,
-                                    offersAdd: _watchOnKinds.contains(
-                                      group.kind,
-                                    ),
-                                  ),
-                              ],
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  if (actions != null) ...[
-                    const SizedBox(height: 16),
-                    actions(context),
-                  ],
-                  const SizedBox(height: 16),
-                  Divider(height: 1, color: palette.border),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      const Expanded(child: JustWatchCredit()),
-                      // TMDB data is written by whichever client stored the
-                      // row, so only a web address is opened.
-                      if (tmdbLink != null && tmdbLink.isScheme('https'))
-                        TextButton.icon(
-                          onPressed: () async {
-                            try {
-                              await launchUrl(
-                                tmdbLink,
-                                mode: LaunchMode.externalApplication,
-                              );
-                            } catch (e) {
-                              debugPrint('Opening $tmdbLink failed: $e');
-                            }
-                          },
-                          iconAlignment: IconAlignment.end,
-                          icon: const Icon(Icons.open_in_new, size: 12),
-                          label: const Text(
-                            'Details on TMDB',
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                            ),
+                  actions(context),
+                ],
+                const SizedBox(height: 16),
+                Divider(height: 1, color: palette.border),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    const Expanded(child: JustWatchCredit()),
+                    // TMDB data is written by whichever client stored the
+                    // row, so only a web address is opened.
+                    if (tmdbLink != null && tmdbLink.isScheme('https'))
+                      TextButton.icon(
+                        onPressed: () async {
+                          try {
+                            await launchUrl(
+                              tmdbLink,
+                              mode: LaunchMode.externalApplication,
+                            );
+                          } catch (e) {
+                            debugPrint('Opening $tmdbLink failed: $e');
+                          }
+                        },
+                        iconAlignment: IconAlignment.end,
+                        icon: const Icon(Icons.open_in_new, size: 12),
+                        label: const Text(
+                          'Details on TMDB',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
-                    ],
-                  ),
-                ],
-              ),
+                      ),
+                  ],
+                ),
+              ],
             ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 16,
+            children: [
+              if (about != null) ...[
+                about,
+                Text(
+                  'Where to watch',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: palette.text,
+                  ),
+                ),
+              ],
+              if (groups.isEmpty)
+                Text(
+                  'No streaming, rental or purchase options '
+                  'in your region yet.',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontStyle: FontStyle.italic,
+                    color: palette.textTertiary,
+                  ),
+                ),
+              for (final group in groups)
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 4,
+                  children: [
+                    Text(
+                      _providerKindLabels[group.kind]!.toUpperCase(),
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 1,
+                        color: palette.textTertiary,
+                      ),
+                    ),
+                    for (final provider in group.providers)
+                      _ProviderRow(
+                        provider: provider,
+                        added: added.contains(provider.name),
+                        adding: adding == provider.name,
+                        onAdd:
+                            adding == null && _watchOnKinds.contains(group.kind)
+                            ? () => addAsSource(provider.name)
+                            : null,
+                        offersAdd: _watchOnKinds.contains(group.kind),
+                      ),
+                  ],
+                ),
+            ],
           ),
         );
       },

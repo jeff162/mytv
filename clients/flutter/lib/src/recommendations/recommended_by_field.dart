@@ -71,6 +71,7 @@ class RecommendedByField extends StatefulWidget {
     super.key,
     required this.entries,
     required this.onChanged,
+    this.onTyping,
     required this.data,
     this.excludeKind,
     this.excludeId,
@@ -78,6 +79,10 @@ class RecommendedByField extends StatefulWidget {
 
   final List<RecommenderEntry> entries;
   final ValueChanged<List<RecommenderEntry>> onChanged;
+
+  /// Whether a name is typed and not yet an entry, so the host can count it
+  /// as unsaved.
+  final ValueChanged<bool>? onTyping;
   final RecommendedByContext data;
 
   /// The show or recommendation being edited, so adding a friend does not
@@ -122,6 +127,7 @@ class RecommendedByFieldState extends State<RecommendedByField> {
     if (typed.isEmpty) return widget.entries;
     final next = _with((contactId: null, name: typed));
     _controller.clear();
+    widget.onTyping?.call(false);
     widget.onChanged(next);
     return next;
   }
@@ -145,6 +151,7 @@ class RecommendedByFieldState extends State<RecommendedByField> {
 
   void _add(RecommenderEntry entry) {
     _controller.clear();
+    widget.onTyping?.call(false);
     widget.onChanged(_with(entry));
     setState(() {});
   }
@@ -323,7 +330,10 @@ class RecommendedByFieldState extends State<RecommendedByField> {
           controller: _controller,
           focusNode: _focus,
           textInputAction: TextInputAction.done,
-          onChanged: (_) => setState(() {}),
+          onChanged: (text) {
+            setState(() {});
+            widget.onTyping?.call(text.trim().isNotEmpty);
+          },
           onSubmitted: (_) {
             final first = _options.firstOrNull;
             if (typed.isNotEmpty && first != null) _add(first);
