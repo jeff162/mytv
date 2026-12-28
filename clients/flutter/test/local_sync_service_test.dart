@@ -1484,6 +1484,108 @@ void main() {
       });
     });
 
+    for (final authoritative in [false, true]) {
+      test('rows deleted here while a snapshot is on its way stay deleted '
+          '(authoritative: $authoritative)', () async {
+        final suffix = '${DateTime.now().microsecondsSinceEpoch}-in-flight';
+        final profileId = 'profile-$suffix';
+        Map<String, Object?> row(String id, [Map<String, Object?>? more]) => {
+          'id': '$id-$suffix',
+          'profileId': profileId,
+          'updatedAt': 1000,
+          ...?more,
+        };
+        final keptShow = row('kept', {'title': 'Andor', 'status': 'watching'});
+        final recommenderId = 'show:${keptShow['id']}:name:sid';
+        final rows = <String, List<Map<String, Object?>>>{
+          'shows': [
+            keptShow,
+            row('show', {'title': 'Severance', 'status': 'watching'}),
+          ],
+          'sources': [
+            row('source', {'name': 'Netflix', 'type': 'streaming'}),
+          ],
+          'recommendations': [
+            row('recommendation', {'title': 'Slow Horses'}),
+          ],
+          'contacts': [
+            row('contact', {'name': 'Sid'}),
+          ],
+          'recommenders': [
+            {
+              'id': recommenderId,
+              'profileId': profileId,
+              'parentKind': 'show',
+              'parentId': keptShow['id'],
+              'contactId': null,
+              'name': 'Sid',
+              'createdAt': 1000,
+            },
+          ],
+        };
+        final deleted = {
+          'shows': 'show-$suffix',
+          'sources': 'source-$suffix',
+          'recommendations': 'recommendation-$suffix',
+          'contacts': 'contact-$suffix',
+          'recommenders': recommenderId,
+        };
+        Future<Set<String>> stored() async => {
+          for (final MapEntry(key: table, value: id) in deleted.entries)
+            if (await database.getEntityRow(table: table, id: id) != null)
+              table,
+        };
+
+        // The server's answer to the snapshot request arrives after the
+        // user's deletes.
+        var deleteBeforeAnswering = false;
+        final service = LocalSyncService(
+          database: database,
+          cursor: 0,
+          profileId: profileId,
+          syncClient: SyncClient.forTesting(
+            baseUrl: 'http://localhost:3000',
+            deviceId: 'test-device',
+            profileIdProvider: () async => profileId,
+            httpClient: MockClient((request) async {
+              expect(request.url.path, '/api/sync/snapshot');
+              if (deleteBeforeAnswering) {
+                for (final MapEntry(key: table, value: id) in deleted.entries) {
+                  await database.deleteEntity(table: table, id: id);
+                  await database.enqueueOperation(
+                    LocalSyncQueueItem(
+                      operationId: 'delete-$id',
+                      profileId: profileId,
+                      entityType: table.substring(0, table.length - 1),
+                      entityId: id,
+                      action: 'delete',
+                      createdAt: 2000,
+                    ),
+                  );
+                }
+              }
+              return http.Response(
+                jsonEncode({
+                  'success': true,
+                  ...rows,
+                  'cursor': 0,
+                  'generations': {'profile': 0, 'householdSources': 0},
+                }),
+                200,
+              );
+            }),
+          ),
+        );
+
+        await service.seedFromServerSnapshot();
+        expect(await stored(), deleted.keys.toSet());
+
+        deleteBeforeAnswering = true;
+        await service.seedFromServerSnapshot(authoritative: authoritative);
+        expect(await stored(), isEmpty);
+      });
+    }
+
     // Recommender rows are added from the snapshot and pulls, and only for a
     // parent the device has; an authoritative pass removes the ones the
     // server no longer has, unless their create is still queued here.

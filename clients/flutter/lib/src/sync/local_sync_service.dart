@@ -346,16 +346,6 @@ class LocalSyncService {
     }
   }
 
-  /// `entityType:id` of each row with a held change.
-  Future<Set<String>> _heldRowKeys() async => {
-    for (final item in await database.getQueuedOperations(
-      profileId: profileId,
-      limit: null,
-    ))
-      if (item.isHeld && item.entityId != null)
-        '${_entityTypeName(item.entityType)}:${item.entityId}',
-  };
-
   Future<List<LocalSyncQueueItem>> _heldFor(HeldRow row) async => [
     for (final item in await database.getQueuedOperations(
       profileId: profileId,
@@ -788,7 +778,11 @@ class LocalSyncService {
 
       for (final operation in response.operations) {
         if (operation.profileId != profileId) continue;
-        final applied = await _applyPulledOperation(operation);
+        // In one transaction, so a change made here cannot land between the
+        // check for one and the write.
+        final applied = await database.transaction(
+          () => _applyPulledOperation(operation),
+        );
         if (applied) totalApplied++;
       }
 
@@ -813,13 +807,12 @@ class LocalSyncService {
   }
 
   /// Applies the server's [rows] as the profile's sources, leaving those
-  /// with a change in [held] alone. [authoritative] also removes local
-  /// sources the server does not have, except those with a change still
-  /// queued. Returns how many were applied and removed.
+  /// with a change still queued alone. [authoritative] also removes local
+  /// sources the server does not have, except those too. Returns how many
+  /// were applied and removed.
   Future<(int, int)> _seedSources(
     List<Map<String, Object?>> rows, {
     required bool authoritative,
-    Set<String> held = const {},
   }) async {
     var seeded = 0;
     final sourceIds = <String>{};
@@ -827,19 +820,18 @@ class LocalSyncService {
       final id = _asString(row['id']);
       if (id == null || id.isEmpty) continue;
       sourceIds.add(id);
-      if (held.contains('source:$id')) continue;
-      final hasPendingLocalChange = await database.hasPendingOperationForEntity(
-        profileId: profileId,
-        entityType: 'source',
-        entityId: id,
-      );
-      await _applySource(
+      if (await _applyUnlessQueued(
+        'source',
         id,
-        row,
-        _rowTimestamp(row),
-        authoritative: authoritative && !hasPendingLocalChange,
-      );
-      seeded++;
+        () => _applySource(
+          id,
+          row,
+          _rowTimestamp(row),
+          authoritative: authoritative,
+        ),
+      )) {
+        seeded++;
+      }
     }
     final pruned = authoritative
         ? await database.deleteEntitiesNotIn(
@@ -875,11 +867,6 @@ class LocalSyncService {
         await database.deleteEntity(table: table, id: id);
       }
     }
-    // A row with a held change keeps this device's version, whatever the
-    // server's: it is half of what the user is asked to choose between,
-    // and keeping it sends it. That includes a row this device deleted,
-    // which would otherwise come back.
-    final held = await _heldRowKeys();
     final shows = rows.shows;
     final sources = rows.sources;
     final recommendations = rows.recommendations;
@@ -892,20 +879,19 @@ class LocalSyncService {
       final id = _asString(row['id']);
       if (id == null || id.isEmpty) continue;
       showIds.add(id);
-      if (held.contains('show:$id')) continue;
-      final hasPendingLocalChange = await database.hasPendingOperationForEntity(
-        profileId: profileId,
-        entityType: 'show',
-        entityId: id,
-      );
-      await _applyShow(
+      if (await _applyUnlessQueued(
+        'show',
         id,
-        row,
-        _rowTimestamp(row),
-        authoritative: !hasPendingLocalChange,
-        ownTitles: ownTitles,
-      );
-      seededShows++;
+        () => _applyShow(
+          id,
+          row,
+          _rowTimestamp(row),
+          authoritative: true,
+          ownTitles: ownTitles,
+        ),
+      )) {
+        seededShows++;
+      }
     }
     final prunedShows = authoritative
         ? await database.deleteEntitiesNotIn(
@@ -918,7 +904,6 @@ class LocalSyncService {
     final (seededSources, prunedSources) = await _seedSources(
       sources,
       authoritative: authoritative,
-      held: held,
     );
 
     var seededRecommendations = 0;
@@ -927,19 +912,18 @@ class LocalSyncService {
       final id = _asString(row['id']);
       if (id == null || id.isEmpty) continue;
       recommendationIds.add(id);
-      if (held.contains('recommendation:$id')) continue;
-      final hasPendingLocalChange = await database.hasPendingOperationForEntity(
-        profileId: profileId,
-        entityType: 'recommendation',
-        entityId: id,
-      );
-      await _applyRecommendation(
+      if (await _applyUnlessQueued(
+        'recommendation',
         id,
-        row,
-        _rowTimestamp(row),
-        authoritative: authoritative && !hasPendingLocalChange,
-      );
-      seededRecommendations++;
+        () => _applyRecommendation(
+          id,
+          row,
+          _rowTimestamp(row),
+          authoritative: authoritative,
+        ),
+      )) {
+        seededRecommendations++;
+      }
     }
     final prunedRecommendations = authoritative
         ? await database.deleteEntitiesNotIn(
@@ -955,19 +939,18 @@ class LocalSyncService {
       final id = _asString(row['id']);
       if (id == null || id.isEmpty) continue;
       contactIds.add(id);
-      if (held.contains('contact:$id')) continue;
-      final hasPendingLocalChange = await database.hasPendingOperationForEntity(
-        profileId: profileId,
-        entityType: 'contact',
-        entityId: id,
-      );
-      await _applyContact(
+      if (await _applyUnlessQueued(
+        'contact',
         id,
-        row,
-        _rowTimestamp(row),
-        authoritative: authoritative && !hasPendingLocalChange,
-      );
-      seededContacts++;
+        () => _applyContact(
+          id,
+          row,
+          _rowTimestamp(row),
+          authoritative: authoritative,
+        ),
+      )) {
+        seededContacts++;
+      }
     }
     final prunedContacts = authoritative
         ? await database.deleteEntitiesNotIn(
@@ -996,7 +979,11 @@ class LocalSyncService {
       final recommender = _recommenderFromRow(row);
       if (recommender == null) continue;
       recommenderIds.add(recommender.id);
-      await _applyRecommender(recommender);
+      await _applyUnlessQueued(
+        'recommender',
+        recommender.id,
+        () => _applyRecommender(recommender),
+      );
     }
     if (authoritative) {
       for (final row in await database.getRecommenders(profileId: profileId)) {
@@ -1028,6 +1015,31 @@ class LocalSyncService {
       prunedContacts: prunedContacts,
     );
   }
+
+  /// Runs [apply], which stores the server's copy of a row, unless the row
+  /// has a change still queued here, held ones included. Returns whether it
+  /// ran.
+  ///
+  /// A row deleted here has no copy left to compare with, so the server's
+  /// would be stored again, and stay: the sync that sends the delete does not
+  /// remove rows the server lacks. The check and the write share a transaction
+  /// because the user can delete a row while a snapshot is being applied. It
+  /// is one per row, so their taps do not wait for the whole snapshot.
+  Future<bool> _applyUnlessQueued(
+    String entityType,
+    String id,
+    Future<void> Function() apply,
+  ) => database.transaction(() async {
+    if (await database.hasPendingOperationForEntity(
+      profileId: profileId,
+      entityType: entityType,
+      entityId: id,
+    )) {
+      return false;
+    }
+    await apply();
+    return true;
+  });
 
   Future<bool> _applyPulledOperation(SyncOperation operation) async {
     final entityType = operation.entityType.toLowerCase();
@@ -1377,11 +1389,13 @@ class LocalSyncService {
     final canonicalSources = await _fetchCanonicalSources();
     for (final source in canonicalSources) {
       final localSource = _sourceForLocalProfile(source);
-      await _deleteSameNameLocalSourceDuplicate(
-        localSource.id,
-        localSource.name,
-      );
-      await database.upsertSource(localSource);
+      await _applyUnlessQueued('source', localSource.id, () async {
+        await _deleteSameNameLocalSourceDuplicate(
+          localSource.id,
+          localSource.name,
+        );
+        await database.upsertSource(localSource);
+      });
     }
   }
 
